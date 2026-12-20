@@ -9,8 +9,8 @@ use super::client::TwitchClient;
 use crate::internal::log;
 use anyhow::{bail, Context, Result};
 use futures_util::{SinkExt, StreamExt};
-use serde_json::Value;
-use std::{collections::{HashSet, VecDeque}, time::Duration};
+use serde_json::{json, Value};
+use std::{collections::{HashSet, VecDeque}, sync::atomic::{AtomicBool, AtomicUsize, Ordering}, time::Duration};
 use tokio::{net::TcpStream, sync::mpsc, time::timeout};
 use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, WebSocketStream};
 
@@ -117,6 +117,40 @@ async fn next_frame(socket: &mut Socket, limit: Duration) -> Result<Option<(Stri
     }
 }
 
+/// What the diagnostics API reports (TS `getEventSubDiagnostics`).
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+static CONNECTED: AtomicBool = AtomicBool::new(false);
+static SUBSCRIPTIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// Marks the listener active while `run` is alive.
+struct ActiveGuard;
+impl ActiveGuard {
+    fn new() -> Self { ACTIVE.store(true, Ordering::Relaxed); Self }
+}
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        ACTIVE.store(false, Ordering::Relaxed);
+        CONNECTED.store(false, Ordering::Relaxed);
+        SUBSCRIPTIONS.store(0, Ordering::Relaxed);
+    }
+}
+
+/// The diagnostics of the one EventSub socket. TS had a socket per authorised user; everything here
+/// runs on the control account.
+pub fn status(client: Option<&TwitchClient>) -> Value {
+    let (active, connected, subscriptions) = (ACTIVE.load(Ordering::Relaxed), CONNECTED.load(Ordering::Relaxed), SUBSCRIPTIONS.load(Ordering::Relaxed));
+    let Some(client) = client.filter(|_| active) else {
+        return json!({"listener_active": false, "websocket_connections": 0, "subscriptions": 0, "auth_users": [], "sockets": []});
+    };
+    json!({
+        "listener_active": true,
+        "websocket_connections": u8::from(connected),
+        "subscriptions": subscriptions,
+        "auth_users": if subscriptions > 0 { json!([client.control_user_id]) } else { json!([]) },
+        "sockets": if connected { json!([{"user_id": client.control_user_id, "connected": true, "ready_to_subscribe": true, "subscriptions": subscriptions}]) } else { json!([]) },
+    })
+}
+
 async fn subscribe_all(client: &TwitchClient, session_id: &str, subscriptions: &[Subscription]) {
     let mut created = 0;
     for subscription in subscriptions {
@@ -125,6 +159,7 @@ async fn subscribe_all(client: &TwitchClient, session_id: &str, subscriptions: &
             Err(error) => log::warn(&format!("EventSub subscription {} failed: {error:#}", subscription.kind)),
         }
     }
+    SUBSCRIPTIONS.store(created, Ordering::Relaxed);
     let summary = format!("EventSub subscribed {created}/{} events", subscriptions.len());
     if created == subscriptions.len() { log::success(&summary) } else { log::warn(&summary) }
 }
@@ -156,6 +191,7 @@ where S: Fn(String) -> F, F: std::future::Future<Output = ()> {
             Frame::Welcome { session_id, keepalive: announced } => {
                 keepalive = announced + KEEPALIVE_GRACE;
                 *welcomed = true;
+                CONNECTED.store(true, Ordering::Relaxed);
                 log::info(&format!("EventSub session {session_id} ready"));
                 if fresh { subscribe(session_id).await; }
             }
@@ -189,6 +225,7 @@ where S: Fn(String) -> F, F: std::future::Future<Output = ()> {
 /// Keeps one EventSub session alive forever: reconnects with backoff after
 /// failures. Run it on the Twitch runtime and drop the future to stop it.
 pub async fn run(client: &TwitchClient, subscriptions: Vec<Subscription>, events: mpsc::UnboundedSender<Notification>) {
+    let _active = ActiveGuard::new();
     let subscriptions = &subscriptions;
     let subscribe = |session_id: String| async move { subscribe_all(client, &session_id, subscriptions).await };
     let mut dedup = Dedup::default();
@@ -196,6 +233,7 @@ pub async fn run(client: &TwitchClient, subscriptions: Vec<Subscription>, events
     loop {
         let mut welcomed = false;
         let result = session(&subscribe, DEFAULT_URL, &events, &mut dedup, &mut welcomed).await;
+        CONNECTED.store(false, Ordering::Relaxed);
         // A session that got going was healthy: its failure starts a fresh backoff.
         if welcomed { backoff = Duration::from_secs(1); }
         match result {

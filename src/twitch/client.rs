@@ -140,6 +140,11 @@ impl TwitchClient {
             return Ok(payload);
         }
     }
+    /// A Helix call with the control account's token (moderation, chat settings, polls, ...).
+    /// Answers the parsed body, `Null` for an empty one.
+    pub async fn helix(&self, method: Method, path: &str, query: &[(&str, &str)], body: Option<Value>) -> Result<Value> {
+        self.api(method, path, query, body, false).await
+    }
     /// Creates an EventSub subscription on a WebSocket session. A 409 means it already
     /// exists for this session, which is fine.
     pub async fn create_eventsub_subscription(&self, subscription: &super::eventsub::Subscription, session_id: &str) -> Result<()> {
