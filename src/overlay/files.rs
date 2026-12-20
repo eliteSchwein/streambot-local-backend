@@ -144,6 +144,8 @@ impl Api for UploadApi {
 
 /// `notify_overlays_update` after a change.
 pub fn emit_update() {
+    // TS `setOverlayCacheRebuildHandler`: every change of the overlay files rescans the templates.
+    crate::internal::runtime::spawn(super::dynamic_data::refresh());
     match list_in(&root(), "") {
         Ok(files) => registry::notify("notify_overlays_update", json!({"files": files})),
         Err(error) => crate::internal::log::warn(&format!("overlay list failed: {error}")),

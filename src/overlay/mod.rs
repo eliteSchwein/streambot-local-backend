@@ -4,6 +4,7 @@ pub mod alerts;
 pub mod assets;
 pub mod control;
 pub mod css;
+pub mod dynamic_data;
 pub mod files;
 pub mod fonts;
 pub mod html;
@@ -15,6 +16,7 @@ pub mod timer;
 
 pub fn init() {
     timer::init();
+    dynamic_data::init();
     files::emit_update();
     alerts::init();
     control::init();
