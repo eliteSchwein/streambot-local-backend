@@ -54,20 +54,20 @@ Target: this crate. This file is the contract every ported module follows.
 
 Ported (`src/twitch/`, `src/interactions/`, `src/macros/`, `src/locale/`, `src/text/`):
 - interaction queue and APIs; EventSub WebSocket transport (`eventsub.rs`: welcome, subscribe, keepalive timeout, reconnect with drain, dedupe, backoff); token refresh (`auth.rs`, needs `client_secret`).
-- event runtime with limits/cooldown and a data-driven `EVENTS` table (`events/mod.rs`, `events/chat.rs`): **follow, stream online/offline, ban/unban, moderator/vip add/remove, ad break, cheer, chat message/delete, shield begin/end, sub/resub, sub gift, community sub, raid, user/channel update, goals, charity, announcement, shared chat** (the last four from `channel.chat.notification`, routed by `notice_type`; gift bombs are told apart by `community_gift_id`, `community_gifts.rs`). Affiliate/partner gating, shield gate, `strip_emotes`/`strip_urls`.
+- event runtime with limits/cooldown and a data-driven `EVENTS` table (`events/mod.rs`, `events/chat.rs`): **follow, stream online/offline, ban/unban, moderator/vip add/remove, ad break, cheer, chat message/delete, shield begin/end, sub/resub, sub gift, community sub, raid, user/channel update, goals, charity, announcement, shared chat, polls, predictions, hype train (v2)** (the last four from `channel.chat.notification`, routed by `notice_type`; gift bombs are told apart by `community_gift_id`, `community_gifts.rs`). Affiliate/partner gating, shield gate, `strip_emotes`/`strip_urls`.
 - moderator/VIP cache (`permissions.rs`), channel/stream/category data (`data.rs`), `${user}`/`${gifter}` (`users.rs`), sub months (`sub_months.rs`), access requirements (`access.rs`), message→event links, shield mode (`shield.rs`), locale (`locale/`), outgoing chat with account fallback (`client.rs`).
 - chat commands (`commands/`): easy-bot matching and cooldowns over EventSub `channel.chat.message` (no IRC), file commands (`~/.config/streambot/commands`) with runtime overrides, built-ins info/setgame/toggleerror/followage/subtime, `commands` overview.
 Verified with a mock EventSub server and unit tests; **not verified against live Twitch** (stored tokens are expired).
 
 Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour), `database` (`awardEventRewards`, command costs, currency commands), `music` (MusicCommand), `giveaway` (GiveawayEnterCommand).
 Also: command panel APIs (`commands/list|read|edit|delete|move|toggle|exists|upload`), the `shield` API and the `command` macro channel.
-Not ported yet: channel points, polls, predictions, hype train (event_sub rows with their own state), `api/Twitch/*`, simulation fields (EventHelper), `TwitchUserListHelper`, `CommunitySubGiftHelper`.
+Not ported yet: channel points (own slice), `api/Twitch/*`, simulation fields (EventHelper), `TwitchUserListHelper`, `CommunitySubGiftHelper`.
 Known gap: the registry keeps one snapshot per method; TS keys `notify_obs_scene_update_named` / `notify_obs_audio_update_named` per connection.
 
 ## Twitch migration checklist
 
-Remaining Twitch-scope: other `channel.chat.notification` notices (gift upgrades, pay it forward, bits badge) · polls/predictions/hype train/channel points · `api/Twitch/*` · `TwitchUserListHelper`.
+Remaining Twitch-scope: other `channel.chat.notification` notices (gift upgrades, pay it forward, bits badge) · channel points · `api/Twitch/*` · `TwitchUserListHelper`.
 
 Other subsystem (PORT-LINK, not ported): `CurrencyHelper`/`UserDatabaseHelper`/`DatabaseHelper` (database), `AlertHelper`/`AssetHelper`/`EmojiHelper`/`TTShelper`/`GameHelper` (overlay/audio), `MusicHelper`, `GiveawayHelper`, `ChannelPointHelper` (channel points, 1356 lines: own slice), `CategoryLibraryHelper`, `SchedulerHelper`, `WorkerHelper`.
 
-Deviations from TS (deliberate): gift bombs are correlated by `community_gift_id`, not timing; a gifted sub no longer stores months under the gifter's id (Twurple's `userId` quirk is kept in the event object); charity `amount`/`currentAmount`/`targetAmount` expose their values (TS macros saw `{}`); `${event.months}` of a gift is the gifted duration (EventSub has no recipient total); the current category for `channel.update` is tracked in `events/channel.rs` (TS: GameHelper).
+Deviations from TS (deliberate): gift bombs are correlated by `community_gift_id`, not timing; a gifted sub no longer stores months under the gifter's id (Twurple's `userId` quirk is kept in the event object); `twitch_poll`/`twitch_prediction` hold the event (TS stored `{}`); charity `amount`/`currentAmount`/`targetAmount` expose their values (TS macros saw `{}`); `${event.months}` of a gift is the gifted duration (EventSub has no recipient total); the current category for `channel.update` is tracked in `events/channel.rs` (TS: GameHelper).

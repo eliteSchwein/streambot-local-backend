@@ -17,7 +17,9 @@ use futures_util::future::BoxFuture;
 
 mod channel;
 mod chat;
+mod hype_train;
 mod notice;
+mod polls;
 use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, sync::{Mutex, OnceLock}, time::Duration};
@@ -82,6 +84,8 @@ const GOAL: Fields = &[("id", "id"), ("type", "type"), ("current_amount", "curre
 const CHARITY_BROADCASTER: Fields = &[("broadcaster_id", "broadcasterId"), ("broadcaster_login", "broadcasterName"), ("broadcaster_name", "broadcasterDisplayName")];
 const CHARITY: Fields = &[("charity_name", "charityName"), ("charity_description", "charityDescription"), ("charity_logo", "charityLogo"), ("charity_website", "charityWebsite")];
 const HOST: Fields = &[("host_broadcaster_user_id", "hostBroadcasterId"), ("host_broadcaster_user_login", "hostBroadcasterName"), ("host_broadcaster_user_name", "hostBroadcasterDisplayName")];
+const POLL: Fields = &[("id", "id"), ("title", "title")];
+const HYPE_TRAIN: Fields = &[("id", "id"), ("type", "type"), ("level", "level"), ("total", "total")];
 const MODERATOR: Fields = &[("moderator_user_id", "moderatorId"), ("moderator_user_login", "moderatorName"), ("moderator_user_name", "moderatorDisplayName")];
 
 fn text<'a>(event: &'a Value, key: &str) -> &'a str { event[key].as_str().unwrap_or_default() }
@@ -153,6 +157,23 @@ const EVENTS: &[Event] = &[
         ..event("ChannelSharedChatSession", "event_twitch_sharedchat_start", "channel.shared_chat.update", &[BROADCASTER, HOST, &[("session_id", "sessionId")]], &[], |_| String::new()) },
     Event { handler: Some(channel::shared_chat_end),
         ..event("ChannelSharedChatSessionEnd", "event_twitch_sharedchat_end", "channel.shared_chat.end", &[BROADCASTER, HOST, &[("session_id", "sessionId")]], &[], |_| String::new()) },
+    Event { handler: Some(polls::poll_prediction), extra: Some(polls::poll_begin_choices),
+        ..event("PollPredictionEvent", "", "channel.poll.begin", &[BROADCASTER, POLL], &[("started_at", "startDate"), ("ends_at", "endDate")], |_| String::new()) },
+    Event { handler: Some(polls::poll_prediction), extra: Some(polls::poll_choices),
+        ..event("PollPredictionEvent", "", "channel.poll.end", &[BROADCASTER, POLL, &[("status", "status")]], &[("started_at", "startDate"), ("ended_at", "endDate")], |_| String::new()) },
+    Event { handler: Some(polls::poll_prediction), extra: Some(polls::prediction_begin_outcomes),
+        ..event("PollPredictionEvent", "", "channel.prediction.begin", &[BROADCASTER, POLL], &[("started_at", "startDate"), ("locks_at", "lockDate")], |_| String::new()) },
+    Event { handler: Some(polls::poll_prediction), extra: Some(polls::prediction_end_outcomes),
+        ..event("PollPredictionEvent", "", "channel.prediction.end", &[BROADCASTER, POLL, &[("status", "status")]], &[("started_at", "startDate"), ("ended_at", "endDate")], |_| String::new()) },
+    Event { extra: Some(polls::poll_choices), ..event("PollProgress", "event_twitch_poll_progress", "channel.poll.progress", &[BROADCASTER, POLL], &[("started_at", "startDate"), ("ends_at", "endDate")], |_| "poll progress".into()) },
+    Event { extra: Some(polls::prediction_outcomes), ..event("PredictionProgress", "event_twitch_prediction_progress", "channel.prediction.progress", &[BROADCASTER, POLL], &[("started_at", "startDate"), ("locks_at", "lockDate")], |_| "prediction progress".into()) },
+    Event { extra: Some(polls::prediction_outcomes), ..event("PredictionLock", "event_twitch_prediction_lock", "channel.prediction.lock", &[BROADCASTER, POLL], &[("started_at", "startDate"), ("locked_at", "lockDate")], |_| "prediction locked".into()) },
+    Event { version: "2", handler: Some(hype_train::begin), ..event("ChannelHypeTrainBegin", "event_twitch_hype_train_begin", "channel.hype_train.begin",
+        &[BROADCASTER, HYPE_TRAIN, &[("progress", "progress"), ("goal", "goal")]], &[("started_at", "startDate")], |_| String::new()) },
+    Event { version: "2", handler: Some(hype_train::progress), ..event("ChannelHypeTrainProgress", "event_twitch_hype_train_progress", "channel.hype_train.progress",
+        &[BROADCASTER, HYPE_TRAIN, &[("progress", "progress"), ("goal", "goal")]], &[("started_at", "startDate")], |_| String::new()) },
+    Event { version: "2", handler: Some(hype_train::end), ..event("ChannelHypeTrainEnd", "event_twitch_hype_train_end", "channel.hype_train.end",
+        &[BROADCASTER, HYPE_TRAIN], &[("started_at", "startDate"), ("ended_at", "endDate")], |_| String::new()) },
     Event { monetization: true, ..event("ChannelAdBreakBegin", "event_twitch_ad_break_begin", "channel.ad_break.begin",
         &[BROADCASTER, &[("requester_user_id", "requesterId"), ("requester_user_login", "requesterName"),
             ("requester_user_name", "requesterDisplayName"), ("duration_seconds", "durationSeconds"), ("is_automatic", "isAutomatic")]],
@@ -530,6 +551,18 @@ mod tests {
         assert_eq!((&donation["broadcasterName"], &donation["donorDisplayName"], &donation["campaignId"], &donation["amount"]["localizedValue"]), (&json!("s"), &json!("D"), &json!("c"), &json!(5)));
         let stop = event_object(find("channel.charity_campaign.stop"), &json!({"id": "c", "stopped_at": "2026-12-20T10:00:00Z"}));
         assert_eq!(stop["endDate"], "2026-12-20T10:00:00.000Z");
+    }
+
+    #[test]
+    fn poll_and_hype_train_events_map_their_twurple_properties() {
+        let poll = event_object(find("channel.poll.progress"), &json!({"id": "p", "broadcaster_user_id": "1", "broadcaster_user_login": "s", "broadcaster_user_name": "S", "title": "T",
+            "choices": [{"id": "c", "title": "A", "votes": 4, "channel_points_votes": 1}], "started_at": "2026-12-20T10:00:00Z", "ends_at": "2026-12-20T10:05:00Z"}));
+        assert_eq!((&poll["title"], &poll["choices"][0]["totalVotes"], &poll["endDate"]), (&json!("T"), &json!(4), &json!("2026-12-20T10:05:00.000Z")));
+        let lock = event_object(find("channel.prediction.lock"), &json!({"id": "x", "outcomes": [], "locked_at": "2026-12-20T10:00:00Z"}));
+        assert_eq!((&lock["lockDate"], &lock["outcomes"]), (&json!("2026-12-20T10:00:00.000Z"), &json!([])));
+        let train = event_object(find("channel.hype_train.progress"), &json!({"id": "h", "type": "regular", "level": 2, "total": 500, "progress": 100, "goal": 300, "started_at": "2026-12-20T10:00:00Z", "expires_at": "x"}));
+        assert_eq!((&train["level"], &train["goal"], &train["type"], train.get("expiryDate")), (&json!(2), &json!(300), &json!("regular"), None));
+        assert_eq!(find("channel.hype_train.end").version, "2");
     }
 
     #[test]
