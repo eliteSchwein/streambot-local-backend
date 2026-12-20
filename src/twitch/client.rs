@@ -34,7 +34,7 @@ pub struct TwitchClient {
     /// User id of the control token (the moderator for follower/moderation subscriptions).
     pub control_user_id: String,
     message_user_id: Mutex<Option<String>>,
-    /// Helix user of the first configured channel (TS `getPrimaryChannel()`).
+    /// Helix user of the control account's channel (TS `getPrimaryChannel()`).
     primary: OnceLock<Value>,
     pub channels: Vec<String>,
 }
@@ -50,10 +50,12 @@ impl TwitchClient {
         let http = HttpClient::builder().timeout(std::time::Duration::from_secs(15)).build()?;
         let mut instance = Self {
             http, auth, control_token: Mutex::new(control.access_token),
-            message_token: Mutex::new(None), control_user_id: String::new(), message_user_id: Mutex::new(None), primary: OnceLock::new(), channels: config.channels.clone(),
+            message_token: Mutex::new(None), control_user_id: String::new(), message_user_id: Mutex::new(None), primary: OnceLock::new(), channels: Vec::new(),
         };
         let validated = instance.validate_token(&instance.token(false)).await.context("Twitch control auth validation failed")?;
         instance.control_user_id = validated["user_id"].as_str().unwrap_or_default().to_owned();
+        // The channel is the control account itself; there is no channel setting.
+        instance.channels = validated["login"].as_str().map(str::to_owned).into_iter().collect();
         crate::internal::log::success("Twitch control auth validated");
         if let Some(message) = instance.auth.usable_token(AuthKind::Message).await? {
             match instance.validate_token(&message.access_token).await {
@@ -71,7 +73,7 @@ impl TwitchClient {
                 Ok(None) => crate::internal::log::warn(&format!("Twitch channel {channel} not found")),
                 Err(error) => crate::internal::log::warn(&format!("could not load Twitch channel {channel}: {error:#}")),
             },
-            None => crate::internal::log::warn("no [twitch] channel configured"),
+            None => crate::internal::log::warn("Twitch control auth has no login; cannot determine the channel"),
         }
         // TODO: Chat listener and command registration (TwitchCommands.ts).
         // TODO: EventSub WebSocket and subscription/event registrations (Client.ts).
