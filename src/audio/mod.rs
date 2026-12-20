@@ -6,6 +6,8 @@ pub mod pulse;
 pub mod sink;
 pub mod virtual_cable;
 
+pub use sink::sync_cable_routing;
+
 use crate::{config::file::config_root, internal::log, macros::js, server::registry};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, path::PathBuf, sync::{LazyLock, Mutex, MutexGuard}, time::{Duration, Instant}};
@@ -486,14 +488,24 @@ pub async fn set_output_mute(name: &str, muted: bool) -> Value {
     json!({"output": output_name, "muted": muted})
 }
 
-/// TS `sendAudioUpdate`: reads the sound server back and tells the panels.
+static UPDATE_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static UPDATE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// TS `sendAudioUpdate`: reads the sound server back and tells the panels. One run at a time;
+/// calls that arrive meanwhile cause one more run afterwards.
 pub async fn send_update(force_outputs: bool) {
-    let _ = sink::refresh_volumes().await;
-    refresh_outputs(force_outputs).await;
+    use std::sync::atomic::Ordering::SeqCst;
+    if UPDATE_RUNNING.swap(true, SeqCst) { UPDATE_PENDING.store(true, SeqCst); return; }
+    let _ = tokio::join!(sink::refresh_volumes(), refresh_outputs(force_outputs));
     // PORT-LINK(music): updateMusicVolumeFromAudio(audioData) once the music player exists.
     notify_update();
     notify_outputs();
+    UPDATE_RUNNING.store(false, SeqCst);
+    if UPDATE_PENDING.swap(false, SeqCst) { schedule_update(false); }
 }
+
+/// `void sendAudioUpdate()`.
+pub fn schedule_update(force_outputs: bool) { crate::internal::runtime::spawn(async move { send_update(force_outputs).await }); }
 
 // --- linking -------------------------------------------------------------------------------------
 
@@ -557,7 +569,7 @@ async fn relink(interface: &str, linked: &[String]) {
     save_volumes();
     // The configured state goes out at once; the physical outputs are enumerated afterwards (pactl is slow).
     notify_update();
-    crate::internal::runtime::spawn(send_update(true));
+    schedule_update(true);
 }
 
 // --- presets -------------------------------------------------------------------------------------
@@ -683,7 +695,7 @@ pub async fn apply_preset(name: &str) -> Value {
 
     save_volumes();
     notify_update();
-    if physical.is_empty() { crate::internal::runtime::spawn(send_update(true)); }
+    if physical.is_empty() { schedule_update(true); }
     else { refresh_outputs(true).await; notify_outputs(); }
     json!({"applied": true, "name": name})
 }
@@ -792,6 +804,77 @@ pub mod cable_runtime {
 
 pub fn register_apis() -> Result<(), String> { api::register() }
 
+/// A pretend sound server for the tests that need one (the real `pactl` is never run in tests).
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::pulse;
+    use std::sync::{Arc, Mutex};
+
+    /// The audio state is global and the files live in a temp folder: the tests that use it run one after the other.
+    pub static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[derive(Default)]
+    struct World {
+        calls: Vec<String>,
+        sinks: Vec<String>,
+        /// (id, module line)
+        modules: Vec<(u32, String)>,
+        /// sink-input id -> (volume percent, muted)
+        inputs: std::collections::HashMap<u32, (u32, bool)>,
+        next_id: u32,
+    }
+
+    #[derive(Clone)]
+    pub struct FakePactl(Arc<Mutex<World>>);
+
+    impl FakePactl {
+        pub fn install() -> Self {
+            let world = Arc::new(Mutex::new(World { next_id: 10, ..World::default() }));
+            let shared = world.clone();
+            pulse::set_runner(Some(Arc::new(move |args: Vec<String>| {
+                let world = shared.clone();
+                Box::pin(async move { respond(&mut world.lock().unwrap(), &args) })
+            })));
+            Self(world)
+        }
+        pub fn add_sink(&self, name: &str) { self.0.lock().unwrap().sinks.push(name.to_owned()); }
+        pub fn uninstall(&self) { pulse::set_runner(None); }
+        pub fn calls(&self) -> Vec<String> { self.0.lock().unwrap().calls.clone() }
+        pub fn module_count(&self, needle: &str) -> usize { self.0.lock().unwrap().modules.iter().filter(|(_, line)| line.contains(needle)).count() }
+    }
+
+    fn respond(world: &mut World, args: &[String]) -> Result<String, String> {
+        world.calls.push(args.join(" "));
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        match words.as_slice() {
+            ["get-default-sink"] => Ok("alsa_out\n".to_owned()),
+            ["list", "sinks", "short"] => Ok(world.sinks.iter().enumerate().map(|(index, name)| format!("{index}\t{name}\tmodule\ts16le 2ch\tRUNNING\n")).collect()),
+            ["list", "modules", "short"] => Ok(world.modules.iter().map(|(id, line)| format!("{id}\t{line}\n")).collect()),
+            ["list", "sink-inputs"] => Ok(world.modules.iter().filter(|(_, line)| line.contains("module-loopback")).map(|(id, _)| {
+                let input = id + 100;
+                let (volume, muted) = world.inputs.get(&input).copied().unwrap_or((100, false));
+                format!("Sink Input #{input}\n\tOwner Module: {id}\n\tSink: 1\n\tMute: {}\n\tVolume: front-left: 1 / {volume}% / 0 dB\n\n", if muted { "yes" } else { "no" })
+            }).collect()),
+            ["load-module", kind, rest @ ..] => {
+                world.next_id += 1;
+                let id = world.next_id;
+                if let Some(name) = rest.iter().find_map(|arg| arg.strip_prefix("sink_name=")) { world.sinks.push(name.to_owned()); }
+                world.modules.push((id, format!("{kind} {}", rest.join(" "))));
+                Ok(format!("{id}\n"))
+            }
+            ["unload-module", id] => { world.modules.retain(|(known, _)| known.to_string() != *id); Ok(String::new()) }
+            ["set-sink-input-volume", id, percent] => {
+                let (input, volume) = (id.parse::<u32>().unwrap(), percent.trim_end_matches('%').parse::<u32>().unwrap());
+                world.inputs.entry(input).or_insert((100, false)).0 = volume;
+                Ok(String::new())
+            }
+            ["set-sink-input-mute", id, flag] => { world.inputs.entry(id.parse().unwrap()).or_insert((100, false)).1 = *flag == "1"; Ok(String::new()) }
+            ["set-sink-volume" | "set-sink-mute", ..] => Ok(String::new()),
+            other => Err(format!("fake pactl: unexpected {other:?}")),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -848,8 +931,7 @@ mod tests {
         assert_eq!(config_with_defaults()["music"]["default_volume"], json!(0.25));
     }
 
-    /// The audio state is global and the files live in a temp folder: these tests run one after the other.
-    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    use super::test_support::SERIAL;
 
     #[tokio::test]
     async fn presets_are_saved_and_restore_the_volumes() {
@@ -877,6 +959,40 @@ mod tests {
         assert_eq!(delete_preset("quiet")["deleted"], true);
         assert_eq!(delete_preset("quiet")["error"], "unknown preset");
         audio().data = Map::new();
+        *TEST_ROOT.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn startup_restores_the_saved_state_and_routes_through_the_cable() {
+        let _serial = SERIAL.lock().await;
+        let dir = std::env::temp_dir().join(format!("streambot-audio-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("streambot-audio.json"), json!({
+            "tts": {"current_volume": 0.4, "muted": true, "linked_outputs": ["usb"]},
+            "music": {"current_volume": 0.6, "muted": false, "per_link_control": true, "link_volumes": {"usb": 0.9}, "linked_outputs": ["usb"]},
+        }).to_string()).unwrap();
+        *TEST_ROOT.lock().unwrap() = Some(dir.clone());
+        let fake = super::test_support::FakePactl::install();
+        fake.add_sink("alsa_out");
+        fake.add_sink("usb");
+
+        init().await;
+        let state = data();
+        // The default settings carry alert/tts/music over the "overlay" cable, so nothing is empty and the
+        // default output is not needed; saved links stay and the cable comes on top.
+        assert_eq!((state["alert"]["linked_outputs"].clone(), state["alert"]["current_volume"].clone()), (json!(["streambot_virtual_overlay"]), json!(0.8)));
+        assert_eq!((state["tts"]["linked_outputs"].clone(), state["tts"]["muted"].clone(), state["tts"]["current_volume"].clone()), (json!(["usb", "streambot_virtual_overlay"]), json!(true), json!(0.4)));
+        assert_eq!(state["music"]["link_volumes"], json!({"usb": 0.9, "streambot_virtual_overlay": 0.6}));
+        assert!(fake.calls().iter().any(|call| call.starts_with("load-module module-null-sink sink_name=streambot_tts ")));
+        // The state was persisted again, including the fallback link.
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("streambot-audio.json")).unwrap()).unwrap();
+        assert_eq!(saved["alert"]["linked_outputs"], json!(["streambot_virtual_overlay"]));
+        assert_eq!(saved["tts"]["muted"], true);
+
+        audio().data = Map::new();
+        audio().outputs.clear();
+        fake.uninstall();
         *TEST_ROOT.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(dir);
     }

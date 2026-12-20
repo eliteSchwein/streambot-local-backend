@@ -34,6 +34,12 @@ pub async fn run(args: &[&str]) -> Result<String, String> {
     runner(args.iter().map(|arg| (*arg).to_owned()).collect()).await
 }
 
+/// Like `run` for arguments that are built at runtime.
+pub async fn run_owned(args: &[String]) -> Result<String, String> {
+    let runner = RUNNER.read().unwrap_or_else(|e| e.into_inner()).clone();
+    runner(args.to_vec()).await
+}
+
 pub fn streambot_sink_name(config_name: &str) -> String { format!("streambot_{config_name}") }
 
 /// TS `isStreambotAudioSink`.

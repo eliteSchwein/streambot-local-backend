@@ -59,7 +59,10 @@ pub fn register_apis() -> Result<(), String> {
         match settings::update(&patch) {
             Ok(saved) => {
                 // PORT-LINK(category_library): emitCategoryLibraryUpdate() when `category_library` was saved.
-                // PORT-LINK(audio): the virtual audio cables are applied when `virtual_audio_cables` was saved.
+                if js::truthy(&patch["virtual_audio_cables"]) {
+                    crate::audio::cable_runtime::sync().await;
+                    crate::audio::sync_cable_routing().await;
+                }
                 saved
             }
             Err(error) => api_error(error),
