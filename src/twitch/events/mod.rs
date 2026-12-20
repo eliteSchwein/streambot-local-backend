@@ -10,8 +10,7 @@
 //! cheer. Not yet ported: the other event_sub/* handlers (channel update, user update, shield, chat
 //! message/announcement/delete, channel points, polls, predictions, hype train, goals, charity,
 //! shared chat) and the chat based events (sub, sub gift, community sub, raid).
-//! Not ported: simulation fields/event index (EventHelper) and
-//! `waitUntil(!isEventQueried)`: that wait only ends when an alert finishes.
+//! Not ported: `waitUntil(!isEventQueried)`: that wait only ends when an alert finishes.
 use super::{client::TwitchClient, data, permissions, shield, sub_months, users, eventsub::{self, Notification, Subscription}};
 use futures_util::future::BoxFuture;
 
@@ -231,6 +230,7 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     crate::overlay::theme::fetch().await;
     crate::overlay::theme::push();
     let monetized = affiliate_or_partner(client);
+    crate::events::register_twitch_entries(monetized);
     // Rewards only exist for affiliates and partners (TS registers the channel points event with the monetization events).
     if monetized { runtime::spawn(super::channel_points::sync()); }
     let (events, mut received) = mpsc::unbounded_channel();
@@ -406,7 +406,7 @@ fn coerce_event_boolean(value: &Value) -> bool {
 }
 
 /// TS `resolveEventBooleanOption`: the macro decides when it has the option, else the asset.
-fn event_option(macro_config: Option<&Value>, asset_config: Option<&Value>, option: &str) -> bool {
+pub fn event_option(macro_config: Option<&Value>, asset_config: Option<&Value>, option: &str) -> bool {
     [macro_config, asset_config].into_iter().flatten().find_map(|config| config.get(option)).is_some_and(coerce_event_boolean)
 }
 

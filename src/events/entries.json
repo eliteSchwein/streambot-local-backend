@@ -1,0 +1,3178 @@
+{
+ "static": [
+  {
+   "configName": "event_system_poweron",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_system_poweroff",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_system_configreload",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_music_start",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_music_end",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_music_next",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_music_prev",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_kofi",
+   "simulationFields": [
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.type",
+     "default": "Donation"
+    },
+    {
+     "name": "from_name",
+     "type": "text",
+     "localeKey": "events.simulation.from_name",
+     "default": "Test Supporter"
+    },
+    {
+     "name": "amount",
+     "type": "text",
+     "localeKey": "events.simulation.amount",
+     "default": "5.00"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.currency",
+     "default": "EUR"
+    },
+    {
+     "name": "message",
+     "type": "textarea",
+     "localeKey": "events.simulation.message",
+     "default": "Thanks for the stream!"
+    }
+   ]
+  },
+  {
+   "configName": "event_kofi_donation",
+   "simulationFields": [
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.type",
+     "default": "Donation"
+    },
+    {
+     "name": "from_name",
+     "type": "text",
+     "localeKey": "events.simulation.from_name",
+     "default": "Test Supporter"
+    },
+    {
+     "name": "amount",
+     "type": "text",
+     "localeKey": "events.simulation.amount",
+     "default": "5.00"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.currency",
+     "default": "EUR"
+    },
+    {
+     "name": "message",
+     "type": "textarea",
+     "localeKey": "events.simulation.message",
+     "default": "Thanks for the stream!"
+    }
+   ]
+  },
+  {
+   "configName": "event_kofi_subscription",
+   "simulationFields": [
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.type",
+     "default": "Subscription"
+    },
+    {
+     "name": "from_name",
+     "type": "text",
+     "localeKey": "events.simulation.from_name",
+     "default": "Test Supporter"
+    },
+    {
+     "name": "amount",
+     "type": "text",
+     "localeKey": "events.simulation.amount",
+     "default": "5.00"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.currency",
+     "default": "EUR"
+    },
+    {
+     "name": "message",
+     "type": "textarea",
+     "localeKey": "events.simulation.message",
+     "default": "Thanks for the stream!"
+    }
+   ]
+  },
+  {
+   "configName": "event_kofi_shop_order",
+   "simulationFields": [
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.type",
+     "default": "Shop Order"
+    },
+    {
+     "name": "from_name",
+     "type": "text",
+     "localeKey": "events.simulation.from_name",
+     "default": "Test Customer"
+    },
+    {
+     "name": "amount",
+     "type": "text",
+     "localeKey": "events.simulation.amount",
+     "default": "12.00"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.currency",
+     "default": "EUR"
+    },
+    {
+     "name": "message",
+     "type": "textarea",
+     "localeKey": "events.simulation.message",
+     "default": "Test shop order"
+    }
+   ]
+  },
+  {
+   "configName": "event_kofi_commission",
+   "simulationFields": [
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.type",
+     "default": "Commission"
+    },
+    {
+     "name": "from_name",
+     "type": "text",
+     "localeKey": "events.simulation.from_name",
+     "default": "Test Customer"
+    },
+    {
+     "name": "amount",
+     "type": "text",
+     "localeKey": "events.simulation.amount",
+     "default": "25.00"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.currency",
+     "default": "EUR"
+    },
+    {
+     "name": "message",
+     "type": "textarea",
+     "localeKey": "events.simulation.message",
+     "default": "Test commission"
+    }
+   ]
+  },
+  {
+   "configName": "event_giveaway_start",
+   "simulationFields": [
+    {
+     "name": "giveawayText",
+     "type": "text",
+     "localeKey": "events.simulation.giveawayText",
+     "default": "Example prize"
+    },
+    {
+     "name": "durationSeconds",
+     "type": "number",
+     "localeKey": "events.simulation.durationSeconds",
+     "default": 600
+    },
+    {
+     "name": "durationMinutes",
+     "type": "number",
+     "localeKey": "events.simulation.durationMinutes",
+     "default": 10
+    },
+    {
+     "name": "endsAt",
+     "type": "number",
+     "localeKey": "events.simulation.endsAt",
+     "default": 0
+    },
+    {
+     "name": "totalEntries",
+     "type": "number",
+     "localeKey": "events.simulation.totalEntries",
+     "default": 0
+    },
+    {
+     "name": "giveawayCommand",
+     "type": "text",
+     "localeKey": "events.simulation.giveawayCommand",
+     "default": "ticket"
+    }
+   ]
+  },
+  {
+   "configName": "event_giveaway_register",
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.userId",
+     "default": "123456"
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.userName",
+     "default": "viewer"
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.userDisplayName",
+     "default": "Viewer"
+    },
+    {
+     "name": "giveawayText",
+     "type": "text",
+     "localeKey": "events.simulation.giveawayText",
+     "default": "Example prize"
+    },
+    {
+     "name": "giveawayCommand",
+     "type": "text",
+     "localeKey": "events.simulation.giveawayCommand",
+     "default": "ticket"
+    },
+    {
+     "name": "totalEntries",
+     "type": "number",
+     "localeKey": "events.simulation.totalEntries",
+     "default": 1
+    }
+   ]
+  },
+  {
+   "configName": "event_giveaway_progress",
+   "simulationFields": [
+    {
+     "name": "giveawayText",
+     "type": "text",
+     "localeKey": "events.simulation.giveawayText",
+     "default": "Example prize"
+    },
+    {
+     "name": "remainingSeconds",
+     "type": "number",
+     "localeKey": "events.simulation.remainingSeconds",
+     "default": 300
+    },
+    {
+     "name": "totalSeconds",
+     "type": "number",
+     "localeKey": "events.simulation.totalSeconds",
+     "default": 600
+    },
+    {
+     "name": "progress",
+     "type": "number",
+     "localeKey": "events.simulation.progress",
+     "default": 0.5
+    },
+    {
+     "name": "totalEntries",
+     "type": "number",
+     "localeKey": "events.simulation.totalEntries",
+     "default": 5
+    },
+    {
+     "name": "endsAt",
+     "type": "number",
+     "localeKey": "events.simulation.endsAt",
+     "default": 0
+    },
+    {
+     "name": "giveawayCommand",
+     "type": "text",
+     "localeKey": "events.simulation.giveawayCommand",
+     "default": "ticket"
+    }
+   ]
+  },
+  {
+   "configName": "event_giveaway_end",
+   "simulationFields": [
+    {
+     "name": "reason",
+     "type": "select",
+     "localeKey": "events.simulation.reason",
+     "default": "finished"
+    },
+    {
+     "name": "giveawayText",
+     "type": "text",
+     "localeKey": "events.simulation.giveawayText",
+     "default": "Example prize"
+    },
+    {
+     "name": "giveawayCommand",
+     "type": "text",
+     "localeKey": "events.simulation.giveawayCommand",
+     "default": "ticket"
+    },
+    {
+     "name": "totalEntries",
+     "type": "number",
+     "localeKey": "events.simulation.totalEntries",
+     "default": 5
+    },
+    {
+     "name": "winnerId",
+     "type": "text",
+     "localeKey": "events.simulation.winnerId",
+     "default": "123456"
+    },
+    {
+     "name": "winnerName",
+     "type": "text",
+     "localeKey": "events.simulation.winnerName",
+     "default": "viewer"
+    },
+    {
+     "name": "winnerDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.winnerDisplayName",
+     "default": "Viewer"
+    }
+   ]
+  },
+  {
+   "configName": "event_audio_volume",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_audio_mute",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_audio_unmute",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_audio_output_volume",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_audio_output_link",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_audio_output_unlink",
+   "simulationFields": []
+  },
+  {
+   "configName": "event_obs_connected",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "connected",
+     "type": "boolean",
+     "localeKey": "events.simulation.connected",
+     "default": true
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_disconnected",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "connected",
+     "type": "boolean",
+     "localeKey": "events.simulation.connected",
+     "default": false
+    },
+    {
+     "name": "reason",
+     "type": "text",
+     "localeKey": "events.simulation.reason",
+     "default": "connection_error"
+    },
+    {
+     "name": "errorCode",
+     "type": "number",
+     "localeKey": "events.simulation.errorCode",
+     "default": 0
+    },
+    {
+     "name": "errorMessage",
+     "type": "text",
+     "localeKey": "events.simulation.errorMessage",
+     "default": "Connection closed"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_scene_changed",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "sceneName",
+     "type": "text",
+     "localeKey": "events.simulation.sceneName",
+     "default": "Scene"
+    },
+    {
+     "name": "sceneUuid",
+     "type": "text",
+     "localeKey": "events.simulation.sceneUuid",
+     "default": "00000000-0000-0000-0000-000000000001"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_recording_started",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "outputActive",
+     "type": "boolean",
+     "localeKey": "events.simulation.outputActive",
+     "default": true
+    },
+    {
+     "name": "outputState",
+     "type": "text",
+     "localeKey": "events.simulation.outputState",
+     "default": "OBS_WEBSOCKET_OUTPUT_STARTED"
+    },
+    {
+     "name": "outputPath",
+     "type": "text",
+     "localeKey": "events.simulation.outputPath",
+     "default": "/recordings/example.mkv"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_recording_stopped",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "outputActive",
+     "type": "boolean",
+     "localeKey": "events.simulation.outputActive",
+     "default": false
+    },
+    {
+     "name": "outputState",
+     "type": "text",
+     "localeKey": "events.simulation.outputState",
+     "default": "OBS_WEBSOCKET_OUTPUT_STOPPED"
+    },
+    {
+     "name": "outputPath",
+     "type": "text",
+     "localeKey": "events.simulation.outputPath",
+     "default": "/recordings/example.mkv"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_streaming_started",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "outputActive",
+     "type": "boolean",
+     "localeKey": "events.simulation.outputActive",
+     "default": true
+    },
+    {
+     "name": "outputState",
+     "type": "text",
+     "localeKey": "events.simulation.outputState",
+     "default": "OBS_WEBSOCKET_OUTPUT_STARTED"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_streaming_stopped",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "outputActive",
+     "type": "boolean",
+     "localeKey": "events.simulation.outputActive",
+     "default": false
+    },
+    {
+     "name": "outputState",
+     "type": "text",
+     "localeKey": "events.simulation.outputState",
+     "default": "OBS_WEBSOCKET_OUTPUT_STOPPED"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_replay_buffer_started",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "outputActive",
+     "type": "boolean",
+     "localeKey": "events.simulation.outputActive",
+     "default": true
+    },
+    {
+     "name": "outputState",
+     "type": "text",
+     "localeKey": "events.simulation.outputState",
+     "default": "OBS_WEBSOCKET_OUTPUT_STARTED"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_replay_buffer_stopped",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "outputActive",
+     "type": "boolean",
+     "localeKey": "events.simulation.outputActive",
+     "default": false
+    },
+    {
+     "name": "outputState",
+     "type": "text",
+     "localeKey": "events.simulation.outputState",
+     "default": "OBS_WEBSOCKET_OUTPUT_STOPPED"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_virtual_camera_started",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "outputActive",
+     "type": "boolean",
+     "localeKey": "events.simulation.outputActive",
+     "default": true
+    },
+    {
+     "name": "outputState",
+     "type": "text",
+     "localeKey": "events.simulation.outputState",
+     "default": "OBS_WEBSOCKET_OUTPUT_STARTED"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_virtual_camera_stopped",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "outputActive",
+     "type": "boolean",
+     "localeKey": "events.simulation.outputActive",
+     "default": false
+    },
+    {
+     "name": "outputState",
+     "type": "text",
+     "localeKey": "events.simulation.outputState",
+     "default": "OBS_WEBSOCKET_OUTPUT_STOPPED"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_studio_mode_enabled",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "studioModeEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.studioModeEnabled",
+     "default": true
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_studio_mode_disabled",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "studioModeEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.studioModeEnabled",
+     "default": false
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_scene_item_enabled",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "sceneName",
+     "type": "text",
+     "localeKey": "events.simulation.sceneName",
+     "default": "Scene"
+    },
+    {
+     "name": "sceneUuid",
+     "type": "text",
+     "localeKey": "events.simulation.sceneUuid",
+     "default": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+     "name": "sceneItemId",
+     "type": "number",
+     "localeKey": "events.simulation.sceneItemId",
+     "default": 1
+    },
+    {
+     "name": "sceneItemEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.sceneItemEnabled",
+     "default": true
+    },
+    {
+     "name": "sourceName",
+     "type": "text",
+     "localeKey": "events.simulation.sourceName",
+     "default": "Camera"
+    },
+    {
+     "name": "sourceUuid",
+     "type": "text",
+     "localeKey": "events.simulation.sourceUuid",
+     "default": "00000000-0000-0000-0000-000000000003"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_scene_item_disabled",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "sceneName",
+     "type": "text",
+     "localeKey": "events.simulation.sceneName",
+     "default": "Scene"
+    },
+    {
+     "name": "sceneUuid",
+     "type": "text",
+     "localeKey": "events.simulation.sceneUuid",
+     "default": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+     "name": "sceneItemId",
+     "type": "number",
+     "localeKey": "events.simulation.sceneItemId",
+     "default": 1
+    },
+    {
+     "name": "sceneItemEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.sceneItemEnabled",
+     "default": false
+    },
+    {
+     "name": "sourceName",
+     "type": "text",
+     "localeKey": "events.simulation.sourceName",
+     "default": "Camera"
+    },
+    {
+     "name": "sourceUuid",
+     "type": "text",
+     "localeKey": "events.simulation.sourceUuid",
+     "default": "00000000-0000-0000-0000-000000000003"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_input_muted",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "inputName",
+     "type": "text",
+     "localeKey": "events.simulation.inputName",
+     "default": "Mic/Aux"
+    },
+    {
+     "name": "inputUuid",
+     "type": "text",
+     "localeKey": "events.simulation.inputUuid",
+     "default": "00000000-0000-0000-0000-000000000002"
+    },
+    {
+     "name": "inputMuted",
+     "type": "boolean",
+     "localeKey": "events.simulation.inputMuted",
+     "default": true
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_input_unmuted",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "inputName",
+     "type": "text",
+     "localeKey": "events.simulation.inputName",
+     "default": "Mic/Aux"
+    },
+    {
+     "name": "inputUuid",
+     "type": "text",
+     "localeKey": "events.simulation.inputUuid",
+     "default": "00000000-0000-0000-0000-000000000002"
+    },
+    {
+     "name": "inputMuted",
+     "type": "boolean",
+     "localeKey": "events.simulation.inputMuted",
+     "default": false
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_profile_changed",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "profileName",
+     "type": "text",
+     "localeKey": "events.simulation.profileName",
+     "default": "Untitled"
+    }
+   ]
+  },
+  {
+   "configName": "event_obs_scene_collection_changed",
+   "simulationFields": [
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "sceneCollectionName",
+     "type": "text",
+     "localeKey": "events.simulation.sceneCollectionName",
+     "default": "Untitled"
+    }
+   ]
+  },
+  {
+   "configName": "event_user_new",
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321"
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userName",
+     "default": "testviewer"
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestViewer"
+    },
+    {
+     "name": "source",
+     "type": "select",
+     "localeKey": "events.simulation.fields.source",
+     "default": "chat",
+     "options": [
+      {
+       "title": "chat",
+       "value": "chat"
+      },
+      {
+       "title": "watch_time",
+       "value": "watch_time"
+      },
+      {
+       "title": "twitch_event",
+       "value": "twitch_event"
+      },
+      {
+       "title": "lookup",
+       "value": "lookup"
+      },
+      {
+       "title": "admin",
+       "value": "admin"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "configName": "event_user_first_message",
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321"
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userName",
+     "default": "testviewer"
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestViewer"
+    },
+    {
+     "name": "messageText",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.messageText",
+     "default": "Hello Stream!"
+    },
+    {
+     "name": "messageCount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.messageCount",
+     "default": 1
+    },
+    {
+     "name": "isNewUser",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isNewUser",
+     "default": false
+    }
+   ]
+  },
+  {
+   "configName": "event_currency_changed",
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321"
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userName",
+     "default": "testviewer"
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestViewer"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.fields.currency",
+     "default": "coins"
+    },
+    {
+     "name": "currencyName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.currencyName",
+     "default": "Coins"
+    },
+    {
+     "name": "amount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.amount",
+     "default": 10
+    },
+    {
+     "name": "balance",
+     "type": "number",
+     "localeKey": "events.simulation.fields.balance",
+     "default": 110
+    },
+    {
+     "name": "previousBalance",
+     "type": "number",
+     "localeKey": "events.simulation.fields.previousBalance",
+     "default": 100
+    },
+    {
+     "name": "reason",
+     "type": "text",
+     "localeKey": "events.simulation.fields.reason",
+     "default": "admin panel"
+    }
+   ]
+  },
+  {
+   "configName": "event_currency_spent",
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321"
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userName",
+     "default": "testviewer"
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestViewer"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.fields.currency",
+     "default": "coins"
+    },
+    {
+     "name": "currencyName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.currencyName",
+     "default": "Coins"
+    },
+    {
+     "name": "amount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.amount",
+     "default": 50
+    },
+    {
+     "name": "balance",
+     "type": "number",
+     "localeKey": "events.simulation.fields.balance",
+     "default": 50
+    },
+    {
+     "name": "previousBalance",
+     "type": "number",
+     "localeKey": "events.simulation.fields.previousBalance",
+     "default": 100
+    },
+    {
+     "name": "reason",
+     "type": "text",
+     "localeKey": "events.simulation.fields.reason",
+     "default": "command !hug"
+    }
+   ]
+  },
+  {
+   "configName": "event_currency_transfer",
+   "simulationFields": [
+    {
+     "name": "fromId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.fromId",
+     "default": "987654321"
+    },
+    {
+     "name": "fromName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.fromName",
+     "default": "testviewer"
+    },
+    {
+     "name": "fromDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.fromDisplayName",
+     "default": "TestViewer"
+    },
+    {
+     "name": "toId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.toId",
+     "default": "123456789"
+    },
+    {
+     "name": "toName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.toName",
+     "default": "otherviewer"
+    },
+    {
+     "name": "toDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.toDisplayName",
+     "default": "OtherViewer"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.fields.currency",
+     "default": "coins"
+    },
+    {
+     "name": "currencyName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.currencyName",
+     "default": "Coins"
+    },
+    {
+     "name": "amount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.amount",
+     "default": 25
+    },
+    {
+     "name": "fromBalance",
+     "type": "number",
+     "localeKey": "events.simulation.fields.fromBalance",
+     "default": 75
+    },
+    {
+     "name": "toBalance",
+     "type": "number",
+     "localeKey": "events.simulation.fields.toBalance",
+     "default": 125
+    }
+   ]
+  },
+  {
+   "configName": "event_currency_reward",
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321"
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userName",
+     "default": "testviewer"
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestViewer"
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "localeKey": "events.simulation.fields.currency",
+     "default": "coins"
+    },
+    {
+     "name": "currencyName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.currencyName",
+     "default": "Coins"
+    },
+    {
+     "name": "rewardType",
+     "type": "select",
+     "localeKey": "events.simulation.fields.rewardType",
+     "default": "follow",
+     "options": [
+      {
+       "title": "follow",
+       "value": "follow"
+      },
+      {
+       "title": "sub",
+       "value": "sub"
+      },
+      {
+       "title": "gift_sub",
+       "value": "gift_sub"
+      },
+      {
+       "title": "bits",
+       "value": "bits"
+      },
+      {
+       "title": "raid",
+       "value": "raid"
+      }
+     ]
+    },
+    {
+     "name": "amount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.amount",
+     "default": 50
+    },
+    {
+     "name": "balance",
+     "type": "number",
+     "localeKey": "events.simulation.fields.balance",
+     "default": 150
+    }
+   ]
+  },
+  {
+   "configName": "event_yolobox_connected",
+   "simulationFields": [
+    {
+     "name": "connected",
+     "type": "boolean",
+     "localeKey": "events.simulation.connected",
+     "default": true
+    },
+    {
+     "name": "device",
+     "type": "text",
+     "localeKey": "events.simulation.device",
+     "default": "192.168.1.100"
+    }
+   ]
+  },
+  {
+   "configName": "event_yolobox_disconnected",
+   "simulationFields": [
+    {
+     "name": "connected",
+     "type": "boolean",
+     "localeKey": "events.simulation.connected",
+     "default": false
+    },
+    {
+     "name": "device",
+     "type": "text",
+     "localeKey": "events.simulation.device",
+     "default": "192.168.1.100"
+    }
+   ]
+  }
+ ],
+ "twitch": [
+  {
+   "configName": "event_twitch_sub",
+   "monetization": false,
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321",
+     "required": true
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestSubscriber",
+     "required": true
+    },
+    {
+     "name": "plan",
+     "type": "select",
+     "localeKey": "events.simulation.fields.plan",
+     "default": "1000",
+     "required": true,
+     "options": [
+      {
+       "title": "Prime",
+       "value": "Prime"
+      },
+      {
+       "title": "Tier 1",
+       "value": "1000"
+      },
+      {
+       "title": "Tier 2",
+       "value": "2000"
+      },
+      {
+       "title": "Tier 3",
+       "value": "3000"
+      }
+     ]
+    },
+    {
+     "name": "planName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.planName",
+     "default": "Tier 1"
+    },
+    {
+     "name": "months",
+     "type": "number",
+     "localeKey": "events.simulation.fields.months",
+     "default": 3,
+     "min": 1,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "streak",
+     "type": "number",
+     "localeKey": "events.simulation.fields.streak",
+     "default": 3,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "message",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.message",
+     "default": "Test resub message"
+    },
+    {
+     "name": "isPrime",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isPrime",
+     "default": false
+    },
+    {
+     "name": "wasGift",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.wasGift",
+     "default": false
+    },
+    {
+     "name": "wasAnonymousGift",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.wasAnonymousGift",
+     "default": false
+    },
+    {
+     "name": "giftRedeemedMonth",
+     "type": "number",
+     "localeKey": "events.simulation.fields.giftRedeemedMonth",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "originalGiftDuration",
+     "type": "number",
+     "localeKey": "events.simulation.fields.originalGiftDuration",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "originalGifterId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.originalGifterId",
+     "default": ""
+    },
+    {
+     "name": "originalGifterDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.originalGifterDisplayName",
+     "default": ""
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_community_sub",
+   "monetization": false,
+   "simulationFields": [
+    {
+     "name": "gifterId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.gifterId",
+     "default": "987654321"
+    },
+    {
+     "name": "gifterDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.gifterDisplayName",
+     "default": "TestGifter"
+    },
+    {
+     "name": "count",
+     "type": "number",
+     "localeKey": "events.simulation.fields.count",
+     "default": 5,
+     "min": 1,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "plan",
+     "type": "select",
+     "localeKey": "events.simulation.fields.plan",
+     "default": "1000",
+     "required": true,
+     "options": [
+      {
+       "title": "Prime",
+       "value": "Prime"
+      },
+      {
+       "title": "Tier 1",
+       "value": "1000"
+      },
+      {
+       "title": "Tier 2",
+       "value": "2000"
+      },
+      {
+       "title": "Tier 3",
+       "value": "3000"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_subgift",
+   "monetization": false,
+   "simulationFields": [
+    {
+     "name": "gifterId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.gifterId",
+     "default": "987654321"
+    },
+    {
+     "name": "gifterDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.gifterDisplayName",
+     "default": "TestGifter"
+    },
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "456789123",
+     "required": true
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "GiftRecipient",
+     "required": true
+    },
+    {
+     "name": "plan",
+     "type": "select",
+     "localeKey": "events.simulation.fields.plan",
+     "default": "1000",
+     "required": true,
+     "options": [
+      {
+       "title": "Prime",
+       "value": "Prime"
+      },
+      {
+       "title": "Tier 1",
+       "value": "1000"
+      },
+      {
+       "title": "Tier 2",
+       "value": "2000"
+      },
+      {
+       "title": "Tier 3",
+       "value": "3000"
+      }
+     ]
+    },
+    {
+     "name": "planName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.planName",
+     "default": "Tier 1"
+    },
+    {
+     "name": "months",
+     "type": "number",
+     "localeKey": "events.simulation.fields.months",
+     "default": 1,
+     "min": 1,
+     "step": 1,
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_raid",
+   "monetization": false,
+   "simulationFields": [
+    {
+     "name": "broadcasterId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.broadcasterId",
+     "default": "123456789",
+     "required": true
+    },
+    {
+     "name": "broadcasterName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.broadcasterName",
+     "default": "you",
+     "required": true
+    },
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321",
+     "required": true
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestRaider",
+     "required": true
+    },
+    {
+     "name": "viewerCount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.viewerCount",
+     "default": 42,
+     "min": 1,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "gameName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.gameName",
+     "default": "Just Chatting"
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_follow",
+   "monetization": false,
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321",
+     "required": true
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestFollower",
+     "required": true
+    },
+    {
+     "name": "followDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.followDate",
+     "default": "2026-08-23T20:15:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_channel_update",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_user_update",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_stream_online",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_stream_offline",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_message",
+   "monetization": false,
+   "simulationFields": [
+    {
+     "name": "messageId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.messageId",
+     "default": "00000000-0000-0000-0000-000000000001",
+     "required": true
+    },
+    {
+     "name": "messageText",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.message",
+     "default": "Hello Stream!",
+     "required": true
+    },
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321",
+     "required": true
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userName",
+     "default": "testviewer",
+     "required": true
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestViewer",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_announcement",
+   "monetization": false,
+   "simulationFields": [
+    {
+     "name": "messageId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.messageId",
+     "default": "00000000-0000-0000-0000-000000000001",
+     "required": true
+    },
+    {
+     "name": "messageText",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.message",
+     "default": "Important announcement!",
+     "required": true
+    },
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321",
+     "required": true
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userName",
+     "default": "testmoderator",
+     "required": true
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestModerator",
+     "required": true
+    },
+    {
+     "name": "announcementColor",
+     "type": "text",
+     "localeKey": "events.simulation.fields.color",
+     "default": "primary",
+     "required": false
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_message_delete",
+   "monetization": false,
+   "simulationFields": [
+    {
+     "name": "messageId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.messageId",
+     "default": "00000000-0000-0000-0000-000000000001",
+     "required": true
+    },
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321",
+     "required": true
+    },
+    {
+     "name": "userName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userName",
+     "default": "testviewer",
+     "required": true
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestViewer",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_channel_ban",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_channel_unban",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_moderator_add",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_moderator_remove",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_vip_add",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_vip_remove",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_sharedchat_start",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_sharedchat_end",
+   "monetization": false,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_ad_break_begin",
+   "monetization": true,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_channelpoint_edit",
+   "monetization": true,
+   "simulationFields": []
+  },
+  {
+   "configName": "event_twitch_cheer",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321"
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestCheerer"
+    },
+    {
+     "name": "bits",
+     "type": "number",
+     "localeKey": "events.simulation.fields.bits",
+     "default": 100,
+     "min": 1,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "message",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.message",
+     "default": "Test cheer!"
+    },
+    {
+     "name": "isAnonymous",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isAnonymous",
+     "default": false
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_poll_begin",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.pollId",
+     "default": "poll-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "What should we play?",
+     "required": true
+    },
+    {
+     "name": "choices",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.choices",
+     "default": "[{\"id\":\"choice-1\",\"title\":\"Game A\",\"bitsVotes\":0,\"channelPointsVotes\":0,\"votes\":10},{\"id\":\"choice-2\",\"title\":\"Game B\",\"bitsVotes\":0,\"channelPointsVotes\":0,\"votes\":5}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "isBitsVotingEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isBitsVotingEnabled",
+     "default": false
+    },
+    {
+     "name": "bitsPerVote",
+     "type": "number",
+     "localeKey": "events.simulation.fields.bitsPerVote",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "isChannelPointsVotingEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isChannelPointsVotingEnabled",
+     "default": false
+    },
+    {
+     "name": "channelPointsPerVote",
+     "type": "number",
+     "localeKey": "events.simulation.fields.channelPointsPerVote",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T20:05:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_poll_completed",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.pollId",
+     "default": "poll-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "What should we play?",
+     "required": true
+    },
+    {
+     "name": "choices",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.choices",
+     "default": "[{\"id\":\"choice-1\",\"title\":\"Game A\",\"bitsVotes\":0,\"channelPointsVotes\":0,\"votes\":10},{\"id\":\"choice-2\",\"title\":\"Game B\",\"bitsVotes\":0,\"channelPointsVotes\":0,\"votes\":5}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "isBitsVotingEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isBitsVotingEnabled",
+     "default": false
+    },
+    {
+     "name": "bitsPerVote",
+     "type": "number",
+     "localeKey": "events.simulation.fields.bitsPerVote",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "isChannelPointsVotingEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isChannelPointsVotingEnabled",
+     "default": false
+    },
+    {
+     "name": "channelPointsPerVote",
+     "type": "number",
+     "localeKey": "events.simulation.fields.channelPointsPerVote",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T20:05:00.000Z",
+     "required": true
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "localeKey": "events.simulation.fields.status",
+     "default": "completed",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_poll_terminated",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.pollId",
+     "default": "poll-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "What should we play?",
+     "required": true
+    },
+    {
+     "name": "choices",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.choices",
+     "default": "[{\"id\":\"choice-1\",\"title\":\"Game A\",\"bitsVotes\":0,\"channelPointsVotes\":0,\"votes\":10},{\"id\":\"choice-2\",\"title\":\"Game B\",\"bitsVotes\":0,\"channelPointsVotes\":0,\"votes\":5}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "isBitsVotingEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isBitsVotingEnabled",
+     "default": false
+    },
+    {
+     "name": "bitsPerVote",
+     "type": "number",
+     "localeKey": "events.simulation.fields.bitsPerVote",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "isChannelPointsVotingEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isChannelPointsVotingEnabled",
+     "default": false
+    },
+    {
+     "name": "channelPointsPerVote",
+     "type": "number",
+     "localeKey": "events.simulation.fields.channelPointsPerVote",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T20:05:00.000Z",
+     "required": true
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "localeKey": "events.simulation.fields.status",
+     "default": "completed",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_prediction_begin",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.predictionId",
+     "default": "prediction-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "Will we win?",
+     "required": true
+    },
+    {
+     "name": "outcomes",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.outcomes",
+     "default": "[{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]},{\"id\":\"outcome-2\",\"title\":\"No\",\"color\":\"pink\",\"users\":5,\"channelPoints\":2500,\"topPredictors\":[]}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "lockDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.lockDate",
+     "default": "2026-08-23T20:02:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_prediction_resolved",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.predictionId",
+     "default": "prediction-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "Will we win?",
+     "required": true
+    },
+    {
+     "name": "outcomes",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.outcomes",
+     "default": "[{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]},{\"id\":\"outcome-2\",\"title\":\"No\",\"color\":\"pink\",\"users\":5,\"channelPoints\":2500,\"topPredictors\":[]}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T20:10:00.000Z",
+     "required": true
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "localeKey": "events.simulation.fields.status",
+     "default": "resolved",
+     "required": true
+    },
+    {
+     "name": "winningOutcomeId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.winningOutcomeId",
+     "default": "outcome-1"
+    },
+    {
+     "name": "winningOutcome",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.winningOutcome",
+     "default": "{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]}",
+     "json": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_prediction_canceled",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.predictionId",
+     "default": "prediction-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "Will we win?",
+     "required": true
+    },
+    {
+     "name": "outcomes",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.outcomes",
+     "default": "[{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]},{\"id\":\"outcome-2\",\"title\":\"No\",\"color\":\"pink\",\"users\":5,\"channelPoints\":2500,\"topPredictors\":[]}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T20:10:00.000Z",
+     "required": true
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "localeKey": "events.simulation.fields.status",
+     "default": "resolved",
+     "required": true
+    },
+    {
+     "name": "winningOutcomeId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.winningOutcomeId",
+     "default": "outcome-1"
+    },
+    {
+     "name": "winningOutcome",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.winningOutcome",
+     "default": "{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]}",
+     "json": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_prediction_finished",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.predictionId",
+     "default": "prediction-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "Will we win?",
+     "required": true
+    },
+    {
+     "name": "outcomes",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.outcomes",
+     "default": "[{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]},{\"id\":\"outcome-2\",\"title\":\"No\",\"color\":\"pink\",\"users\":5,\"channelPoints\":2500,\"topPredictors\":[]}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T20:10:00.000Z",
+     "required": true
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "localeKey": "events.simulation.fields.status",
+     "default": "resolved",
+     "required": true
+    },
+    {
+     "name": "winningOutcomeId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.winningOutcomeId",
+     "default": "outcome-1"
+    },
+    {
+     "name": "winningOutcome",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.winningOutcome",
+     "default": "{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]}",
+     "json": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_poll_progress",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.pollId",
+     "default": "poll-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "What should we play?",
+     "required": true
+    },
+    {
+     "name": "choices",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.choices",
+     "default": "[{\"id\":\"choice-1\",\"title\":\"Game A\",\"bitsVotes\":0,\"channelPointsVotes\":0,\"votes\":10},{\"id\":\"choice-2\",\"title\":\"Game B\",\"bitsVotes\":0,\"channelPointsVotes\":0,\"votes\":5}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "isBitsVotingEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isBitsVotingEnabled",
+     "default": false
+    },
+    {
+     "name": "bitsPerVote",
+     "type": "number",
+     "localeKey": "events.simulation.fields.bitsPerVote",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "isChannelPointsVotingEnabled",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isChannelPointsVotingEnabled",
+     "default": false
+    },
+    {
+     "name": "channelPointsPerVote",
+     "type": "number",
+     "localeKey": "events.simulation.fields.channelPointsPerVote",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T20:05:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_prediction_lock",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.predictionId",
+     "default": "prediction-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "Will we win?",
+     "required": true
+    },
+    {
+     "name": "outcomes",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.outcomes",
+     "default": "[{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]},{\"id\":\"outcome-2\",\"title\":\"No\",\"color\":\"pink\",\"users\":5,\"channelPoints\":2500,\"topPredictors\":[]}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "lockDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.lockDate",
+     "default": "2026-08-23T20:02:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_prediction_progress",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.predictionId",
+     "default": "prediction-test",
+     "required": true
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "localeKey": "events.simulation.fields.title",
+     "default": "Will we win?",
+     "required": true
+    },
+    {
+     "name": "outcomes",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.outcomes",
+     "default": "[{\"id\":\"outcome-1\",\"title\":\"Yes\",\"color\":\"blue\",\"users\":10,\"channelPoints\":5000,\"topPredictors\":[]},{\"id\":\"outcome-2\",\"title\":\"No\",\"color\":\"pink\",\"users\":5,\"channelPoints\":2500,\"topPredictors\":[]}]",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "lockDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.lockDate",
+     "default": "2026-08-23T20:02:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_hype_train_begin",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.hypeTrainId",
+     "default": "test-hype-train"
+    },
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.fields.hypeTrainType",
+     "default": "regular"
+    },
+    {
+     "name": "level",
+     "type": "number",
+     "localeKey": "events.simulation.fields.level",
+     "default": 1,
+     "min": 1,
+     "step": 1
+    },
+    {
+     "name": "progress",
+     "type": "number",
+     "localeKey": "events.simulation.fields.progress",
+     "default": 25,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "goal",
+     "type": "number",
+     "localeKey": "events.simulation.fields.goal",
+     "default": 100,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "total",
+     "type": "number",
+     "localeKey": "events.simulation.fields.total",
+     "default": 25,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "allTimeHighLevel",
+     "type": "number",
+     "localeKey": "events.simulation.fields.allTimeHighLevel",
+     "default": 5,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "allTimeHighTotal",
+     "type": "number",
+     "localeKey": "events.simulation.fields.allTimeHighTotal",
+     "default": 5000,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "isSharedTrain",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isSharedTrain",
+     "default": false
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T19:50:00.000Z"
+    },
+    {
+     "name": "expiryDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.expiryDate",
+     "default": "2026-08-23T19:55:00.000Z"
+    },
+    {
+     "name": "topContributors",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.topContributors",
+     "default": "[]",
+     "json": true
+    },
+    {
+     "name": "sharedTrainParticipants",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.sharedTrainParticipants",
+     "default": "[]",
+     "json": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_hype_train_level_up",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.hypeTrainId",
+     "default": "test-hype-train"
+    },
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.fields.hypeTrainType",
+     "default": "regular"
+    },
+    {
+     "name": "previousLevel",
+     "type": "number",
+     "localeKey": "events.simulation.fields.previousLevel",
+     "default": 1,
+     "min": 1,
+     "step": 1
+    },
+    {
+     "name": "level",
+     "type": "number",
+     "localeKey": "events.simulation.fields.level",
+     "default": 2,
+     "min": 1,
+     "step": 1
+    },
+    {
+     "name": "progress",
+     "type": "number",
+     "localeKey": "events.simulation.fields.progress",
+     "default": 0,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "goal",
+     "type": "number",
+     "localeKey": "events.simulation.fields.goal",
+     "default": 200,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "total",
+     "type": "number",
+     "localeKey": "events.simulation.fields.total",
+     "default": 200,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "isSharedTrain",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isSharedTrain",
+     "default": false
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T19:50:00.000Z"
+    },
+    {
+     "name": "expiryDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.expiryDate",
+     "default": "2026-08-23T19:57:00.000Z"
+    },
+    {
+     "name": "topContributors",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.topContributors",
+     "default": "[]",
+     "json": true
+    },
+    {
+     "name": "sharedTrainParticipants",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.sharedTrainParticipants",
+     "default": "[]",
+     "json": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_hype_train_progress",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.hypeTrainId",
+     "default": "test-hype-train"
+    },
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.fields.hypeTrainType",
+     "default": "regular"
+    },
+    {
+     "name": "level",
+     "type": "number",
+     "localeKey": "events.simulation.fields.level",
+     "default": 2,
+     "min": 1,
+     "step": 1
+    },
+    {
+     "name": "progress",
+     "type": "number",
+     "localeKey": "events.simulation.fields.progress",
+     "default": 50,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "goal",
+     "type": "number",
+     "localeKey": "events.simulation.fields.goal",
+     "default": 100,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "total",
+     "type": "number",
+     "localeKey": "events.simulation.fields.total",
+     "default": 250,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "isSharedTrain",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isSharedTrain",
+     "default": false
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T19:50:00.000Z"
+    },
+    {
+     "name": "expiryDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.expiryDate",
+     "default": "2026-08-23T19:55:00.000Z"
+    },
+    {
+     "name": "topContributors",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.topContributors",
+     "default": "[]",
+     "json": true
+    },
+    {
+     "name": "sharedTrainParticipants",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.sharedTrainParticipants",
+     "default": "[]",
+     "json": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_hype_train_end",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.hypeTrainId",
+     "default": "test-hype-train"
+    },
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.fields.hypeTrainType",
+     "default": "regular"
+    },
+    {
+     "name": "level",
+     "type": "number",
+     "localeKey": "events.simulation.fields.level",
+     "default": 3,
+     "min": 1,
+     "step": 1
+    },
+    {
+     "name": "total",
+     "type": "number",
+     "localeKey": "events.simulation.fields.total",
+     "default": 750,
+     "min": 0,
+     "step": 1
+    },
+    {
+     "name": "isSharedTrain",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isSharedTrain",
+     "default": false
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T19:40:00.000Z"
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T19:50:00.000Z"
+    },
+    {
+     "name": "cooldownEndDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.cooldownEndDate",
+     "default": "2026-08-23T20:50:00.000Z"
+    },
+    {
+     "name": "topContributors",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.topContributors",
+     "default": "[]",
+     "json": true
+    },
+    {
+     "name": "sharedTrainParticipants",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.sharedTrainParticipants",
+     "default": "[]",
+     "json": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_goal_begin",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.goalId",
+     "default": "goal-test",
+     "required": true
+    },
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.fields.goalType",
+     "default": "follower",
+     "required": true
+    },
+    {
+     "name": "description",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.description",
+     "default": "Test goal",
+     "required": true
+    },
+    {
+     "name": "currentAmount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.currentAmount",
+     "default": 25,
+     "min": 0,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "targetAmount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.targetAmount",
+     "default": 100,
+     "min": 0,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_goal_progress",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.goalId",
+     "default": "goal-test",
+     "required": true
+    },
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.fields.goalType",
+     "default": "follower",
+     "required": true
+    },
+    {
+     "name": "description",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.description",
+     "default": "Test goal",
+     "required": true
+    },
+    {
+     "name": "currentAmount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.currentAmount",
+     "default": 25,
+     "min": 0,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "targetAmount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.targetAmount",
+     "default": 100,
+     "min": 0,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_goal_end",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.goalId",
+     "default": "goal-test",
+     "required": true
+    },
+    {
+     "name": "type",
+     "type": "text",
+     "localeKey": "events.simulation.fields.goalType",
+     "default": "follower",
+     "required": true
+    },
+    {
+     "name": "description",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.description",
+     "default": "Test goal",
+     "required": true
+    },
+    {
+     "name": "currentAmount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.currentAmount",
+     "default": 100,
+     "min": 0,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "targetAmount",
+     "type": "number",
+     "localeKey": "events.simulation.fields.targetAmount",
+     "default": 100,
+     "min": 0,
+     "step": 1,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    },
+    {
+     "name": "endDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.endDate",
+     "default": "2026-08-23T20:30:00.000Z",
+     "required": true
+    },
+    {
+     "name": "isAchieved",
+     "type": "boolean",
+     "localeKey": "events.simulation.fields.isAchieved",
+     "default": true,
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_charity_campaign_start",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.campaignId",
+     "default": "charity-campaign-test",
+     "required": true
+    },
+    {
+     "name": "charityName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityName",
+     "default": "Test Charity",
+     "required": true
+    },
+    {
+     "name": "charityDescription",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.charityDescription",
+     "default": "A test charity campaign."
+    },
+    {
+     "name": "charityLogo",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityLogo",
+     "default": "https://example.com/charity.png"
+    },
+    {
+     "name": "charityWebsite",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityWebsite",
+     "default": "https://example.com"
+    },
+    {
+     "name": "currentAmount",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.currentAmount",
+     "default": "{\"value\":2500,\"decimalPlaces\":2,\"currency\":\"EUR\"}",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "targetAmount",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.targetAmount",
+     "default": "{\"value\":10000,\"decimalPlaces\":2,\"currency\":\"EUR\"}",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "startDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.startDate",
+     "default": "2026-08-23T20:00:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_charity_campaign_progress",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.campaignId",
+     "default": "charity-campaign-test",
+     "required": true
+    },
+    {
+     "name": "charityName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityName",
+     "default": "Test Charity",
+     "required": true
+    },
+    {
+     "name": "charityDescription",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.charityDescription",
+     "default": "A test charity campaign."
+    },
+    {
+     "name": "charityLogo",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityLogo",
+     "default": "https://example.com/charity.png"
+    },
+    {
+     "name": "charityWebsite",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityWebsite",
+     "default": "https://example.com"
+    },
+    {
+     "name": "currentAmount",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.currentAmount",
+     "default": "{\"value\":2500,\"decimalPlaces\":2,\"currency\":\"EUR\"}",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "targetAmount",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.targetAmount",
+     "default": "{\"value\":10000,\"decimalPlaces\":2,\"currency\":\"EUR\"}",
+     "json": true,
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_charity_campaign_stop",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.campaignId",
+     "default": "charity-campaign-test",
+     "required": true
+    },
+    {
+     "name": "charityName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityName",
+     "default": "Test Charity",
+     "required": true
+    },
+    {
+     "name": "charityDescription",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.charityDescription",
+     "default": "A test charity campaign."
+    },
+    {
+     "name": "charityLogo",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityLogo",
+     "default": "https://example.com/charity.png"
+    },
+    {
+     "name": "charityWebsite",
+     "type": "text",
+     "localeKey": "events.simulation.fields.charityWebsite",
+     "default": "https://example.com"
+    },
+    {
+     "name": "currentAmount",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.currentAmount",
+     "default": "{\"value\":2500,\"decimalPlaces\":2,\"currency\":\"EUR\"}",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "targetAmount",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.targetAmount",
+     "default": "{\"value\":10000,\"decimalPlaces\":2,\"currency\":\"EUR\"}",
+     "json": true,
+     "required": true
+    },
+    {
+     "name": "stopDate",
+     "type": "text",
+     "localeKey": "events.simulation.fields.stopDate",
+     "default": "2026-08-23T20:30:00.000Z",
+     "required": true
+    }
+   ]
+  },
+  {
+   "configName": "event_twitch_charity_donation",
+   "monetization": true,
+   "simulationFields": [
+    {
+     "name": "id",
+     "type": "text",
+     "localeKey": "events.simulation.fields.donationId",
+     "default": "charity-donation-test",
+     "required": true
+    },
+    {
+     "name": "campaignId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.campaignId",
+     "default": "charity-campaign-test",
+     "required": true
+    },
+    {
+     "name": "userId",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userId",
+     "default": "987654321",
+     "required": true
+    },
+    {
+     "name": "userDisplayName",
+     "type": "text",
+     "localeKey": "events.simulation.fields.userDisplayName",
+     "default": "TestDonor",
+     "required": true
+    },
+    {
+     "name": "amount",
+     "type": "textarea",
+     "localeKey": "events.simulation.fields.amount",
+     "default": "{\"value\":500,\"decimalPlaces\":2,\"currency\":\"EUR\"}",
+     "json": true,
+     "required": true
+    }
+   ]
+  }
+ ]
+}

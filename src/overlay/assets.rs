@@ -1,7 +1,7 @@
 //! Asset configs (`assets_configs/*.yaml`, TS AssetHelper): what an alert shows and does, loaded
 //! with an automatic media duration and normalized WLED controls, and managed from the panel
 //! (TS `api/Assets/Assets*Api`).
-//! PORT-LINK(events): `updateConfiguredEventIndex()` after an edit. PORT-LINK(system):
+//! PORT-LINK(system):
 //! `emitSystemStorageUpdate()`. The Redis copy of the raw files (`asset_<name>`) is not kept.
 use crate::{abstracts::api::{api_error, FnApi}, config::{self, file::config_root, managed::{Folder, Spec}}, internal::log, macros::{js, template::to_js_string},
     server::{apis::register, registry}};
@@ -326,6 +326,7 @@ pub async fn edit(input: &str, content: &str) -> Result<Value> {
     let path = blocking(move || folder().edit(&input, &content, name_in)).await?;
     load().await;
     emit_update().await;
+    crate::events::spawn_update();
     Ok(json!({"path": folder().relative(&path)}))
 }
 

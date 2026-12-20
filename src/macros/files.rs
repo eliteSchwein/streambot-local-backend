@@ -52,7 +52,7 @@ pub async fn edit(input: &str, content: &str) -> Result<Value> {
     let path = blocking(move || folder().edit(&input, &content, declared_name)).await?;
     forget(path.clone()).await;
     reload().await;
-    // PORT-LINK(events): updateConfiguredEventIndex() (EventHelper)
+    crate::events::spawn_update();
     Ok(json!({"path": folder().relative(&path)}))
 }
 

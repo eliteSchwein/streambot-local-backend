@@ -10,6 +10,7 @@ mod text;
 mod macros;
 mod overlay;
 mod category;
+mod events;
 mod website;
 mod interactions;
 mod variables;
@@ -96,6 +97,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::assets::load().await;
     overlay::assets::emit_update().await;
     reload::register("assets", || Box::pin(overlay::assets::load()));
+
+    state::set_stage("updating_event_index");
+    events::update_configured_index().await;
+    reload::register("event index", || Box::pin(async { events::update_configured_index().await; }));
 
     log::success("backend is ready");
     state::set_ready(true);
