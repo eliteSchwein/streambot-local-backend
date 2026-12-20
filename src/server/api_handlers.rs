@@ -17,5 +17,6 @@ pub fn register_all() -> Result<(), String> {
     crate::system::power::register_apis()?;
     crate::overlay::register_apis()?;
     crate::obs::api::register_apis()?;
+    crate::config::api::register_apis()?;
     Ok(())
 }

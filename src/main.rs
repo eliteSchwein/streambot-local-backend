@@ -40,6 +40,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     let _configuration = config::init().await?;
     config::settings::load();
     reload::init();
+    config::api::emit_update();
+    server::registry::notify("notify_settings_update", config::settings::get());
 
     state::set_stage("loading_web_components");
     let mut servers = server::init(config)?;

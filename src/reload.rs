@@ -62,6 +62,7 @@ pub async fn run() {
         future.await;
     }
     log::success("reload finished");
+    crate::config::api::emit_update();
     lifecycle_macro("event_system_configreload").await;
     registry::notify("notify_reload_update", json!({"finished": true}));
 }

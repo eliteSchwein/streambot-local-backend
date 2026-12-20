@@ -1,5 +1,6 @@
 pub mod file;
 pub mod integrations;
+pub mod api;
 pub mod managed;
 pub mod settings;
 pub mod watcher;
