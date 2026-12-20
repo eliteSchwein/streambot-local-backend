@@ -112,4 +112,5 @@ pub fn register() {
     engine::register_task(WebsocketMacroTask);
     engine::register_task(FunctionMacroTask);
     engine::register_task(super::variable::VariableMacroTask);
+    engine::register_task(super::format::FormatMacroTask);
 }

@@ -2,6 +2,7 @@
 pub mod condition;
 pub mod context;
 pub mod engine;
+pub mod format;
 pub mod js;
 pub mod store;
 pub mod tasks;
