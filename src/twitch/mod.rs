@@ -7,6 +7,7 @@ pub mod events;
 pub mod eventsub;
 pub use client::TwitchClient;
 pub mod data;
+pub mod macro_task;
 pub mod message_links;
 pub mod moderation;
 pub mod permissions;
@@ -42,6 +43,7 @@ pub fn register_apis() -> Result<(), String> {
     commands::api::register_task();
     commands::api::register_apis()?;
     shield::register_apis()?;
+    macro_task::register_task();
     moderation::register_apis()
 }
 
