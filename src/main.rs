@@ -44,6 +44,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     state::set_stage("initializing_macros");
     macros::init().await;
     overlay::register_tasks();
+    system::power::register_task();
 
     state::set_stage("loading_web_content");
     let mut servers = server::init(config)?;
