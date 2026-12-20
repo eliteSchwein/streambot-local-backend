@@ -2,6 +2,7 @@
 //! AudioHelper). State lives in `streambot-audio.json` / `streambot-audio-presets.json` next to
 //! the settings; the sound server is only reached through `pulse` (pactl) and `sink`.
 pub mod api;
+pub mod cable_runtime;
 pub mod pulse;
 pub mod sink;
 pub mod virtual_cable;
@@ -795,11 +796,6 @@ async fn init_interface(key: &str, settings: &Value, saved: &Value, default_outp
 
     if pipewire { sink::initialize(key, &linked, output_volume).await; }
     else { set_volume(key, output_volume, false, false).await; }
-}
-
-pub mod cable_runtime {
-    //! PORT-LINK(virtual cables): the sinks and the WebRTC publisher of the cables follow in their own slice.
-    pub async fn sync() {}
 }
 
 pub fn register_apis() -> Result<(), String> { api::register() }

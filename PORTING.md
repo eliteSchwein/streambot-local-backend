@@ -105,7 +105,6 @@ Open: `updateSourceFilters()` and the rotating-scene stop on a program scene cha
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
 - **Assets media** (6): `assets/media/list|delete|move|create_folder|compress|delete-compressed` (needs the ffmpeg compression pipeline and the asset watcher)
-- **Common** (8): `audio/presets/apply|delete|save`, `audio/output/mute`, `link_sink`, `set_link_volume`, `set_audio_output_volume`, `set_per_link_control`, `set_volume`
 - **Games** (3): `games/all|current|set`
 - **Giveaway** (3): `giveaway/remove_user|start|stop`
 - **Music** (19): `music/*` (play, pause, next, back, loop, loop_file, shuffle, volume, volume_relative, status, show, playlist, playlist/delete, play_song, delete, toggle_pause, song-requests, song-requests/remove, songrequest/toggle)
@@ -119,10 +118,20 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `audio`, `media`, `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro`.
-Initial-state notifies not yet published: `audio_*`, `connection_update`, `css_update`, `dynamic_data`, `giveaway`, `music`, `ollama`, `playlist`, `rotating_scene`, `service_reload`, `song_request`, `source_update` (only after the first update), `speedtest`, `storage`, `update_manager`, `virtual_audio_cables`, `visible_element`, `voice_list`, `webcam`, `yolobox`.
+Macro channels not ported: `media`, `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro`.
+Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveaway`, `music`, `ollama`, `playlist`, `rotating_scene`, `service_reload`, `song_request`, `source_update` (only after the first update), `speedtest`, `storage`, `update_manager`, `visible_element`, `voice_list`, `webcam`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
 - `connection.rs` is TS ConnectionHelper (`notify_connection_update`); Twitch and cloud report into it.
-- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` is only logged until the webcam slice. The dashboard snapshot leaves out `audio`, `rotating_scene` and `yolobox` until those exist (PORT-LINK markers).
+- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` is only logged until the webcam slice. The dashboard snapshot leaves out `audio` (now that it exists: PORT-LINK, add `{data, outputs, presets}`), `rotating_scene` and `yolobox` until those exist (PORT-LINK markers).
+
+## Audio (`src/audio/`)
+- `mod.rs`: state (`streambot-audio.json`, `streambot-audio-presets.json` next to the settings), volume math, `set_volume`, link volumes, per-link control, outputs, linking, presets, startup (`init`), notifies `notify_audio_update|outputs_update|presets_update`.
+- `pulse.rs`: all `pactl` access through one replaceable runner. In tests the default runner always fails, so no test ever reaches the sound server; `test_support::FakePactl` pretends to be one.
+- `sink.rs`: the null sink + loopbacks per interface (per-interface setup lock, volumes on the loopback sink-inputs, the cubic start volume), readback, the `pactl subscribe` follower (debounced 75 ms, restarted after 1 s).
+- `cable_runtime.rs`: virtual audio cable sinks and the ffmpeg -> MediaMTX publisher, `notify_virtual_audio_cables`.
+- `api.rs`: the 9 APIs and the `audio` macro channel.
+- Not ported on purpose: `cleanupPipewireAudioSink`, `cleanupExistingPipewireAudioSinkModules`, `cleanupAllStreambotAudioSinks` (never called in TS), `getPipewireSinkOutputVolumePercent` (music slice).
+- PORT-LINK(music): `updateMusicVolumeFromAudio` after a readback; PORT-LINK(overlay): `overlay/play_sound` and TTS read `audio::data()` / `pulse::streambot_sink_name`.
+- Smoke runs need `PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent`, otherwise `pactl` talks to the real session.

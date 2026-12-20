@@ -111,6 +111,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
 
     state::set_stage("starting_audio");
     log::regular("load audio outputs");
+    // The cable sinks must exist before the audio routing is restored.
+    audio::cable_runtime::init().await;
     audio::init().await;
 
     state::set_stage("reading_assets_folder");
