@@ -3,6 +3,7 @@
 //! backend) and the state is shown in the integrations view.
 //! Rows are turned into JSON by column type, with the same shapes `pg` gave the TS backend
 //! (BIGINT as number, timestamps as `toISOString()` strings).
+pub mod backup;
 pub mod commands;
 pub mod currencies;
 pub mod events;
