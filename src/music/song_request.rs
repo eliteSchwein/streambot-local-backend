@@ -52,6 +52,19 @@ pub fn state_value() -> Value {
     })
 }
 
+/// The `songrequest` template variable: the state plus the requested query and the current game.
+pub fn template_state(data: &Value) -> Value {
+    let mut value = state_value();
+    let query = ["url", "input"].iter().find_map(|key| data.get(*key).filter(|v| !v.is_null())).cloned().unwrap_or_else(|| json!(""));
+    let game = crate::overlay::theme::game_info()["data"].clone();
+    if let Some(map) = value.as_object_mut() {
+        map.insert("query".into(), query);
+        map.insert("game_id".into(), if game["game_id"].is_null() { json!(0) } else { game["game_id"].clone() });
+        map.insert("game_name".into(), if game["game_name"].is_null() { json!("") } else { game["game_name"].clone() });
+    }
+    value
+}
+
 /// TS `getSongRequestUpdatePayload`: the pending requests from the current one on.
 pub fn update_payload() -> Value {
     let state = state();

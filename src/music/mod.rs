@@ -2,6 +2,8 @@
 //! requests) through the Streambot `music` sink, steered over its IPC socket. This module keeps the state,
 //! publishes `notify_music_update` / `notify_playlist_update` and remembers what played for a restart.
 //! Every runtime file lives in `runtime_dir()` (`/tmp`, or `STREAMBOT_RUNTIME_DIR`), never below the config.
+pub mod api;
+pub mod macro_task;
 pub mod mpv;
 pub mod song_request;
 pub mod tools;
@@ -1057,4 +1059,16 @@ pub(crate) mod tests {
         let run = sandbox.root.join("run");
         assert_eq!((mpv::socket_path(), song_request_path(), state_path(), thumbnail_path()), (run.join(SOCKET), run.join("songrequests"), run.join("streambot-music-state.json"), run.join("streambot-music-thumbnail.png")));
     }
+}
+
+/// The template variables `musicinfo`, `musictext`, `music` and `songrequest` (TS `getTemplateVariables`).
+pub fn init() {
+    use crate::macros::context::register;
+    register("musicinfo", |_| status());
+    register("musictext", |_| json!(song_text()));
+    register("music", |data| {
+        json!({"status": status(), "text": song_text(), "active_path": active_music_path().to_string_lossy(), "regular_files": regular_music_files(),
+            "songrequest": song_request::template_state(data), "songrequest_enabled": is_song_request_enabled()})
+    });
+    register("songrequest", song_request::template_state);
 }

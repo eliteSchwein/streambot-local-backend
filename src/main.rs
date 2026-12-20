@@ -82,6 +82,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     system::power::register_task();
     obs::register_task();
     macros::register_task(media::macro_task::MediaMacroTask);
+    macros::register_task(music::macro_task::MusicMacroTask);
+    music::init();
     reload::register("macros", || Box::pin(macros::store::load()));
     reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
     reload::register("obs", || Box::pin(obs::connect()));

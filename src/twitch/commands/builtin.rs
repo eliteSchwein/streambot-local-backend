@@ -21,6 +21,8 @@ struct Spec {
 impl Spec {
     fn new(name: &'static str, handler: Handler) -> Self { Self { name, params: Vec::new(), requires_mod: false, enforce_same: false, handler } }
     fn params(mut self, params: Vec<Param>) -> Self { self.params = params; self }
+    /// `enforceSame` alone: only the primary channel, anyone may use it.
+    fn primary_channel_only(mut self) -> Self { self.enforce_same = true; self }
     fn moderators_only(mut self) -> Self { self.requires_mod = true; self.enforce_same = true; self }
 
     fn build(self) -> Command {
@@ -53,8 +55,8 @@ impl Spec {
     }
 }
 
-/// Info, SetGame, ToggleErrorMessage, FollowAge and SubTime, in TS registration order.
-/// PORT-LINK(music): MusicCommand. PORT-LINK(giveaway): GiveawayEnterCommand.
+/// Info, SetGame, ToggleErrorMessage, FollowAge, SubTime and Music, in TS registration order.
+/// PORT-LINK(giveaway): GiveawayEnterCommand.
 pub fn commands() -> Vec<Command> {
     vec![
         Spec::new("info", |_, context| Box::pin(async move { context.reply(&translate("info.about", &[])).await; })).build(),
@@ -63,6 +65,7 @@ pub fn commands() -> Vec<Command> {
         Spec::new("toggleerror", |_, context| Box::pin(toggle_error(context))).moderators_only().build(),
         Spec::new("followage", |params, context| Box::pin(follow_age(params, context))).params(vec![Param::new("user", Kind::User).optional()]).build(),
         Spec::new("subtime", |params, context| Box::pin(sub_time(params, context))).params(vec![Param::new("user", Kind::User).optional()]).build(),
+        Spec::new("music", |params, context| Box::pin(music(params, context))).params(music_params()).primary_channel_only().build(),
     ]
 }
 
@@ -208,6 +211,44 @@ mod tests {
     #[test]
     fn builtins_are_registered_in_ts_order() {
         let names: Vec<_> = commands().iter().map(|command| command.name.clone()).collect();
-        assert_eq!(names, ["info", "setgame", "toggleerror", "followage", "subtime"]);
+        assert_eq!(names, ["info", "setgame", "toggleerror", "followage", "subtime", "music"]);
+    }
+}
+
+fn music_params() -> Vec<Param> {
+    let mut control = Param::new("control", Kind::Subcommand).optional();
+    control.subcommands = ["next", "prev", "volume", "play", "pause"].map(str::to_owned).to_vec();
+    vec![control, Param::new("volume", Kind::Number).optional()]
+}
+
+/// TS `MusicCommand`: anyone asks for the song, the controls are for moderators.
+async fn music(params: Map<String, Value>, context: Context) {
+    use crate::music;
+    let Some(control) = params.get("control").and_then(Value::as_str) else {
+        music::sync().await;
+        music::show();
+        context.reply(&music::song_text()).await;
+        return;
+    };
+    if !permissions::has_moderator(&context.broadcaster_name, &context.user_id) && !context.is_broadcaster() {
+        log::warn(&format!("permission denied: {} in {}", context.user_name, context.broadcaster_name));
+        if state::show_error_message() { context.reply(&translate("commands.permission_denied", &[])).await; }
+        return;
+    }
+    match control {
+        "play" => { music::play().await; context.reply(&translate("music.play", &[])).await; }
+        "pause" => { music::pause().await; context.reply(&translate("music.pause", &[])).await; }
+        "next" => { music::next().await; context.reply(&translate("music.next", &[])).await; }
+        "prev" => { music::back().await; context.reply(&translate("music.prev", &[])).await; }
+        "volume" => {
+            let Some(volume) = params.get("volume").and_then(Value::as_f64) else {
+                params::reply_error(&context, "music", &["volume".to_owned()], &music_params(), &params::ParamError::Missing(1)).await;
+                return;
+            };
+            if !(0.0..=100.0).contains(&volume) { context.reply(&translate("music.volume_range", &[])).await; return; }
+            music::set_volume(volume).await;
+            context.reply(&translate("music.volume_set", &[("volume", crate::macros::js::to_string(&params["volume"]))])).await;
+        }
+        _ => {}
     }
 }
