@@ -65,7 +65,8 @@ pub fn add(mut alert: Map<String, Value>) -> bool {
     }
     if !alert.get("channel").is_some_and(js::truthy) { alert.insert("channel".into(), json!("general")); }
     let uuid = event_uuid(&alert).or_else(|| text(&alert, "eventUuid"));
-    // PORT-LINK(interactions): TS also reads the interaction that runs the current task (`getCurrentInteractionUuid`).
+    // TS also read the interaction of the running task from its async context (`getCurrentInteractionUuid`); here every
+    // interaction passes its uuid in the variables of the macros it runs, which the lines above read.
     let interaction = text(&alert, "interaction_uuid").or_else(|| text(&alert, "interactionUuid"))
         .or_else(|| alert.get("variables").and_then(|v| v.get("interactionUuid")).filter(|v| !v.is_null()).map(js::to_string))
         .or_else(|| uuid.clone().filter(|uuid| interactions::has_interaction(uuid)));

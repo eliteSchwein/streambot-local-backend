@@ -15,6 +15,24 @@ static CONNECTIONS: LazyLock<Mutex<BTreeMap<String, Vec<String>>>> = LazyLock::n
 /// `disconnect_connection` requests (the client id to drop) for the connection loops.
 static DISCONNECTS: LazyLock<tokio::sync::broadcast::Sender<String>> = LazyLock::new(|| tokio::sync::broadcast::channel(16).0);
 
+/// `resend_all` requests for the connection loops.
+static RESEND: LazyLock<tokio::sync::broadcast::Sender<()>> = LazyLock::new(|| tokio::sync::broadcast::channel(4).0);
+
+/// TS `WebsocketServer.sendUpdate()`: every client gets the current state of all its endpoints again (in full).
+pub fn resend_all() { let _ = RESEND.send(()); }
+
+/// The state a client gets when it starts listening to an endpoint: the snapshots, then the replays of one-shot data.
+async fn send_initial(socket: &mut WebSocket, name: &str, sent: &mut HashMap<String, Value>) -> bool {
+    forget(sent, name);
+    for value in registry::get().snapshots_of(name) {
+        if !send_state(socket, name, value, sent).await { return false; }
+    }
+    for value in registry::replays_of(name) {
+        if !send_json(socket, registry::notification(name, value, false)).await { return false; }
+    }
+    true
+}
+
 /// Tells the panels who is connected (TS `notify_connection`).
 fn publish_connections() {
     let connections = CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -67,6 +85,7 @@ async fn handle_socket(mut socket: WebSocket, client: String) {
 
 async fn serve(socket: &mut WebSocket, client: &str) {
     let mut disconnects = DISCONNECTS.subscribe();
+    let mut resends = RESEND.subscribe();
     // A client that does not register within a second is dropped.
     let registration_deadline = tokio::time::sleep(Duration::from_secs(1));
     tokio::pin!(registration_deadline);
@@ -126,15 +145,7 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                                 }
                                 if method == "register_endpoints" {
                                     for name in &names {
-                                        if endpoints.insert(name.clone()) {
-                                            forget(&mut sent, name);
-                                            for value in registry::get().snapshots_of(name) {
-                                                if !send_state(socket, name, value, &mut sent).await { return; }
-                                            }
-                                            for value in registry::replays_of(name) {
-                                                if !send_json(socket, registry::notification(name, value, false)).await { return; }
-                                            }
-                                        }
+                                        if endpoints.insert(name.clone()) && !send_initial(socket, name, &mut sent).await { return; }
                                     }
                                 } else {
                                     for name in &names { endpoints.remove(name); forget(&mut sent, name); }
@@ -171,6 +182,13 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                     log::warn(&format!("client disconnected: {client} reason: disconnect message!"));
                     refuse(socket, "disconnect message!").await;
                     return;
+                }
+            }
+            resend = resends.recv() => {
+                if resend.is_err() && !matches!(resend, Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) { break; }
+                let names: Vec<String> = endpoints.iter().cloned().collect();
+                for name in names {
+                    if !send_initial(socket, &name, &mut sent).await { return; }
                 }
             }
             update = updates.recv() => match update {
@@ -296,5 +314,22 @@ mod tests {
         assert_eq!(reply.unwrap()["result"]["endpoints"].as_array().map(|list| list.len()), Some(2));
         let connections = connections.unwrap();
         assert!(connections.get("params").is_some());
+    }
+
+    #[tokio::test]
+    async fn resend_all_gives_every_client_the_current_state_again() {
+        let mut socket = connect().await;
+        socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_test_mode"],"id":1}"#)).await.unwrap();
+        loop { if next(&mut socket).await.get("result").is_some() { break; } }
+        registry::notify("notify_test_mode", json!({"active": true}));
+        let first = loop { let message = next(&mut socket).await; if message["method"] == "notify_test_mode" { break message; } };
+        assert_eq!(first["params"]["active"], json!(true));
+        // The same state is not sent twice by itself ...
+        registry::notify("notify_test_mode", json!({"active": true}));
+        resend_all();
+        // ... but a resend sends it in full.
+        let again = loop { let message = next(&mut socket).await; if message["method"] == "notify_test_mode" { break message; } };
+        assert_eq!(again["params"]["active"], json!(true));
+        registry::notify("notify_test_mode", json!({"active": false}));
     }
 }

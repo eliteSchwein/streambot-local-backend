@@ -2,7 +2,7 @@
 //! with the fields the panel offers when simulating it, and whether a macro or an asset is
 //! configured. The static events and the simulation fields of the Twitch events are data copied
 //! from the TS sources (`entries.json`); the Twitch events register themselves when they connect.
-//! PORT-LINK(twitch): `updateSimulationSelectOptions("planName", ...)` (SubscriptionPlanHelper) once the plan names are loaded.
+//! The `planName` options stay the static ones: TS `refreshSubscriptionPlanNames` has no caller, so they never changed there either.
 use crate::{abstracts::api::{api_error, FnApi}, internal::{log, runtime}, macros::{self, js}, overlay::assets, server::{apis::register, registry}, twitch::events::{normalize_config_name, trigger_configured_event}};
 use serde_json::{json, Map, Value};
 use std::sync::{LazyLock, Mutex, MutexGuard};
