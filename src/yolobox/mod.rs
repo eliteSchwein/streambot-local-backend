@@ -2,6 +2,8 @@
 //! local network (port 8887); `authenticate`, `heartbeat`, `postOrder` and four data endpoints are
 //! WebSockets on it. Data pushed by the device is published as `notify_yolobox_update`, commands go
 //! out over the `postOrder` socket, and a heartbeat every 500 ms drops a dead device.
+pub mod api;
+pub mod macro_task;
 pub mod network;
 
 use crate::{config, integrations, internal::{log, runtime}, macros::{context, js}, server::registry, twitch::events::trigger_configured_event};
@@ -269,6 +271,19 @@ async fn emit_event(config_name: &'static str, connected: bool, device: String) 
     variables.insert("yolobox".into(), json!({"connected": connected, "device": device}));
     let label = format!("Yolobox: {}", config_name.trim_start_matches("event_yolobox_").replace('_', " "));
     trigger_configured_event(config_name, variables, Some(label)).await;
+}
+
+/// A connected client without a device, for the tests of what is sent to it: its data, and the
+/// orders it sends. Every call starts from a clean client.
+#[cfg(test)]
+pub fn fake_connected(data: Value) -> mpsc::UnboundedReceiver<String> {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let mut client = client();
+    *client = Client::default();
+    client.connected = true;
+    client.command = Some(sender);
+    client.data = data.as_object().cloned().unwrap_or_default();
+    receiver
 }
 
 #[cfg(test)]

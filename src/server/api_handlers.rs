@@ -34,6 +34,7 @@ pub fn register_all() -> Result<(), String> {
     crate::ollama::register_apis()?;
     crate::rotating_scene::register_apis()?;
     crate::led::register_apis()?;
+    crate::yolobox::api::register_apis()?;
     crate::system::speedtest::register_apis()?;
     crate::overlay::style::register_apis()?;
     crate::overlay::fonts::register_apis()?;

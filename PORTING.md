@@ -104,9 +104,8 @@ Open: `updateSourceFilters()` waits for the sources port (PORT-LINK).
 
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
-- **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `yolobox`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
+Macro channels not ported: `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
 Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `storage`, `visible_element`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
@@ -245,4 +244,11 @@ Kept from TS: a reset (also on a heartbeat miss) does not send `notify_yolobox_u
 Deviations: a new `connect()` cancels a pending 5 s retry and an older `connect()` stops as soon as it notices (TS could run two at once); a handshake that does not finish in 2 s counts as no device (TS waited for the socket to fail or open). Interface ranges come from `getifaddrs` (the `libc` dependency, already in the lock file).
 
 Tests never scan the real network: under `cfg(test)` no interface is enumerated and the port is a test seam.
+
+### Yolobox APIs and macro channel
+
+`yolobox/execute` (`execute_yolobox`), `yolobox/toggle` (`yolobox_toggle`) and the `yolobox` macro channel (`switch_video_source`, `set_overlay`, `set_audio_volume|muted|delay|afv`, `set_audio`, `set_live_status`, the raw `order_*` passthroughs) are ported as in TS, including:
+- `toggle` reads `Boolean(enabled ?? enable)`, so the text `"false"` switches it on.
+- **Probably a TS bug, kept:** a `set_audio_volume`, `set_audio` or `set_audio_delay` task without `volume` / `delayTime` sends 0, not the current value (`Number("")` is 0 and finite, so the fallback never applies). Muting by leaving the volume out is easy to hit by accident.
+- Without a connected device a macro task only logs `send yolobox command: ...`; the order is dropped without a warning.
 

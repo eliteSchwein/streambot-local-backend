@@ -97,6 +97,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     rotating_scene::register_task();
     led::wled::register_task();
     led::neopixel::register_task();
+    yolobox::macro_task::register_task();
     music::init();
     reload::register("macros", || Box::pin(macros::store::load()));
     reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
