@@ -105,7 +105,6 @@ Open: `updateSourceFilters()` waits for the sources port (PORT-LINK).
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
 - **Neopixel** (3): `neopixel/add|color|remove`
-- **Overlay** (8): `overlay/custom-style` (+ `delete|download|download-compiled|exists|list|save`), `overlay/fonts` (+ `delete|download`), `/custom.css`, `/fonts.css`
 - **Recovery** (1): `recovery/remove_event`
 - **System** (8): `speedtest`, `status`
 - **Wled** (2): `wled/add|remove`
@@ -198,4 +197,14 @@ Deviations (TS never rotated past the first scene):
 - A failed switch in a later round is logged and the next round is still scheduled.
 - `scenes` that is not a list is an error with its own message (TS threw a `TypeError`).
 - With OBS not connected `start` still succeeds, as in TS (`send` only warns).
+
+## Overlay custom style and fonts (`src/overlay/style.rs`, `src/overlay/fonts.rs`)
+
+Ported: `overlay/custom-style` (+ `list|save|delete|exists|download|download-compiled`), `overlay/fonts` (+ `delete|download|upload`), `GET /custom.css`, `GET /fonts.css`, and the legacy `custom.scss`/`mode.txt` migration. Files live in `streambot-customization/{styles,fonts}`. `/fonts/...` now serves that folder (it served `~/.config/streambot/fonts`, which TS never used, so every `@font-face` URL was a 404). The REST GET endpoints get no data, as in TS (save/delete are WebSocket calls in practice).
+
+Deviations:
+- SCSS is compiled by `grass` (new dependency) instead of dart-sass in a worker thread. The five styles of the owner's config compile to the same CSS; the text of a compile error differs.
+- ZIP font packs are read with the `zip` crate (new dependency, deflate only; one entry is at most 100 MB when unpacked).
+- `overlay/fonts/upload` answers with the bare object like TS (`Api::raw_response`). Uploads are limited by the REST server (24 MB per file, 32 MB per request) instead of 100 MB.
+- `/fonts/...` has no one hour cache header.
 

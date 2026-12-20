@@ -14,6 +14,24 @@ fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// A generated stylesheet (TS `/custom.css`, `/fonts.css`): cached for a minute; a failure is a 500 with its message.
+fn stylesheet(result: Result<String, String>) -> axum::response::Response {
+    match result {
+        Ok(css) => ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=60")], css).into_response(),
+        Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], message).into_response(),
+    }
+}
+
+async fn custom_css() -> axum::response::Response {
+    let result = crate::overlay::style::compiled_css().await.map_err(|error| format!("{error:#}"));
+    if let Err(message) = &result { log::warn(&format!("failed to compile custom stylesheet: {message}")); }
+    stylesheet(result)
+}
+
+async fn fonts_css() -> axum::response::Response {
+    stylesheet(tokio::task::spawn_blocking(crate::overlay::fonts::generated_css).await.map_err(|error| error.to_string()))
+}
+
 fn static_router() -> Router {
     let home = home();
     let user_config = home.join(".config/streambot");
@@ -22,13 +40,14 @@ fn static_router() -> Router {
     let commander = local_share.join("stream-overlord-admin/dist");
 
     // Serving paths from the original Express server. HTML pages of the overlay folder are
-    // rendered (includes, head tags, transparent background); dynamically generated CSS and
-    // uploads are not implemented yet.
+    // rendered (includes, head tags, transparent background); `/custom.css` and `/fonts.css` are generated.
     let overlay_files = overlay_files(user_config.join("streambot-overlays"), user_config.join("assets"));
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/commander") }))
         .nest_service("/dist", ServeDir::new(overlay.join("dist")))
-        .nest_service("/fonts", ServeDir::new(user_config.join("fonts")))
+        .nest_service("/fonts", ServeDir::new(crate::overlay::style::fonts_root()))
+        .route("/custom.css", get(custom_css))
+        .route("/fonts.css", get(fonts_css))
         .nest_service("/compressed", ServeDir::new(user_config.join("compressed_assets")))
         .nest_service("/remote-cache", ServeDir::new(user_config.join("remote-cache")))
         .nest_service("/commander", ServeDir::new(commander.clone())
@@ -191,6 +210,7 @@ async fn handle_api_post(api: Arc<dyn Api>, request: Request<Body>) -> axum::res
         return (StatusCode::UNSUPPORTED_MEDIA_TYPE, Json(json!({"data": {"error": "Expected application/json or multipart/form-data"}, "status": 415}))).into_response();
     };
     let code = if result.get("error").is_some() { StatusCode::BAD_REQUEST } else { StatusCode::OK };
+    if api.raw_response() { return (code, Json(result)).into_response(); }
     respond(code, result).into_response()
 }
 

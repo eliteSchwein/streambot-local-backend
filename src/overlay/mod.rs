@@ -4,9 +4,11 @@ pub mod alerts;
 pub mod assets;
 pub mod control;
 pub mod files;
+pub mod fonts;
 pub mod html;
 pub mod macro_tasks;
 mod sound;
+pub mod style;
 pub mod theme;
 pub mod timer;
 

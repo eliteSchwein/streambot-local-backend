@@ -57,13 +57,16 @@ pub fn sanitize_file_name(name: &str, fallback: &str) -> String {
 }
 
 /// Writes next to the target and renames over it, so readers never see half a file.
-pub fn write_atomic(path: &Path, content: &str) -> Result<()> {
+pub fn write_atomic(path: &Path, content: &str) -> Result<()> { write_atomic_bytes(path, content.as_bytes()) }
+
+/// `write_atomic` for binary content.
+pub fn write_atomic_bytes(path: &Path, content: &[u8]) -> Result<()> {
     let Some(directory) = path.parent() else { bail!("file has no folder") };
     fs::create_dir_all(directory)?;
     let temporary = directory.join(format!(".{}.tmp-{}", path.file_name().unwrap_or_default().to_string_lossy(), uuid::Uuid::new_v4().simple()));
     let result = (|| -> Result<()> {
         let mut file = fs::File::create(&temporary)?;
-        std::io::Write::write_all(&mut file, content.as_bytes())?;
+        std::io::Write::write_all(&mut file, content)?;
         file.sync_all()?;
         if let Ok(metadata) = fs::metadata(path) { fs::set_permissions(&temporary, metadata.permissions())?; }
         fs::rename(&temporary, path)?;

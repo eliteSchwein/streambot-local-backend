@@ -21,6 +21,10 @@ pub trait Api: Send + Sync + 'static {
     fn rest_post(&self) -> bool { false }
     fn websocket_method(&self) -> Option<&str> { None }
 
+    /// Whether REST answers with the bare result instead of `{data, status}` (TS APIs that call
+    /// `res.json` themselves, like `overlay/fonts/upload`). The status code follows `error` as usual.
+    fn raw_response(&self) -> bool { false }
+
     /// Shared JSON handler for REST and WebSocket.
     fn handle(&self, data: Value) -> ApiFuture<'_>;
 
