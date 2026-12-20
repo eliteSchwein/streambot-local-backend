@@ -384,7 +384,7 @@ pub async fn available_outputs() -> Vec<Value> {
         let description_of = |name: &str| details.get(name).and_then(|detail| detail["description"].as_str()).map(str::to_owned);
 
         let names_by_id: HashMap<String, String> = sinks.iter()
-            .filter(|(id, name, ..)| !id.is_empty() && !name.is_empty() && !pulse::is_streambot_sink(name, description_of(name).as_deref()))
+            .filter(|(id, name, ..)| !id.is_empty() && !name.is_empty() && (!pulse::is_streambot_sink(name, description_of(name).as_deref()) || virtual_cable::is_sink(name)))
             .map(|(id, name, ..)| (id.clone(), name.clone())).collect();
         let links = sink::active_links(&names_by_id).await;
         let cables = virtual_cable::cables();
@@ -398,7 +398,7 @@ pub async fn available_outputs() -> Vec<Value> {
             let active = is_default && state.as_deref().unwrap_or_default().to_uppercase() == "RUNNING";
             let cable = cables.iter().find(|cable| virtual_cable::sink_name(&cable.id) == name);
             outputs.push(json!({
-                "id": id, "name": name, "description": detail["description"].as_str().unwrap_or(&name), "driver": driver, "format": format, "state": state,
+                "id": id, "name": name, "description": cable.map(|cable| cable.name.as_str()).or_else(|| detail["description"].as_str()).unwrap_or(&name), "driver": driver, "format": format, "state": state,
                 "volume": detail.get("volume").cloned().unwrap_or(Value::Null), "muted": detail["muted"] == json!(true),
                 "is_default": is_default, "default": is_default, "is_active_default": active, "active": active,
                 "linked_interfaces": linked_interfaces_for(&name, &links),
@@ -487,7 +487,7 @@ pub async fn send_update(force_outputs: bool) {
     use std::sync::atomic::Ordering::SeqCst;
     if UPDATE_RUNNING.swap(true, SeqCst) { UPDATE_PENDING.store(true, SeqCst); return; }
     let _ = tokio::join!(sink::refresh_volumes(), refresh_outputs(force_outputs));
-    crate::music::update_volume_from_audio(&data()).await;
+    crate::music::sync().await;
     notify_update();
     notify_outputs();
     UPDATE_RUNNING.store(false, SeqCst);
@@ -747,7 +747,7 @@ pub async fn init() {
     save_volumes();
     send_update(false).await;
     notify_presets();
-    sink::start_subscription();
+    sink::start_subscription(default_output.is_some());
 }
 
 async fn init_interface(key: &str, settings: &Value, saved: &Value, default_output: Option<&str>) {
@@ -807,6 +807,7 @@ pub(crate) mod test_support {
         /// sink-input id -> (volume percent, muted)
         inputs: std::collections::HashMap<u32, (u32, bool)>,
         next_id: u32,
+        stream_offset: u32,
     }
 
     #[derive(Clone)]
@@ -814,7 +815,7 @@ pub(crate) mod test_support {
 
     impl FakePactl {
         pub fn install() -> Self {
-            let world = Arc::new(Mutex::new(World { next_id: 10, ..World::default() }));
+            let world = Arc::new(Mutex::new(World { next_id: 10, stream_offset: 100, ..World::default() }));
             let shared = world.clone();
             pulse::set_runner(Some(Arc::new(move |args: Vec<String>| {
                 let world = shared.clone();
@@ -823,6 +824,7 @@ pub(crate) mod test_support {
             Self(world)
         }
         pub fn add_sink(&self, name: &str) { self.0.lock().unwrap().sinks.push(name.to_owned()); }
+        pub fn replace_stream_ids(&self) { self.0.lock().unwrap().stream_offset += 1000; }
         pub fn uninstall(&self) { pulse::set_runner(None); }
         pub fn calls(&self) -> Vec<String> { self.0.lock().unwrap().calls.clone() }
         pub fn module_count(&self, needle: &str) -> usize { self.0.lock().unwrap().modules.iter().filter(|(_, line)| line.contains(needle)).count() }
@@ -836,7 +838,7 @@ pub(crate) mod test_support {
             ["list", "sinks", "short"] => Ok(world.sinks.iter().enumerate().map(|(index, name)| format!("{index}\t{name}\tmodule\ts16le 2ch\tRUNNING\n")).collect()),
             ["list", "modules", "short"] => Ok(world.modules.iter().map(|(id, line)| format!("{id}\t{line}\n")).collect()),
             ["list", "sink-inputs"] => Ok(world.modules.iter().filter(|(_, line)| line.contains("module-loopback")).map(|(id, _)| {
-                let input = id + 100;
+                let input = id + world.stream_offset;
                 let (volume, muted) = world.inputs.get(&input).copied().unwrap_or((100, false));
                 format!("Sink Input #{input}\n\tOwner Module: {id}\n\tSink: 1\n\tMute: {}\n\tVolume: front-left: 1 / {volume}% / 0 dB\n\n", if muted { "yes" } else { "no" })
             }).collect()),

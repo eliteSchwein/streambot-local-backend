@@ -111,14 +111,26 @@ async fn sink_exists(name: &str) -> bool {
     pulse::run(&["list", "sinks", "short"]).await.is_ok_and(|output| output.lines().any(|line| line.split_whitespace().nth(1) == Some(name)))
 }
 
-fn set_sink_ready(id: &str, ready: bool) { if let Some(runtime) = runtimes().iter_mut().find(|runtime| runtime.config.id == id) { runtime.sink_ready = ready; } }
+fn set_sink_ready(id: &str, ready: bool) {
+    if let Some(runtime) = runtimes().iter_mut().find(|runtime| runtime.config.id == id) {
+        runtime.sink_ready = ready;
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn server_disconnected() {
+    for cable in runtimes().iter_mut() {
+        cable.sink_ready = false;
+        stop(cable, "audio server disconnected");
+    }
+    emit_state();
+}
 
 /// TS `ensureVirtualSink`.
 async fn ensure_sink(cable: &Cable, sink: &str) -> Result<(), String> {
     let description = &cable.name;
     if sink_exists(sink).await {
         set_sink_ready(&cable.id, true);
-        let _ = pulse::run_owned(&["update-sink-proplist".to_owned(), sink.to_owned(), format!("device.description={description}"), format!("node.description={description}"), format!("node.nick={description}")]).await;
         return Ok(());
     }
     let properties = [format!("device.description=\"{description}\""), format!("node.description=\"{description}\""), format!("node.nick=\"{description}\""), "node.virtual=true".into(),
@@ -154,12 +166,16 @@ fn schedule_restart(id: &str) {
 
 /// TS `startPublisher`.
 async fn start_publisher(id: &str) {
-    let Some((cable, sink)) = runtimes().iter().find(|runtime| runtime.config.id == id).filter(|runtime| runtime.publisher.is_none()).map(|runtime| (runtime.config.clone(), runtime.sink_name.clone())) else { return };
+    static START_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _start = START_LOCK.lock().await;
+    let Some((cable, sink)) = runtimes().iter().find(|runtime| runtime.config.id == id).map(|runtime| (runtime.config.clone(), runtime.sink_name.clone())) else { return };
     if let Err(error) = ensure_sink(&cable, &sink).await {
         log::warn(&format!("virtual audio cable {id} unavailable: {error}"));
         schedule_restart(id);
         return;
     }
+
+    if runtimes().iter().any(|runtime| runtime.config.id == id && runtime.publisher.is_some()) { return; }
 
     let ffmpeg = crate::config::settings::section("asset_tune")["ffmpeg_bin"].as_str().filter(|bin| !bin.is_empty()).unwrap_or("ffmpeg").to_owned();
     let url = publish_url(id);
@@ -233,36 +249,16 @@ pub async fn set_state(cable_id: &str, volume: f64, muted: bool) -> Result<(), S
 pub async fn sync() {
     sync_definitions();
     cleanup_removed_sinks().await;
-    let cables: Vec<(Cable, String)> = runtimes().iter().map(|runtime| (runtime.config.clone(), runtime.sink_name.clone())).collect();
-    futures_util::future::join_all(cables.into_iter().map(|(cable, sink)| async move {
-        {
-            let mut runtimes = runtimes();
-            if let Some(runtime) = runtimes.iter_mut().find(|runtime| runtime.config.id == cable.id) {
-                if runtime.stopping && runtime.publisher.is_none() { runtime.stopping = false; }
-            }
-        }
-        match ensure_sink(&cable, &sink).await {
-            Ok(()) => start_publisher(&cable.id).await,
-            Err(error) => log::warn(&format!("synchronizing virtual audio cable {} failed: {error}", cable.id)),
-        }
-    })).await;
+    let cables: Vec<String> = runtimes().iter_mut().map(|runtime| {
+        runtime.stopping = false;
+        runtime.config.id.clone()
+    }).collect();
+    futures_util::future::join_all(cables.iter().map(|id| start_publisher(id))).await;
     emit_state();
 }
 
-/// TS `initVirtualAudioCable`: the sinks must exist before the audio routing is restored, because
-/// alert/tts/music may be linked to a cable just like to a physical output.
-pub async fn init() {
-    sync_definitions();
-    cleanup_removed_sinks().await;
-    let cables: Vec<(Cable, String)> = runtimes().iter().map(|runtime| (runtime.config.clone(), runtime.sink_name.clone())).collect();
-    futures_util::future::join_all(cables.into_iter().map(|(cable, sink)| async move {
-        match ensure_sink(&cable, &sink).await {
-            Ok(()) => start_publisher(&cable.id).await,
-            Err(error) => log::warn(&format!("initializing virtual audio cable {} failed: {error}", cable.id)),
-        }
-    })).await;
-    emit_state();
-}
+/// The sinks must exist before alert, TTS and music are linked to them.
+pub async fn init() { sync().await; }
 
 #[cfg(test)]
 mod tests {
@@ -291,6 +287,10 @@ mod tests {
         assert!(fake.calls().iter().any(|call| call.starts_with("load-module module-null-sink sink_name=streambot_virtual_overlay rate=48000 channels=2 ")));
         let state = registry::get().snapshot("notify_virtual_audio_cables").unwrap();
         assert_eq!((state["cables"][0]["cable"].clone(), state["cables"][0]["sink_ready"].clone(), state["cables"][0]["whep"]["path"].clone()), (json!("overlay"), json!(true), json!("/streambot/overlay/whep")));
+        sync().await;
+        let calls = fake.calls();
+        assert_eq!(calls.iter().filter(|call| call.starts_with("load-module module-null-sink")).count(), 1);
+        assert!(!calls.iter().any(|call| call.starts_with("update-sink-proplist")));
         runtimes().clear();
         fake.uninstall();
     }

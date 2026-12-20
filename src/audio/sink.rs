@@ -2,13 +2,17 @@
 //! (TS AudioHelper `setupPipewireAudioSink` and everything around it). Volumes are put on the
 //! loopback sink-inputs; the sink itself stays at 100%.
 use super::{apply_volume_state, audio, effective_interface_volume, effective_link_volume, is_enabled, is_per_link_control, link_volume, normalize_link_volumes, normalize_linked_outputs,
-    normalize_volume, normalize_volume_for, notify_outputs, notify_update, pulse::{self, block_muted, block_volume, blocks}, save_volumes, virtual_cable, volumes_equal, write_pending, refresh_outputs};
-use crate::{internal::{log, runtime}, macros::js};
+    normalize_volume, normalize_volume_for, pulse::{self, block_muted, block_volume, blocks}, save_volumes, virtual_cable, volumes_equal, write_pending};
+use crate::{internal::log, macros::js};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, sync::{Arc, LazyLock, Mutex}, time::Duration};
 use tokio::time::sleep;
+#[cfg(not(test))]
+use crate::internal::runtime;
+use super::{notify_outputs, notify_update, refresh_outputs};
 
+#[cfg(not(test))]
 const SUBSCRIPTION_DEBOUNCE: Duration = Duration::from_millis(75);
 #[cfg(not(test))]
 const SUBSCRIPTION_RESTART_DELAY: Duration = Duration::from_millis(1000);
@@ -20,7 +24,6 @@ const NO_FALLBACK_PROPERTIES: [&str; 2] = ["node.dont-fallback=true", "node.ling
 #[derive(Default)]
 struct Loopbacks {
     module_ids: HashMap<String, Vec<String>>,
-    input_ids: HashMap<String, Vec<String>>,
     /// Per interface: loopback module -> its target output (`None` = the default output).
     module_outputs: HashMap<String, HashMap<String, Option<String>>>,
     /// Per interface: loopback sink-input -> owning module.
@@ -132,14 +135,11 @@ async fn setup_internal(interface: &str, outputs: &[String], stabilize: bool) {
     }
 
     if wanted.is_empty() {
-        loopbacks().input_ids.insert(interface.to_owned(), Vec::new());
         force_alive(&sink).await;
         return;
     }
 
     sleep(settle(25)).await;
-    let ids = find_input_ids(interface).await;
-    loopbacks().input_ids.insert(interface.to_owned(), ids);
 
     // The null sink state can be restored slightly after the module is created. The sink stays at
     // 100% and unmuted; the interface volume is on the loopback sink-inputs.
@@ -214,39 +214,37 @@ async fn force_alive_with_retry(sink: &str, attempts: u32, delay: Duration) {
 
 fn block_id(block: &str) -> &str { block.lines().next().unwrap_or_default().trim() }
 
-/// TS `findPipewireLoopbackSinkInputIds`: the sink-inputs of the interface's loopback modules.
-async fn find_input_ids(interface: &str) -> Vec<String> {
-    let sink = sink_name(interface);
-    let module_ids = loopbacks().module_ids.get(interface).cloned().unwrap_or_default();
-    let Ok(output) = pulse::run(&["list", "sink-inputs"]).await else { return Vec::new() };
-    let blocks = blocks(&output, "Sink Input #");
-    let owner = Regex::new(r"Owner Module:\s*(\d+)").expect("static pattern");
-
-    let mut result: Vec<String> = Vec::new();
-    for block in &blocks {
-        let id = block_id(block);
-        if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) { continue; }
-        if let Some(module) = owner.captures(block).map(|found| found[1].to_owned()).filter(|module| module_ids.contains(module)) {
-            if !result.contains(&id.to_owned()) { result.push(id.to_owned()); }
-            loopbacks().input_modules.entry(interface.to_owned()).or_default().insert(id.to_owned(), module);
-        }
-    }
-    if !result.is_empty() { return result; }
-
-    for block in &blocks {
-        let id = block_id(block);
-        let is_loopback = block.contains("module-loopback") || block.contains("application.name = \"PulseAudio Loopback\"") || block.contains("application.name = \"PipeWire\"") || block.contains("media.name = \"Loopback");
-        if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) && is_loopback && block.contains(&format!("{sink}.monitor")) && !result.contains(&id.to_owned()) { result.push(id.to_owned()); }
-    }
-    result
+fn owner_module(block: &str) -> Option<&str> {
+    block.lines().find_map(|line| line.trim_start().strip_prefix("Owner Module:")).map(str::trim)
+        .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-async fn cached_input_ids(interface: &str) -> Vec<String> {
-    let cached = loopbacks().input_ids.get(interface).cloned().unwrap_or_default();
-    if !cached.is_empty() { return cached; }
-    let found = find_input_ids(interface).await;
-    loopbacks().input_ids.insert(interface.to_owned(), found.clone());
-    found
+/// Resolve the current stream IDs and their modules from the same server snapshot.
+fn input_ids(interface: &str, blocks: &[&str]) -> Vec<String> {
+    let source = format!("{}.monitor", sink_name(interface));
+    let mut state = loopbacks();
+    let module_ids = state.module_ids.get(interface);
+    let mut ids = Vec::new();
+    let mut input_modules = HashMap::new();
+    for block in blocks {
+        let id = block_id(block);
+        if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) { continue; }
+        if let Some(module) = owner_module(block).filter(|module| module_ids.is_some_and(|ids| ids.iter().any(|id| id == module))) {
+            ids.push(id.to_owned());
+            input_modules.insert(id.to_owned(), module.to_owned());
+        } else if owner_module(block).is_none() {
+            let is_loopback = block.contains("module-loopback") || block.contains("application.name = \"PulseAudio Loopback\"")
+                || block.contains("application.name = \"PipeWire\"") || block.contains("media.name = \"Loopback");
+            if is_loopback && block.contains(&source) { ids.push(id.to_owned()); }
+        }
+    }
+    state.input_modules.insert(interface.to_owned(), input_modules);
+    ids
+}
+
+async fn find_input_ids(interface: &str) -> Vec<String> {
+    let Ok(output) = pulse::run(&["list", "sink-inputs"]).await else { return Vec::new() };
+    input_ids(interface, &blocks(&output, "Sink Input #"))
 }
 
 /// The output (link target) of a loopback sink-input: `None` when unknown, `Some(None)` for the default output.
@@ -286,13 +284,17 @@ async fn apply_inputs_volume(interface: &str, input_ids: &[String], channel_volu
 pub async fn set_output_volume(interface: &str, volume: f64) {
     let safe = normalize_volume(volume);
     force_alive(&sink_name(interface)).await;
-    let mut ids = cached_input_ids(interface).await;
+    let mut ids = find_input_ids(interface).await;
     if ids.is_empty() {
         // A new loopback can appear a fraction later; one short retry, an interactive slider must not wait long.
         sleep(settle(40)).await;
         ids = find_input_ids(interface).await;
-        loopbacks().input_ids.insert(interface.to_owned(), ids.clone());
-        if ids.is_empty() { log::warn(&format!("{} loopback sink-input not found", sink_name(interface))); return; }
+        if ids.is_empty() {
+            if audio().data.get(interface).is_some_and(|state| !super::linked_outputs_of(state).is_empty()) {
+                log::warn(&format!("{} loopback sink-input not found", sink_name(interface)));
+            }
+            return;
+        }
     }
     apply_inputs_volume(interface, &ids, safe).await;
 }
@@ -302,7 +304,6 @@ async fn force_output_volume_retry(interface: &str, volume: f64, attempts: u32, 
     for attempt in 0..attempts {
         let ids = find_input_ids(interface).await;
         if !ids.is_empty() {
-            loopbacks().input_ids.insert(interface.to_owned(), ids.clone());
             apply_inputs_volume(interface, &ids, safe).await;
         }
         if attempt + 1 < attempts { sleep(delay).await; }
@@ -311,10 +312,9 @@ async fn force_output_volume_retry(interface: &str, volume: f64, attempts: u32, 
 
 /// TS `getPipewireSinkOutputVolume`: what the first loopback plays at (0 when muted).
 pub async fn output_volume(interface: &str) -> Option<f64> {
-    let ids = cached_input_ids(interface).await;
-    if ids.is_empty() { return None; }
     let output = pulse::run(&["list", "sink-inputs"]).await.ok()?;
     let blocks = blocks(&output, "Sink Input #");
+    let ids = input_ids(interface, &blocks);
     let volumes: Vec<f64> = ids.iter().filter_map(|id| {
         let block = blocks.iter().find(|block| block_id(block) == id)?;
         if block_muted(block) { return Some(0.0); }
@@ -325,12 +325,10 @@ pub async fn output_volume(interface: &str) -> Option<f64> {
 
 /// TS `getPipewireLinkVolumes`: output -> current volume of its link (0 when muted).
 async fn link_volumes(interface: &str) -> HashMap<String, f64> {
-    let ids = cached_input_ids(interface).await;
     let mut result = HashMap::new();
-    if ids.is_empty() { return result; }
     let Ok(output) = pulse::run(&["list", "sink-inputs"]).await else { return result };
     let blocks = blocks(&output, "Sink Input #");
-    for id in ids {
+    for id in input_ids(interface, &blocks) {
         let Some(Some(output_name)) = input_output(interface, &id) else { continue };
         let Some(block) = blocks.iter().find(|block| block_id(block) == id) else { continue };
         if block_muted(block) { result.insert(output_name, 0.0); }
@@ -342,6 +340,7 @@ async fn link_volumes(interface: &str) -> HashMap<String, f64> {
 /// TS `initializePipewireAudioSink`.
 pub async fn initialize(interface: &str, outputs: &[String], volume: f64) {
     setup(interface, outputs, true).await;
+    if outputs.is_empty() { return; }
     set_output_volume(interface, volume).await;
     // The loopback sink-input can appear late; force the volume again so it does not stay at 0%.
     force_output_volume_retry(interface, volume, 8, settle(150)).await;
@@ -357,20 +356,18 @@ pub async fn active_links(names_by_id: &HashMap<String, String>) -> HashMap<Stri
     let sink_re = Regex::new(r"\n\s*Sink:\s*(\d+)").expect("static pattern");
     let keys: Vec<String> = audio().data.iter().filter(|(_, state)| is_enabled(&state["pipewire_sink"])).map(|(key, _)| key.clone()).collect();
     for key in keys {
-        let sink = sink_name(&key);
-        let module_ids = loopbacks().module_ids.get(&key).cloned().unwrap_or_default();
+        let ids = input_ids(&key, &blocks);
+        let mut outputs = Vec::new();
         for block in &blocks {
-            let ours = block.contains(&format!("{sink}.monitor")) || module_ids.iter().any(|id| block.contains(&format!("Owner Module: {id}")));
-            if !ours { continue; }
+            if !ids.iter().any(|id| id == block_id(block)) { continue; }
             let Some(name) = sink_re.captures(block).and_then(|found| names_by_id.get(&found[1]).cloned()) else { continue };
-            let outputs = result.entry(key.clone()).or_default();
             if !outputs.contains(&name) { outputs.push(name); }
-            let outputs = outputs.clone();
-            if let Some(state) = audio().data.get_mut(&key) {
-                state["actual_linked_output"] = outputs.first().map_or(Value::Null, |first| json!(first));
-                state["actual_linked_outputs"] = json!(outputs);
-            }
         }
+        if let Some(state) = audio().data.get_mut(&key) {
+            state["actual_linked_output"] = outputs.first().map_or(Value::Null, |first| json!(first));
+            state["actual_linked_outputs"] = json!(outputs);
+        }
+        result.insert(key, outputs);
     }
     result
 }
@@ -442,50 +439,71 @@ pub fn is_relevant_event(line: &str) -> bool {
     line.contains("on sink #") || line.contains("on sink-input #") || line.contains("on server")
 }
 
-static REFRESH_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static REFRESH_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static REFRESH_TIMER: Mutex<Option<tokio::task::AbortHandle>> = Mutex::new(None);
-
-fn schedule_refresh() {
-    let mut timer = REFRESH_TIMER.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(previous) = timer.take() { previous.abort(); }
-    *timer = Some(runtime::spawn(async { sleep(SUBSCRIPTION_DEBOUNCE).await; send_changed_update().await; }).abort_handle());
-}
-
-/// TS `sendChangedAudioSystemUpdate`: one refresh at a time; events that arrive meanwhile trigger one more.
+#[cfg(not(test))]
 async fn send_changed_update() {
-    use std::sync::atomic::Ordering::SeqCst;
-    if REFRESH_RUNNING.swap(true, SeqCst) { REFRESH_PENDING.store(true, SeqCst); return; }
-    let previous = super::outputs().to_string();
+    let previous_audio = super::data();
+    let previous_outputs = super::outputs();
     let changed = refresh_volumes().await;
     refresh_outputs(true).await;
-    if changed {
-        crate::music::update_volume_from_audio(&super::data()).await;
-        notify_update();
-    }
-    if super::outputs().to_string() != previous { notify_outputs(); }
-    REFRESH_RUNNING.store(false, SeqCst);
-    if REFRESH_PENDING.swap(false, SeqCst) { schedule_refresh(); }
+    if changed { crate::music::sync().await; }
+    if super::data() != previous_audio { notify_update(); }
+    if super::outputs() != previous_outputs { notify_outputs(); }
 }
 
-/// TS `startAudioSystemSubscription`: follows `pactl subscribe` and restarts it when it ends.
 #[cfg(not(test))]
-pub fn start_subscription() {
+async fn restore_routing() {
+    super::cable_runtime::sync().await;
+    let interfaces = data_snapshot();
+    futures_util::future::join_all(interfaces.iter().filter(|(_, state)| is_enabled(&state["pipewire_sink"])).map(|(key, state)| async move {
+        let linked = super::linked_outputs_of(state);
+        setup(key, &linked, false).await;
+        if !linked.is_empty() { super::write_interface_volume(key).await; }
+    })).await;
+}
+
+/// Follows `pactl subscribe`. A separate worker drains bursts without cancelling a running refresh.
+#[cfg(not(test))]
+pub fn start_subscription(connected_at_start: bool) {
     use tokio::io::{AsyncBufReadExt, BufReader};
     static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
-    runtime::spawn(async {
+    let (refresh, mut pending) = tokio::sync::mpsc::channel(1);
+    runtime::spawn(async move {
+        while pending.recv().await.is_some() {
+            sleep(SUBSCRIPTION_DEBOUNCE).await;
+            let _ = pending.try_recv();
+            send_changed_update().await;
+        }
+    });
+    runtime::spawn(async move {
+        let mut reconnecting = !connected_at_start;
         loop {
-            let child = tokio::process::Command::new("pactl").arg("subscribe").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true).spawn();
+            let child = pulse::command().arg("subscribe").stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true).spawn();
             match child {
                 Ok(mut child) => {
+                    if pulse::run(&["info"]).await.is_ok() {
+                        if reconnecting {
+                            log::notice("audio server reconnected, restoring Streambot routes");
+                            restore_routing().await;
+                            reconnecting = false;
+                        }
+                        let _ = refresh.try_send(());
+                    }
                     if let Some(stdout) = child.stdout.take() {
                         let mut lines = BufReader::new(stdout).lines();
-                        while let Ok(Some(line)) = lines.next_line().await { if is_relevant_event(&line) { schedule_refresh(); } }
+                        while let Ok(Some(line)) = lines.next_line().await {
+                            if is_relevant_event(&line) { let _ = refresh.try_send(()); }
+                        }
                     }
                     let _ = child.wait().await;
+                    if !reconnecting {
+                        super::cable_runtime::server_disconnected();
+                        *loopbacks() = Loopbacks::default();
+                        log::warn("audio server subscription disconnected, reconnecting");
+                        reconnecting = true;
+                    }
                 }
-                Err(error) => { log::warn("starting pactl audio subscription failed:"); log::warn(&error.to_string()); }
+                Err(error) => { log::warn(&format!("starting pactl audio subscription failed: {error}")); }
             }
             sleep(SUBSCRIPTION_RESTART_DELAY).await;
         }
@@ -493,7 +511,7 @@ pub fn start_subscription() {
 }
 
 #[cfg(test)]
-pub fn start_subscription() {}
+pub fn start_subscription(_connected_at_start: bool) {}
 
 #[cfg(test)]
 mod tests {
@@ -532,6 +550,13 @@ mod tests {
 
         set_output_volume("alert", 0.3).await;
         assert_eq!(output_volume("alert").await, Some(0.3));
+        fake.replace_stream_ids();
+        set_output_volume("alert", 0.4).await;
+        assert_eq!(output_volume("alert").await, Some(0.4));
+
+        let names = HashMap::from([("1".to_owned(), "out2".to_owned())]);
+        assert_eq!(active_links(&names).await["alert"], ["out2"]);
+        assert_eq!(audio().data["alert"]["actual_linked_output"], "out2");
 
         // Per-link control: out2 keeps its own volume while the channel is above 0.
         {
@@ -547,6 +572,9 @@ mod tests {
         // No outputs at all: no loopbacks and no default-output fallback.
         setup("alert", &[], false).await;
         assert_eq!(fake.module_count("module-loopback"), 0);
+        assert!(active_links(&names).await["alert"].is_empty());
+        assert!(audio().data["alert"]["actual_linked_output"].is_null());
+        assert_eq!(audio().data["alert"]["actual_linked_outputs"], json!([]));
         audio().data = serde_json::Map::new();
         fake.uninstall();
     }

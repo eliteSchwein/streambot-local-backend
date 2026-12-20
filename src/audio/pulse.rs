@@ -7,13 +7,25 @@ use std::{future::Future, pin::Pin, sync::{Arc, LazyLock, RwLock}};
 pub type RunFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
 pub type Runner = Arc<dyn Fn(Vec<String>) -> RunFuture + Send + Sync>;
 
+#[cfg(not(test))]
+pub(super) fn command() -> tokio::process::Command {
+    let mut command = tokio::process::Command::new("pactl");
+    // Our parsers depend on the English headings and subscription event names.
+    command.env("LC_ALL", "C").stdin(std::process::Stdio::null());
+    command
+}
+
+#[cfg(not(test))]
 fn process_runner() -> Runner {
     Arc::new(|args: Vec<String>| Box::pin(async move {
-        let output = tokio::process::Command::new("pactl").args(&args).stdin(std::process::Stdio::null()).output().await.map_err(|error| error.to_string())?;
+        let output = command().args(&args).output().await.map_err(|error| format!("pactl {}: {error}", args.join(" ")))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        if !stderr.trim().is_empty() { crate::internal::log::warn(stderr.trim()); }
-        if output.status.success() { Ok(String::from_utf8_lossy(&output.stdout).into_owned()) }
-        else { Err(format!("pactl {} failed: {}", args.join(" "), stderr.trim())) }
+        if output.status.success() {
+            if !stderr.trim().is_empty() { crate::internal::log::warn(&format!("pactl {}: {}", args.join(" "), stderr.trim())); }
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        } else {
+            Err(format!("pactl {} failed ({}): {}", args.join(" "), output.status, stderr.trim()))
+        }
     }))
 }
 
@@ -129,9 +141,10 @@ mod tests {
         assert!(is_streambot_sink("streambot_music", None) && is_streambot_sink("x", Some("streambot_x")) && !is_streambot_sink("alsa", Some("Speakers")));
     }
 
-    #[test]
-    fn the_default_runner_never_reaches_the_sound_server() {
-        let result = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(run(&["info"]));
+    #[tokio::test]
+    async fn the_default_runner_never_reaches_the_sound_server() {
+        let _serial = crate::audio::test_support::SERIAL.lock().await;
+        let result = run(&["info"]).await;
         assert!(result.is_err());
     }
 }

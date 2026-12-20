@@ -59,7 +59,7 @@ Ported (`src/twitch/`, `src/interactions/`, `src/macros/`, `src/locale/`, `src/t
 - chat commands (`commands/`): easy-bot matching and cooldowns over EventSub `channel.chat.message` (no IRC), file commands (`~/.config/streambot/commands`) with runtime overrides, built-ins info/setgame/toggleerror/followage/subtime, `commands` overview.
 Verified with a mock EventSub server and unit tests; **not verified against live Twitch** (stored tokens are expired).
 
-Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour), `music` (MusicCommand), `giveaway` (GiveawayEnterCommand).
+Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour).
 Also: command panel APIs (`commands/list|read|edit|delete|move|toggle|exists|upload`), the `shield` API and the `command` macro channel.
 Channel points are ported (`twitch/channel_points/`: config files, panel APIs `channel_points/*`, `channel_point` macro channel, redemption + reward-update events with refunds/whispers, startup sync). User list (`user_list.rs`, `notify_twitch_user_list`, 30 s reconcile; currency payouts will read `user_list::payload()`) is ported. Not ported yet: `RandomClipsMediaApi` and the random-clip macro methods (PORT-LINK overlay), simulation fields (EventHelper), 
 The registry keeps one snapshot per `registry::state_key`: per method, except `notify_obs_scene_update_named` / `notify_obs_audio_update_named`, which are kept per OBS connection like in TS.
@@ -68,7 +68,7 @@ The registry keeps one snapshot per `registry::state_key`: per method, except `n
 
 Remaining Twitch-scope: other `channel.chat.notification` notices (gift upgrades, pay it forward, bits badge) · `RandomClipsMediaApi` (overlay) · event index/simulation (EventHelper).
 
-Other subsystem (PORT-LINK, not ported): `CurrencyHelper`/`UserDatabaseHelper`/`DatabaseHelper` (database), `AlertHelper`/`AssetHelper`/`EmojiHelper`/`TTShelper`/`GameHelper` (overlay/audio), `MusicHelper`, `GiveawayHelper`, `ChannelPointHelper` (channel points, 1356 lines: own slice), `CategoryLibraryHelper`, `SchedulerHelper`, `WorkerHelper`.
+Other subsystem (PORT-LINK, not ported): `CurrencyHelper`/`UserDatabaseHelper`/`DatabaseHelper` (database), `AlertHelper`/`AssetHelper`/`EmojiHelper`/`TTShelper`/`GameHelper` (overlay/audio), `ChannelPointHelper` (channel points, 1356 lines: own slice), `CategoryLibraryHelper`, `SchedulerHelper`, `WorkerHelper`.
 
 Deviations from TS (deliberate): gift bombs are correlated by `community_gift_id`, not timing; a gifted sub no longer stores months under the gifter's id (Twurple's `userId` quirk is kept in the event object); `twitch_poll`/`twitch_prediction` hold the event (TS stored `{}`); charity `amount`/`currentAmount`/`targetAmount` expose their values (TS macros saw `{}`); `${event.months}` of a gift is the gifted duration (EventSub has no recipient total); the current category for `channel.update` is tracked in `events/channel.rs` (TS: GameHelper); the `result` of moderation/chat-setting APIs is the Helix `data[0]` (TS serialised the Twurple object to `{}`); `twitch_eventsub_status` reports the single control-account socket (TS: one per authorised user); macro `twitch: poll` end always sends TERMINATED, exactly as TS effectively did (it passed text where Twurple wants a boolean); channel point `toggle` keeps TS's inverted `enable`/`disable` states (the panel is written against them); `channel_points/delete` answers with the result fields (TS forgot to await it and said only `okay`); the category library selectors (`channel_points`, `blocked_channel_points`) and point assets/alerts wait for their ports; macro user lookups skip the extra stream call for `gameName`; random-clip macro methods and clip caching wait for the overlay.
 
@@ -104,12 +104,9 @@ Open: `updateSourceFilters()` and the rotating-scene stop on a program scene cha
 
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
-- **Games** (3): `games/all|current|set`
-- **Giveaway** (3): `giveaway/remove_user|start|stop`
-- **Music** (19): `music/*` (play, pause, next, back, loop, loop_file, shuffle, volume, volume_relative, status, show, playlist, playlist/delete, play_song, delete, toggle_pause, song-requests, song-requests/remove, songrequest/toggle)
 - **Neopixel** (3): `neopixel/add|color|remove`
 - **Ollama** (7): `ollama/changemodel|contextsize|direct|external|restart|toggle|vulkan/install`
-- **Overlay** (9): `overlay/custom-style` (+ `delete|download|download-compiled|exists|list|save`), `overlay/fonts` (+ `delete|download`), `overlay/play_sound`, and `/custom.css`, `/fonts.css`
+- **Overlay** (8): `overlay/custom-style` (+ `delete|download|download-compiled|exists|list|save`), `overlay/fonts` (+ `delete|download`), `/custom.css`, `/fonts.css`
 - **Recovery** (1): `recovery/remove_event`
 - **RotatingScene** (10): `rotating_scene/*`
 - **System** (8): `speedtest`, `status`
@@ -117,8 +114,8 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `song_request`, `song_request_toggle`, `toggle_auto_macro`.
-Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveaway`, `music`, `ollama`, `playlist`, `rotating_scene`, `service_reload`, `song_request`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `webcam`, `yolobox`.
+Macro channels not ported: `wled`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` method `toggle_auto_macro`.
+Initial-state notifies not yet published: `css_update`, `dynamic_data`, `ollama`, `rotating_scene`, `service_reload`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `webcam`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
@@ -128,11 +125,11 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveawa
 ## Audio (`src/audio/`)
 - `mod.rs`: state (`streambot-audio.json`, `streambot-audio-presets.json` next to the settings), volume math, `set_volume`, link volumes, per-link control, outputs, linking, presets, startup (`init`), notifies `notify_audio_update|outputs_update|presets_update`.
 - `pulse.rs`: all `pactl` access through one replaceable runner. In tests the default runner always fails, so no test ever reaches the sound server; `test_support::FakePactl` pretends to be one.
-- `sink.rs`: the null sink + loopbacks per interface (per-interface setup lock, volumes on the loopback sink-inputs, the cubic start volume), readback, the `pactl subscribe` follower (debounced 75 ms, restarted after 1 s).
-- `cable_runtime.rs`: virtual audio cable sinks and the ffmpeg -> MediaMTX publisher, `notify_virtual_audio_cables`.
+- `sink.rs`: the null sink + loopbacks per interface (per-interface setup lock, volumes on the loopback sink-inputs, the cubic start volume), readback, the `pactl subscribe` follower (75 ms batching, reconnects after 1 s and restores the virtual sinks, loopbacks, and saved mixer levels).
+- `cable_runtime.rs`: virtual audio cable sinks and the ffmpeg -> MediaMTX publisher, `notify_virtual_audio_cables`. The mixer uses the configured cable name. PipeWire sets the desktop sink description when it creates the sink.
 - `api.rs`: the 9 APIs and the `audio` macro channel.
 - Not ported on purpose: `cleanupPipewireAudioSink`, `cleanupExistingPipewireAudioSinkModules`, `cleanupAllStreambotAudioSinks` (never called in TS), `getPipewireSinkOutputVolumePercent` (music slice).
-- PORT-LINK(music): `updateMusicVolumeFromAudio` after a readback; PORT-LINK(overlay): `overlay/play_sound` and TTS read `audio::data()` / `pulse::streambot_sink_name`.
+- Sound previews and TTS use `audio::data()` / `pulse::streambot_sink_name` to route playback.
 - Smoke runs need `PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent`, otherwise `pactl` talks to the real session.
 
 ## Backup, restore, log (`src/system/backup.rs`)
@@ -157,10 +154,15 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveawa
 - Deviations: TS `getGpu()` is an empty function, so its encoder probe throws and every TS compression fails; Rust reads the GPU vendors from `/sys/class/drm` instead. Deleting or moving the assets root itself is refused (TS would wipe the folder for `/`). Uploads stream to `compressed_assets/.uploads` (same file system, not the small `/tmp`) and are renamed into place. Names are no longer mangled to latin1.
 - With `auto_compress_upload` on, an upload is compressed by the upload path and by the watcher (same as TS); both are forced and can race on the output file.
 - Backup work folders and restore uploads use the system temp dir (`os.tmpdir()` in TS too).
-- Not ported here: `overlay/play_sound` (goes with the TTS/music player slice).
 
 ## TTS (`src/tts/`)
 - Piper install/purge (the bundled `scripts/install_tts.sh`), voice download from the `rhasspy/piper-voices` repository (paged tree, early stop), pruning of unconfigured voices, `fetch_voices` (hourly, `notify_voice_list_update`), `function: speak`, alert speech (`speakFinished`), and `interrupt_by_event_uuid` (deleted chat messages stop their speech).
 - The settings hook mirrors TS `applyTtsSettingsChange`: only the `enabled` toggle installs/purges, changed voices are hot-applied.
 - Deviations: Piper and the player (`pw-play`) are started directly and piped together instead of through `bash -c` + base64 (no quoting, and an interrupt kills both processes); voice downloads are written to `*.part` and renamed; HTTP calls time out after 120 s.
 - Not smoke-tested: speaking and installing (they use the speakers / download the runtime). The tests run the pipeline with `cat`/`sh` stand-ins.
+
+## Giveaways, game endpoints, and sound previews
+
+- **Giveaways** (`src/giveaway/`): `giveaway/start|stop|remove_user`, `notify_giveaway_update`, the configured Twitch entry command and its eligibility checks, and start/register/progress/end events. The Rust backend uses the TS `giveaway_state` key when Redis is configured, and the file cache when Redis is disabled or unavailable at startup. Registrations are tied to the round that began their eligibility check. Removing a known entrant uses the supplied ID directly.
+- **Games** (`src/website.rs`): `games/all` and `games/current` both return the website's `getGames` data, as TS did. `games/set` validates the ID and updates the primary Twitch channel.
+- **Sound previews** (`src/overlay/sound.rs`): `overlay/play_sound` uses the alert mute/volume settings, Streambot sink, and `[shell] play_command`. Paths support the `assets/`, `compressed/`, and `compressed_assets/` prefixes. The configured player receives the local path as one argument. Previewing a missing file or a path outside the selected asset root returns an API error.

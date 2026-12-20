@@ -758,15 +758,6 @@ pub async fn set_relative_volume(delta: f64) {
     sync().await;
 }
 
-/// TS `updateMusicVolumeFromAudio`: the audio page's volume of `music` follows into the sink.
-pub async fn update_volume_from_audio(audio_data: &Value) {
-    let music = &audio_data[MUSIC_CONFIG_NAME];
-    if music.is_null() { return; }
-    let volume = if js::truthy(&music["muted"]) { 0.0 } else { ["current_volume", "default_volume"].iter().find_map(|key| music.get(*key).filter(|v| !v.is_null())).map_or(0.2, js::to_number) };
-    set_sink_volume(volume).await;
-    sync().await;
-}
-
 /// Removes a file from mpv's playlist (by path or name).
 pub(crate) async fn remove_from_playlist(file: &str) {
     let Value::Array(items) = mpv::get_property("playlist").await else { return };
