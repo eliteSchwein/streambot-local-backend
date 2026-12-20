@@ -9,5 +9,9 @@ impl Api for StatusApi {
 }
 
 pub fn register_all() -> Result<(), String> {
-    super::apis::register(StatusApi)
+    super::apis::register(StatusApi)?;
+    crate::variables::register_apis()?;
+    crate::macros::register_apis()?;
+    crate::interactions::register_apis()?;
+    Ok(())
 }

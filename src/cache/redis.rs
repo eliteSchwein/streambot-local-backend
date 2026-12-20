@@ -46,4 +46,30 @@ impl Cache for RedisCache {
         let removed: usize = connection.del(self.key(key)).await?;
         Ok(removed > 0)
     }
+
+    async fn keys(&self, prefix: &str) -> CacheResult<Vec<String>> {
+        let mut connection = self.connection.clone();
+        let pattern = format!("{}{}*", escape_glob(&self.prefix), escape_glob(prefix));
+        let mut keys = Vec::new();
+        let mut cursor: u64 = 0;
+        loop {
+            let (next, batch): (u64, Vec<String>) = redis::cmd("SCAN").arg(cursor)
+                .arg("MATCH").arg(&pattern).arg("COUNT").arg(500)
+                .query_async(&mut connection).await?;
+            keys.extend(batch.into_iter().filter_map(|key| key.strip_prefix(&self.prefix).map(str::to_owned)));
+            if next == 0 { break; }
+            cursor = next;
+        }
+        Ok(keys)
+    }
+}
+
+/// Redis MATCH patterns treat `*?[]\` specially.
+fn escape_glob(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '*' | '?' | '[' | ']' | '\\') { escaped.push('\\'); }
+        escaped.push(c);
+    }
+    escaped
 }

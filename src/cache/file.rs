@@ -68,4 +68,8 @@ impl Cache for FileCache {
         *values = updated;
         Ok(true)
     }
+
+    async fn keys(&self, prefix: &str) -> CacheResult<Vec<String>> {
+        Ok(self.values.lock().await.keys().filter(|key| key.starts_with(prefix)).cloned().collect())
+    }
 }

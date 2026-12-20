@@ -31,3 +31,62 @@ pub trait Api: Send + Sync + 'static {
         Box::pin(async { json!({"error": "This API does not support file uploads"}) })
     }
 }
+
+/// Closure-backed API for the common case of a thin wrapper around a helper.
+///
+/// ```ignore
+/// register(FnApi::post("variables/set", "variables_set", |data| async move { ... }))
+/// ```
+pub struct FnApi<F> {
+    rest: Option<&'static str>,
+    post: bool,
+    websocket: Option<&'static str>,
+    handler: F,
+}
+
+impl<F, Fut> FnApi<F>
+where
+    F: Fn(Value) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Value> + Send + 'static,
+{
+    /// REST POST endpoint plus WebSocket method (the most common TS combination).
+    pub fn post(rest: &'static str, websocket: &'static str, handler: F) -> Self {
+        Self { rest: Some(rest), post: true, websocket: Some(websocket), handler }
+    }
+
+    /// REST GET endpoint plus WebSocket method.
+    pub fn get(rest: &'static str, websocket: &'static str, handler: F) -> Self {
+        Self { rest: Some(rest), post: false, websocket: Some(websocket), handler }
+    }
+
+    /// WebSocket-only method.
+    pub fn websocket(websocket: &'static str, handler: F) -> Self {
+        Self { rest: None, post: false, websocket: Some(websocket), handler }
+    }
+
+    /// Any combination, for the few APIs that do not fit the shortcuts above.
+    pub fn new(rest: Option<&'static str>, post: bool, websocket: Option<&'static str>, handler: F) -> Self {
+        Self { rest, post, websocket, handler }
+    }
+}
+
+impl<F, Fut> Api for FnApi<F>
+where
+    F: Fn(Value) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Value> + Send + 'static,
+{
+    fn rest_endpoint(&self) -> Option<&str> { self.rest }
+    fn rest_post(&self) -> bool { self.post }
+    fn websocket_method(&self) -> Option<&str> { self.websocket }
+    fn handle(&self, data: Value) -> ApiFuture<'_> { Box::pin((self.handler)(data)) }
+}
+
+/// `{"error": message}` — the error shape every TS API returned.
+pub fn api_error(message: impl std::fmt::Display) -> Value {
+    json!({"error": message.to_string()})
+}
+
+/// Converts a helper result into the API response shape.
+pub fn api_result(result: anyhow::Result<Value>) -> Value {
+    result.unwrap_or_else(api_error)
+}

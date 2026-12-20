@@ -138,6 +138,28 @@ impl ConfigFiles {
         Ok(files)
     }
 
+    /// Like `list_configs`, but descends into subdirectories.
+    pub async fn walk_configs(&self, folder: impl AsRef<Path>) -> CacheResult<Vec<PathBuf>> {
+        let mut pending = vec![folder.as_ref().to_path_buf()];
+        let mut files = Vec::new();
+        while let Some(folder) = pending.pop() {
+            let dir = if folder.as_os_str().is_empty() { self.root.clone() } else { self.resolve(&folder)? };
+            let mut entries = match fs::read_dir(&dir).await {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            while let Some(entry) = entries.next_entry().await? {
+                let kind = entry.file_type().await?;
+                let relative = folder.join(entry.file_name());
+                if kind.is_dir() { pending.push(relative); }
+                else if kind.is_file() && Self::format(&relative).is_ok() { files.push(relative); }
+            }
+        }
+        files.sort();
+        Ok(files)
+    }
+
     pub async fn read_configs(&self, folder: impl AsRef<Path>) -> CacheResult<std::collections::BTreeMap<String, Value>> {
         let files = self.list_configs(folder).await?;
         let mut result = std::collections::BTreeMap::new();

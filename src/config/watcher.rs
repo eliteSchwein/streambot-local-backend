@@ -13,6 +13,7 @@ pub fn watch_settings(manager: Arc<ConfigFiles>) -> notify::Result<notify::Recom
                 let relevant = matches!(event.kind, EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_))
                     && event.paths.iter().any(|path| path == &settings);
                 if relevant {
+                    crate::config::settings::reload_from_disk();
                     let manager = manager.clone();
                     handle.spawn(async move {
                         if let Err(error) = manager.invalidate(Path::new("streambot-settings.json")).await {

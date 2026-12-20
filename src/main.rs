@@ -5,6 +5,9 @@ pub mod config;
 mod server;
 mod twitch;
 mod system;
+mod macros;
+mod interactions;
+mod variables;
 
 use crate::{config::Config, internal::{log, state}};
 
@@ -16,7 +19,9 @@ pub fn status() -> serde_json::Value { state::status() }
 #[tokio::main]
 async fn main() -> crate::abstracts::cache::CacheResult<()> {
     log::success(&format!("Starting Streamding Backend V{}...", VERSION));
+    crate::internal::runtime::init();
     let config = Config::load()?;
+    config::set_global(config.clone());
     initialize(&config).await
 }
 
@@ -28,9 +33,19 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     state::set_stage("loading_config");
     // Keep the watcher alive until all services have stopped.
     let _configuration = config::init().await?;
+    config::settings::load();
+
+    state::set_stage("loading_variables");
+    variables::init().await;
+
+    state::set_stage("initializing_macros");
+    macros::init().await;
 
     state::set_stage("loading_web_content");
     let mut servers = server::init(config)?;
+
+    state::set_stage("initializing_interactions");
+    interactions::init();
 
     state::set_stage("loading_system_components");
     let system_updater = system::init().await?;

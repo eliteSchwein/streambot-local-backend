@@ -96,7 +96,13 @@ async fn handle_socket(mut socket: WebSocket) {
             },
             update = updates.recv() => match update {
                 Ok(event) => {
-                    if endpoints.contains(&event.method) && !send_state(&mut socket, &event.method, event.data, &mut sent).await { break; }
+                    if !endpoints.contains(&event.method) { continue; }
+                    let delivered = if event.event {
+                        send_json(&mut socket, rpc::notification(&event.method, event.data)).await
+                    } else {
+                        send_state(&mut socket, &event.method, event.data, &mut sent).await
+                    };
+                    if !delivered { break; }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                     // Catch up from the authoritative full snapshots, not stale queued diffs.

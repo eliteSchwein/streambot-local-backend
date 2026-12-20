@@ -1,7 +1,16 @@
 pub mod file;
+pub mod integrations;
+pub mod settings;
 pub mod watcher;
 
-use std::{fs, io, path::{Path, PathBuf}};
+use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}, sync::OnceLock};
+
+static GLOBAL: OnceLock<Config> = OnceLock::new();
+
+/// The `.env` loaded at startup. Panics if called before `set_global`.
+pub fn get() -> &'static Config { GLOBAL.get().expect("Config not loaded") }
+
+pub fn set_global(config: Config) { let _ = GLOBAL.set(config); }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CacheBackend {
@@ -68,6 +77,21 @@ pub struct Config {
     pub twitch: TwitchConfig,
     pub api_website: ApiWebsiteConfig,
     pub cloud: CloudConfig,
+    /// Every section with its raw values (section names lowercased), for
+    /// components that read their own sections such as `[wled desk]`.
+    pub sections: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl Config {
+    pub fn section(&self, name: &str) -> Option<&BTreeMap<String, String>> {
+        self.sections.get(&name.to_ascii_lowercase())
+    }
+
+    /// Sections named `<prefix> <name>`, returned as `(name, values)`.
+    pub fn sections_with_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a BTreeMap<String, String>)> + 'a {
+        let prefix = format!("{} ", prefix.to_ascii_lowercase());
+        self.sections.iter().filter_map(move |(key, values)| key.strip_prefix(&prefix).map(|name| (name, values)))
+    }
 }
 
 impl Config {
@@ -96,6 +120,7 @@ impl Config {
             }
             if line.starts_with('[') && line.ends_with(']') {
                 section = line[1..line.len()-1].trim().to_ascii_lowercase();
+                result.sections.entry(section.clone()).or_default();
                 continue;
             }
             let (key, raw_value) = line.split_once(':').ok_or_else(|| {
@@ -108,6 +133,7 @@ impl Config {
             } else {
                 value
             };
+            result.sections.entry(section.clone()).or_default().insert(key.clone(), value.to_owned());
 
             if section == "cache" {
                 match key.as_str() {
@@ -218,6 +244,14 @@ mod tests {
     fn supports_url_containing_colons() {
         let cfg = Config::parse("[cache]\nredis_url: redis://localhost:6379/\n").unwrap();
         assert_eq!(cfg.cache.redis_url, "redis://localhost:6379/");
+    }
+
+    #[test]
+    fn keeps_raw_sections() {
+        let cfg = Config::parse("[wled Desk]\nip: 10.0.0.2\n[obs]\nport: 4455\n").unwrap();
+        assert_eq!(cfg.section("wled desk").unwrap()["ip"], "10.0.0.2");
+        assert_eq!(cfg.sections_with_prefix("wled").map(|(n, _)| n).collect::<Vec<_>>(), ["desk"]);
+        assert_eq!(cfg.section("obs").unwrap()["port"], "4455");
     }
 
     #[test]
