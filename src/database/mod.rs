@@ -3,7 +3,11 @@
 //! backend) and the state is shown in the integrations view.
 //! Rows are turned into JSON by column type, with the same shapes `pg` gave the TS backend
 //! (BIGINT as number, timestamps as `toISOString()` strings).
+pub mod currencies;
+pub mod events;
 pub mod migrations;
+pub mod notify;
+pub mod users;
 
 use crate::{integrations, internal::{log, runtime}};
 use anyhow::Result;
@@ -217,6 +221,8 @@ pub async fn connect() {
 
 pub fn register_apis() -> Result<(), String> {
     use crate::{abstracts::api::FnApi, server::apis::register};
+    users::register_apis()?;
+    currencies::register_apis()?;
     register(FnApi::post("integrations/postgres/reconnect", "integrations_postgres_reconnect", |_| async move {
         connect().await;
         json!({"status": "okay", "postgres": integrations::safe().await["postgres"]})

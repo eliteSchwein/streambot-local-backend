@@ -56,6 +56,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     integrations::emit_update().await;
 
     // Never blocks the boot: retries in the background until Postgres is up.
+    database::currencies::init();
     internal::runtime::spawn(database::connect());
     reload::register("postgres", || Box::pin(async { internal::runtime::spawn(database::connect()); }));
 

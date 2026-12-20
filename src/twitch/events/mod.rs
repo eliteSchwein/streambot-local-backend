@@ -250,7 +250,12 @@ fn find_event(kind: &str, payload: &Value) -> Option<&'static Event> {
 
 pub fn dispatch(notification: Notification) {
     // A chat message can be a command as well as a chat message event.
-    if notification.kind == "channel.chat.message" { super::commands::on_chat_message(&notification.event); }
+    if notification.kind == "channel.chat.message" {
+        super::commands::on_chat_message(&notification.event);
+        // Every message counts for the user database (also commands and messages the event skips).
+        let message = chat::message_object(&notification.event);
+        runtime::spawn(async move { crate::database::users::track_chat_message(&message).await });
+    }
     match find_event(&notification.kind, &notification.event) {
         Some(event) => { runtime::spawn(handle_event(event, notification.event)); }
         None => log::debug(&format!("ignoring EventSub event {}", notification.kind)),
@@ -516,6 +521,18 @@ async fn shield_changed(event: &'static Event, payload: Value, event_uuid: Strin
     Ok(())
 }
 
+/// The money systems pay follows and cheers (the other events do it in their own handler).
+fn award_rewards(event: &Event, object: &Value) {
+    use crate::database::currencies::{event_user, spawn_award, RewardEvent};
+    match event.config_name {
+        "event_twitch_follow" => spawn_award(event_user(object, "user"), RewardEvent::Follow),
+        "event_twitch_cheer" if object["isAnonymous"] != true && macros::js::truthy(&object["userId"]) => {
+            spawn_award(event_user(object, "user"), RewardEvent::Bits { bits: object["bits"].as_i64().unwrap_or(0) });
+        }
+        _ => {}
+    }
+}
+
 /// The TS `handle()` shared by the ported events.
 async fn handle(event: &'static Event, payload: Value, event_uuid: String) -> anyhow::Result<()> {
     if let Some(handler) = event.handler { return handler(event, payload, event_uuid).await; }
@@ -532,11 +549,11 @@ async fn handle(event: &'static Event, payload: Value, event_uuid: String) -> an
             effect(client.primary_channel_name().unwrap_or_default(), &object);
         }
     }
-    // PORT-LINK(database): follow/cheer -> awardEventRewards.
     if shield::is_active() {
         log::warn("Shield mode active!");
         return Ok(());
     }
+    award_rewards(event, &object);
     trigger_configured_event(event.config_name, macro_variables(object, &event_uuid), Some(interaction_name(event.config_name))).await;
     Ok(())
 }

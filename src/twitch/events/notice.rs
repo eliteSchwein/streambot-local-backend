@@ -10,7 +10,7 @@
 //! Twurple quirk kept on purpose: `userId` of a gift is the id of whoever sent the notice, the
 //! gifter, while `userName`/`userDisplayName` are the recipient's.
 use super::*;
-use crate::{macros::template::to_js_string, twitch::{community_gifts, shield, sub_months}};
+use crate::{database::currencies::{event_user, parse_sub_tier, spawn_award, RewardEvent}, macros::template::to_js_string, twitch::{community_gifts, shield, sub_months}};
 
 pub(super) const SUB: &str = "sub";
 pub(super) const RESUB: &str = "resub";
@@ -125,7 +125,7 @@ pub(super) fn sub(event: &'static Event, payload: Value, event_uuid: String) -> 
     Box::pin(async move {
         let object = sub_object(&payload, notice_type(&payload));
         log::regular(&format!("sub from {} in {} month on tier {}", to_js_string(&object["userDisplayName"]), to_js_string(&object["months"]), plan_label(&object["plan"])));
-        // PORT-LINK(database): `if !shield { awardEventRewards(user, {type: 'sub', tier}) }`.
+        if !shield::is_active() { spawn_award(event_user(&object, "user"), RewardEvent::Sub { tier: parse_sub_tier(&object["plan"]) }); }
         sub_months::remember(object["userId"].as_str().unwrap_or_default(), object["months"].as_f64().unwrap_or(1.0)).await;
         if shield_blocks() { return Ok(()); }
         trigger(event, object, &event_uuid).await;
@@ -144,7 +144,10 @@ pub(super) fn gift(event: &'static Event, payload: Value, event_uuid: String) ->
         let object = gift_object(&payload);
         log::regular(&format!("sub gift from {} to {} in {} month on tier {}", to_js_string(&object["gifterDisplayName"]), to_js_string(&object["userDisplayName"]),
             to_js_string(&object["months"]), plan_label(&object["plan"])));
-        // PORT-LINK(database): single gifts only (`!shield && gifterId`): awardEventRewards(gifter, {type: 'gift_sub', tier, count: 1}).
+        // Single gifts only - community gifts are rewarded in `community`.
+        if !shield::is_active() && macros::js::truthy(&object["gifterId"]) {
+            spawn_award(event_user(&object, "gifter"), RewardEvent::GiftSub { tier: parse_sub_tier(&object["plan"]), count: 1 });
+        }
         // TS also remembered the months here, under the gifter's id (Twurple's `userId` quirk), which
         // stored the gift's months for the wrong person. EventSub does not carry the recipient's months, so nothing is stored.
         if shield_blocks() { return Ok(()); }
@@ -170,7 +173,9 @@ pub(super) fn community(event: &'static Event, payload: Value, event_uuid: Strin
     Box::pin(async move {
         let object = community_object(&payload);
         log::regular(&format!("{} subs gifted from {} on tier {}", to_js_string(&object["count"]), to_js_string(&object["gifterDisplayName"]), plan_label(&object["plan"])));
-        // PORT-LINK(database): `!shield && gifterId`: awardEventRewards(gifter, {type: 'gift_sub', tier, count}).
+        if !shield::is_active() && macros::js::truthy(&object["gifterId"]) {
+            spawn_award(event_user(&object, "gifter"), RewardEvent::GiftSub { tier: parse_sub_tier(&object["plan"]), count: object["count"].as_i64().unwrap_or(0) });
+        }
         if shield_blocks() { return Ok(()); }
         trigger(event, object, &event_uuid).await;
         Ok(())
@@ -183,7 +188,7 @@ pub(super) fn raid(event: &'static Event, payload: Value, event_uuid: String) ->
         let mut object = raid_object(&payload);
         log::regular(&format!("raid from {} with {} viewers", to_js_string(&object["userDisplayName"]), to_js_string(&object["viewerCount"])));
         if shield_blocks() { return Ok(()); }
-        // PORT-LINK(database): awardEventRewards(raider, {type: 'raid', viewers}).
+        spawn_award(event_user(&object, "user"), RewardEvent::Raid { viewers: object["viewerCount"].as_i64().unwrap_or(0) });
         let raider = object["userId"].as_str().unwrap_or_default().to_owned();
         let game_name = match super::super::client() {
             Some(client) => match client.stream_by_user_id(&raider).await {
