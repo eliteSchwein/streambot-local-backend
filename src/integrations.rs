@@ -124,6 +124,42 @@ pub async fn set_postgres_status(connected: bool, error: &str, schema_version: i
 }
 
 /// The stored Postgres settings (TS `getPostgresIntegration` without the defaults).
+/// TS `getCloudIntegration`.
+pub async fn cloud() -> Value { integrations::section("cloud").await }
+
+/// TS `setCloudIntegrationEnabled`.
+pub async fn set_cloud_enabled(enabled: bool) -> anyhow::Result<()> {
+    integrations::update(|doc| {
+        let cloud = doc.entry("cloud").or_insert_with(|| json!({}));
+        if !cloud.is_object() { *cloud = json!({}); }
+        cloud["enabled"] = Value::Bool(enabled);
+        true
+    }).await?;
+    emit_update().await;
+    Ok(())
+}
+
+/// TS `setCloudIntegrationRegistration`: merges `data` into the section; `enabled` defaults to true.
+pub async fn set_cloud_registration(data: Map<String, Value>) -> anyhow::Result<()> {
+    integrations::update(|doc| {
+        let mut cloud = doc.get("cloud").and_then(Value::as_object).cloned().unwrap_or_default();
+        let enabled = data.get("enabled").filter(|v| !v.is_null()).cloned().unwrap_or(Value::Bool(true));
+        cloud.extend(data);
+        cloud.insert("enabled".into(), enabled);
+        doc.insert("cloud".into(), Value::Object(cloud));
+        true
+    }).await?;
+    emit_update().await;
+    Ok(())
+}
+
+/// TS `clearCloudIntegrationRegistration`.
+pub async fn clear_cloud_registration() -> anyhow::Result<()> {
+    integrations::update(|doc| { doc.insert("cloud".into(), json!({"enabled": false})); true }).await?;
+    emit_update().await;
+    Ok(())
+}
+
 pub async fn postgres() -> Value { integrations::section("postgres").await }
 
 pub async fn clear_obs_connections() {

@@ -125,6 +125,12 @@ pub fn scene_data(name: &str) -> Vec<Value> {
 /// TS `getConnectionNames`.
 pub fn connection_names() -> Vec<String> { state().connections.iter().map(|c| c.name.clone()).collect() }
 
+/// TS `getAllSceneData`: `{connection: scenes}`.
+pub fn all_scene_data() -> Value { Value::Object(state().connections.iter().map(|c| (c.name.clone(), Value::Array(c.scene_data.clone()))).collect()) }
+
+/// TS `getAllAudioData`: `{connection: audio}`.
+pub fn all_audio_data() -> Value { Value::Object(state().connections.iter().map(|c| (c.name.clone(), Value::Object(c.audio_data.clone()))).collect()) }
+
 /// TS `getConnectedConnectionNames`.
 pub fn connected_names() -> Vec<String> { state().connections.iter().filter(|c| c.connected && c.socket.is_some()).map(|c| c.name.clone()).collect() }
 

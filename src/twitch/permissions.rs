@@ -35,7 +35,6 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 
 /// TS `setModeratorUpdateNotifier`: called whenever the moderator or VIP lists change
 /// (the cloud sync and the user list roles hang off it).
-#[allow(dead_code)] // PORT-LINK(cloud): CloudClient.syncModerators (the user list roles follow on their own)
 pub fn set_update_notifier(callback: Option<Notifier>) {
     *NOTIFIER.lock().unwrap_or_else(|e| e.into_inner()) = callback;
 }
@@ -153,7 +152,6 @@ pub fn has_moderator(channel: &str, user_id: &str) -> bool {
 }
 
 /// TS `getModeratorsForCloud`: every known moderator once; an entry with a login wins over one without.
-#[allow(dead_code)] // PORT-LINK(cloud): CloudClient.syncModerators
 pub fn moderators_for_cloud() -> Vec<ModeratorInfo> {
     let mut unique: Vec<ModeratorInfo> = Vec::new();
     let mut channels: Vec<_> = state().details.iter().map(|(channel, entries)| (channel.clone(), entries.clone())).collect();

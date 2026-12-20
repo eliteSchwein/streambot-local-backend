@@ -31,6 +31,7 @@ pub fn bootup_state() -> serde_json::Value {
     let step = BOOT_STAGES.iter().position(|known| *known == stage).map_or(0, |index| index + 1);
     serde_json::json!({"stage": stage, "ready": *BACKEND_READY.read().unwrap(), "step": step, "total": BOOT_STAGES.len()})
 }
+pub fn is_ready() -> bool { *BACKEND_READY.read().unwrap() }
 pub fn set_ready(ready: bool) { *BACKEND_READY.write().unwrap() = ready; }
 pub fn status() -> serde_json::Value {
     serde_json::json!({

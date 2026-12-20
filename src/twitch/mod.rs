@@ -66,26 +66,33 @@ pub fn init(config: &crate::config::Config) -> io::Result<TwitchService> {
     Ok(TwitchService { stop: Some(stop), thread: Some(thread), exits })
 }
 
+/// The Twitch connection for the panels: the Rust-only `notify_twitch_connection` and the shared
+/// `notify_connection_update` of the connection list (TS `setManagedConnection("twitch")`).
+fn publish_connection(state: serde_json::Value) {
+    crate::server::registry::notify("notify_twitch_connection", state.clone());
+    crate::connection::set("twitch", serde_json::json!({"enabled": true, "state": state["state"], "connected": state["connected"], "message": state.get("message").cloned().unwrap_or_else(|| state["state"].clone())}));
+}
+
 fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudConfig,
               mut stop: oneshot::Receiver<()>) -> io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async move {
-        crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"connecting","connected":false}));
+        publish_connection(serde_json::json!({"state":"connecting","connected":false}));
         let client = tokio::select! {
             result = TwitchClient::connect(&twitch, &cloud) => match result {
                 Ok(Some(client)) => {
                     let client = Arc::new(client);
                     set_client(Some(client.clone()));
-                    crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"connected","connected":true}));
+                    publish_connection(serde_json::json!({"state":"connected","connected":true}));
                     Some(client)
                 }
                 Ok(None) => {
-                    crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"auth_required","connected":false}));
+                    publish_connection(serde_json::json!({"state":"auth_required","connected":false}));
                     None
                 }
                 Err(error) => {
                     crate::internal::log::warn(&format!("Twitch initialization failed: {error:#}"));
-                    crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"error","connected":false,"message":error.to_string()}));
+                    publish_connection(serde_json::json!({"state":"error","connected":false,"message":error.to_string()}));
                     None
                 }
             },
@@ -96,7 +103,7 @@ fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudCo
             None => { let _ = stop.await; }
         }
         set_client(None);
-        crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"disconnected","connected":false}));
+        publish_connection(serde_json::json!({"state":"disconnected","connected":false}));
         Ok(())
     })
 }

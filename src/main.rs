@@ -12,6 +12,8 @@ mod overlay;
 mod category;
 mod events;
 mod sources;
+mod connection;
+mod cloud;
 mod database;
 mod website;
 mod interactions;
@@ -58,7 +60,13 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     // Never blocks the boot: retries in the background until Postgres is up.
     database::currencies::init();
     internal::runtime::spawn(database::connect());
+    reload::register("cloud", || Box::pin(async { if let Err(error) = cloud::connect(true).await { log::warn(&format!("cloud integration reload failed: {error:#}")); } }));
     reload::register("postgres", || Box::pin(async { internal::runtime::spawn(database::connect()); }));
+
+    state::set_stage("connecting_cloud");
+    connection::init();
+    cloud::init();
+    if let Err(error) = cloud::connect(true).await { log::warn(&format!("cloud integration failed: {error:#}")); }
 
     state::set_stage("loading_variables");
     variables::init().await;
@@ -122,6 +130,9 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     log::success("backend is ready");
     state::set_ready(true);
     state::set_stage("finished");
+    // The cloud connected early during boot; send the now complete state.
+    cloud::sync_moderators();
+    cloud::send_snapshot();
     obs::reload_default_browsers().await;
     reload::lifecycle("event_system_poweron").await;
 

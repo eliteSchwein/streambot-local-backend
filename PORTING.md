@@ -106,7 +106,6 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 
 - **Assets media** (6): `assets/media/list|delete|move|create_folder|compress|delete-compressed` (needs the ffmpeg compression pipeline and the asset watcher)
 - **Common** (8): `audio/presets/apply|delete|save`, `audio/output/mute`, `link_sink`, `set_link_volume`, `set_audio_output_volume`, `set_per_link_control`, `set_volume`
-- **Cloud** (7): `cloud/reconnect|remove|status|toggle`, `cloud/registration/claim|start|verify`
 - **Games** (3): `games/all|current|set`
 - **Giveaway** (3): `giveaway/remove_user|start|stop`
 - **Music** (19): `music/*` (play, pause, next, back, loop, loop_file, shuffle, volume, volume_relative, status, show, playlist, playlist/delete, play_song, delete, toggle_pause, song-requests, song-requests/remove, songrequest/toggle)
@@ -122,3 +121,8 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 
 Macro channels not ported: `audio`, `media`, `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro`.
 Initial-state notifies not yet published: `audio_*`, `connection_update`, `css_update`, `dynamic_data`, `giveaway`, `music`, `ollama`, `playlist`, `rotating_scene`, `service_reload`, `song_request`, `source_update` (only after the first update), `speedtest`, `storage`, `update_manager`, `virtual_audio_cables`, `visible_element`, `voice_list`, `webcam`, `yolobox`.
+
+## Cloud integration (`src/cloud/`, `src/connection.rs`)
+- Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
+- `connection.rs` is TS ConnectionHelper (`notify_connection_update`); Twitch and cloud report into it.
+- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` is only logged until the webcam slice. The dashboard snapshot leaves out `audio`, `rotating_scene` and `yolobox` until those exist (PORT-LINK markers).
