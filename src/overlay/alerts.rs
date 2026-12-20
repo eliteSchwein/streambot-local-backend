@@ -115,7 +115,7 @@ fn remove(id: Option<u64>, uuid: Option<&str>, release_work: bool) -> Vec<Map<St
         }
         let uuid = uuid.map(str::to_owned).or_else(|| removed.first().and_then(event_uuid));
         if let Some(uuid) = uuid {
-            if !queue.alerts.iter().any(|alert| event_uuid(&alert.data).as_deref() == Some(uuid.as_str())) { message_links::unlink_event(&uuid); }
+            if !queue.alerts.iter().any(|alert| event_uuid(&alert.data).as_deref() == Some(uuid.as_str())) { crate::twitch::events::release(&uuid); message_links::unlink_event(&uuid); }
         }
     }
     for work in works { complete_work(work); }
@@ -424,8 +424,11 @@ pub fn register_apis() -> Result<(), String> {
         });
         json!({"interaction": interaction})
     }))?;
-    // TS `RemoveEventApi`: drops the event from the cooldown query, a list nothing ever fills, so it has nothing to do.
-    register(FnApi::post("recovery/remove_event", "remove_event", |_data| async { Value::Null }))?;
+    // TS `RemoveEventApi`: the manual way to free an event that waits for alerts that never end.
+    register(FnApi::post("recovery/remove_event", "remove_event", |data| async move {
+        crate::twitch::events::release(&data.get("event-uuid").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default());
+        Value::Null
+    }))?;
     register(FnApi::post("alert/remove", "remove_alert", |data| async move {
         remove_by_event_uuid(&data.get("event-uuid").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default());
         Value::Null

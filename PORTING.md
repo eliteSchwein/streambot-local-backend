@@ -234,7 +234,7 @@ TS behaviour kept: reading the strips writes the default `tablet_leds` (gpio 17,
 
 - `auto_macro/upload` (`macros/auto.rs`): same naming and validation as TS (sanitized stem, `.yaml` default, only yaml/yml/json, content must parse, a bad file stops the upload and keeps the earlier ones), then `init()` and the storage notify. The reply keeps the TS shape `{data: {status, added}, status}`; errors are `{error: true, message}`. Deviation: the HTTP status of an error is 400 (TS answered 200 with `status: 400` inside the body).
 - `overlay/upload` and the alias `overlays/upload` (`overlay/files.rs`): bare JSON body like TS (`{status, added}`, errors `{error: true, message}` with HTTP 400), files land by base name in `path|target_path|targetPath`, an empty upload is `no files uploaded`, invalid names are skipped with a warning. TS also rebuilt its overlay cache; Rust has none, only the `notify_overlays_update` is sent.
-- `recovery/remove_event` (WS `remove_event`) is a no-op: it removes the uuid from the cooldown query list, which nothing in TS ever fills.
+- `recovery/remove_event` (WS `remove_event`) releases an event that waits for its alerts (see "Events wait for their alerts"): the manual way out of a stuck event.
 
 ## Yolobox client (`src/yolobox/`)
 
@@ -271,4 +271,9 @@ Ported: the streamer clip cache (primary channel, up to 300 clips, refreshed eve
 Deviations: Twitch connects in the background, so the cache identifies the channel on its own first refresh (retrying every 2 s) rather than at a boot stage; clips are fetched with a 300 cap (Twurple's paginator also stopped there); the pool and cache are only written to Redis, never to the file cache (TS also needed Redis); `removeStreamerClip` has no caller in TS and is not ported. (The old inventory item "hold the alert slot until done" is not about clips: it is the event wait, see the events section.)
 
 `GET /api/random-clips/media/{clipId}` (`twitch/clip_media.rs`, TS `RandomClipsMediaApi`): resolves the clip through Twitch's web GraphQL (the web client id and persisted query hash TS used), picks the best quality (resolution, then frame rate), adds the playback token unless the URL has one, and streams the video with `Range` support. It is the only place that talks to `gql.twitch.tv`; the tests use a fake server and were checked behind the server's CORS layer (one `Access-Control-Allow-Origin`, set by the layer, not by the route). **Not run against Twitch from here:** the first real clip is the live check.
+
+## Events wait for their alerts (`twitch/events/mod.rs`)
+
+Like TS `queryEvent` / `waitUntil(!isEventQueried)`, a handled event keeps its slot (limit 25 per event and channel, cooldown) until its alerts have left the queue: the uuid made by `handle_event` travels through the macro variables to the alerts' `event-uuid`, and is released when the last alert of the event is removed (`alerts::remove`, also `alert/remove`), when a deleted chat message cancels its event, by `recovery/remove_event`, or when the handler is done. Events that return early (shield mode) do not wait. Waiting events are the generic ones (follow, stream online/offline, ban/unban, moderator/VIP, user update, charity, poll/prediction progress and lock, ad break, bits) and sub, resub, gift, community gift and raid.
+Deviation: TS waited for ever for bits, subs, gifts and raids; an event that queued no alert (nothing configured) then kept its slot until restart. Rust gives up after 10 minutes for every event (and logs it). Goals are not ported yet and hype train, poll/prediction begin/end, redemptions and chat messages do not wait in TS either.
 

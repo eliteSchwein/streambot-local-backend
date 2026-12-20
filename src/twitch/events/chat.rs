@@ -112,6 +112,7 @@ pub(super) fn message_delete(event: &'static Event, payload: Value, event_uuid: 
             macros::cancel_event(&linked);
             crate::overlay::alerts::remove_by_event_uuid(&linked);
             crate::tts::interrupt_by_event_uuid(&linked);
+            super::release(&linked);
             message_links::unlink_message(message_id);
         }
         // Fired even when the deleted message was not linked to a Streambot message event.

@@ -2,8 +2,7 @@
 //!
 //! The config files in `channel_points/` are the source of truth: every file is a reward that is created
 //! on Twitch when missing and enabled or disabled to match `enable_default` and the active category.
-//! PORT-LINK(category library): the active category's `channel_points` / `blocked_channel_points` selectors
-//! apply once the category library is ported; until then no category is active.
+//! The active category's `channel_points` / `blocked_channel_points` selectors apply too (`category::active_entry`).
 use super::{client, TwitchClient};
 use crate::{internal::log, server::registry, twitch::moderation::{first, text}};
 use anyhow::{Context, Result};
@@ -34,7 +33,6 @@ fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|error| e
 pub fn active() -> Vec<Value> { state().active.clone() }
 
 /// The panel payload `{active, all}` (TS `getChannelPointUpdatePayload`).
-/// PORT-LINK(cloud): the cloud dashboard reads it too.
 pub fn update_payload() -> Value { let state = state(); json!({"active": state.active, "all": state.all}) }
 
 /// TS `getGameMacro`

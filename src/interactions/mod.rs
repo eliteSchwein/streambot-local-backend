@@ -87,7 +87,6 @@ pub fn init() {
 
 pub fn get_queue() -> Vec<Interaction> { lock().snapshot(now()) }
 
-#[allow(dead_code)] // called by alerts/TTS once they are ported (PORT-LINK(overlay))
 pub fn has_interaction(uuid: &str) -> bool { lock().has(uuid) }
 
 pub struct Options<F> {
@@ -117,15 +116,11 @@ where
     with_queue(|queue, now| queue.enqueue(request, now))
 }
 
-#[allow(dead_code)] // called by alerts/TTS once they are ported (PORT-LINK(overlay))
 pub fn begin_work(uuid: &str, label: &str) -> bool { with_queue(|queue, now| queue.begin_work(uuid, label, now)) }
-#[allow(dead_code)] // called by alerts/TTS once they are ported (PORT-LINK(overlay))
 pub fn end_work(uuid: &str, label: &str) -> bool { with_queue(|queue, now| queue.end_work(uuid, label, now)) }
-#[allow(dead_code)] // called by alerts/TTS once they are ported (PORT-LINK(overlay))
 pub fn mark_alert_started(uuid: &str, remaining_seconds: f64, alert_uuid: Option<&str>) -> bool {
     with_queue(|queue, now| queue.mark_alert_started(uuid, remaining_seconds, alert_uuid, now))
 }
-#[allow(dead_code)] // called by alerts/TTS once they are ported (PORT-LINK(overlay))
 pub fn extend(uuid: &str, seconds: f64, alert_uuid: Option<&str>) -> bool {
     with_queue(|queue, now| queue.extend(uuid, seconds, alert_uuid, now))
 }

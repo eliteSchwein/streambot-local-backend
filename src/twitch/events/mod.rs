@@ -10,7 +10,7 @@
 //! cheer. Not yet ported: the other event_sub/* handlers (channel update, user update, shield, chat
 //! message/announcement/delete, channel points, polls, predictions, hype train, goals, charity,
 //! shared chat) and the chat based events (sub, sub gift, community sub, raid).
-//! Not ported: `waitUntil(!isEventQueried)`: that wait only ends when an alert finishes.
+//! Events that queue alerts keep their slot until the alerts are done (TS `queryEvent` / `waitUntil(!isEventQueried)`), see `Hold`.
 use super::{client::TwitchClient, data, permissions, shield, sub_months, users, eventsub::{self, Notification, Subscription}};
 use futures_util::future::BoxFuture;
 
@@ -58,6 +58,7 @@ struct Event {
     refresh_stream: bool,
     /// TS registers these only for affiliate/partner channels (Client.registerEvents).
     monetization: bool,
+
     /// TS `shouldHandleEvent`: checked before a slot and uuid are used up.
     should_handle: Option<fn(Value) -> BoxFuture<'static, bool>>,
     /// Replaces the generic `handle` (TS `handle()` overrides): `(event, payload, event uuid)`.
@@ -264,6 +265,40 @@ pub fn dispatch(notification: Notification) {
 
 // --- slots (TS CooldownHelper) --------------------------------------------------
 
+/// How long a handled event waits for its alerts to leave the queue before it gives up its slot
+/// (TS `waitUntil(!isEventQueried)`). TS waited 10 minutes for most events but `WAIT_FOREVER` for
+/// bits, subs, gifts and raids, which never ended for an event that queued no alert (nothing
+/// configured, a cancelled alert) and ate one of the 25 slots until restart: here all stop after 10 minutes.
+fn hold_limit() -> Duration {
+    #[cfg(test)] { Duration::from_millis(300) }
+    #[cfg(not(test))] { Duration::from_secs(600) }
+}
+
+/// The uuids of events whose alerts are not done yet (TS `queriedEvents`).
+static QUERIED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn queried() -> std::sync::MutexGuard<'static, Vec<String>> { QUERIED.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// TS `removeEventFromQuery`: the alerts of the event are gone (or it was removed by hand).
+pub fn release(event_uuid: &str) {
+    let mut queried = queried();
+    if let Some(index) = queried.iter().position(|uuid| uuid == event_uuid) { queried.remove(index); }
+}
+
+pub fn is_queried(event_uuid: &str) -> bool { queried().iter().any(|uuid| uuid == event_uuid) }
+
+/// Waits (checking every 50 ms like `waitUntil`) until the alerts of the event are done, at most `hold_limit`.
+async fn wait_for_alerts(event_uuid: &str) {
+    let started = tokio::time::Instant::now();
+    while is_queried(event_uuid) {
+        if started.elapsed() >= hold_limit() {
+            log::warn(&format!("event {event_uuid} still has alerts after {} s; giving up its slot", hold_limit().as_secs()));
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 static ACTIVE: OnceLock<Mutex<HashMap<(&'static str, String), usize>>> = OnceLock::new();
 
 /// One of the `limit` concurrent slots of an event/channel; released on drop,
@@ -311,14 +346,15 @@ async fn handle_event(event: &'static Event, payload: Value) {
     if let Some(should_handle) = event.should_handle {
         if !should_handle(payload.clone()).await { return; }
     }
-    // PORT-LINK(overlay): TS also holds the slot until the alert is done (`waitUntil(!isEventQueried)`, 10 min max).
     let channel = ["broadcaster_user_login", "broadcaster_login"].iter().find_map(|key| payload[*key].as_str()).unwrap_or_default().to_owned();
     let Some(_slot) = Slot::acquire(event.name, &channel, event.limit) else { return };
     let event_uuid = format!("{}_{}", event.name, uuid::Uuid::new_v4());
-    if let Err(error) = handle(event, payload, event_uuid).await {
+    queried().push(event_uuid.clone());
+    if let Err(error) = handle(event, payload, event_uuid.clone()).await {
         log::error(&format!("event {} failed: {error:#}", event.name));
     }
     if event.cooldown > 0 { tokio::time::sleep(Duration::from_secs(event.cooldown)).await; }
+    release(&event_uuid);
 }
 
 // --- configured events (TS EventHelper.triggerConfiguredEvent) ------------------
@@ -555,12 +591,44 @@ async fn handle(event: &'static Event, payload: Value, event_uuid: String) -> an
     }
     award_rewards(event, &object);
     trigger_configured_event(event.config_name, macro_variables(object, &event_uuid), Some(interaction_name(event.config_name))).await;
+    wait_for_alerts(&event_uuid).await;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_event_waits_until_its_last_alert_leaves_the_queue() {
+        let uuid = "hold-alert-test";
+        queried().push(uuid.to_owned());
+        let mut alert = Map::new();
+        alert.insert("event-uuid".into(), json!(uuid));
+        alert.insert("duration".into(), json!(60));
+        assert!(crate::overlay::alerts::add(alert));
+        let waiting = tokio::spawn(async move { let started = tokio::time::Instant::now(); wait_for_alerts(uuid).await; started.elapsed() });
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert!(!waiting.is_finished(), "the alert is still queued");
+        crate::overlay::alerts::remove_by_event_uuid(uuid);
+        let waited = waiting.await.unwrap();
+        assert!(waited < hold_limit(), "released by the alert, not by the timeout: {waited:?}");
+        assert!(!is_queried(uuid));
+    }
+
+    #[tokio::test]
+    async fn remove_event_frees_an_event_and_a_stuck_one_gives_up_its_slot() {
+        let (freed, stuck) = ("hold-manual-test", "hold-stuck-test");
+        queried().extend([freed.to_owned(), stuck.to_owned()]);
+        let manual = tokio::spawn(async move { wait_for_alerts(freed).await });
+        release(freed);
+        manual.await.unwrap();
+        let started = tokio::time::Instant::now();
+        wait_for_alerts(stuck).await;
+        assert!(started.elapsed() >= hold_limit(), "waited the whole limit");
+        release(stuck);
+        wait_for_alerts("never-queried").await; // returns at once
+    }
 
     #[test]
     fn config_names_are_normalized_like_ts() {

@@ -1,7 +1,6 @@
 //! Auto macros (TS AutoMacroHelper, AutoMacroTask, `api/AutoMacro/*`, `macro/toggle_auto`): macros
 //! that run by themselves every interval (at least 50 ms). The definitions are files in
 //! `auto_macros/`; the countdown state is only kept in memory and published to the panel.
-//! PORT-LINK(system): `emitSystemStorageUpdate()` after a file change.
 use super::js;
 use crate::{abstracts::{api::{api_error, Api, ApiFuture, FnApi, UploadedFile}, macro_task::{MacroTask, TaskFuture, Variables}}, config::managed::{sanitize_file_name, write_atomic, Folder, Spec}, internal::{log, runtime}, server::{apis::register, registry}};
 use anyhow::{anyhow, bail, Result};
@@ -385,7 +384,7 @@ pub fn register_apis() -> Result<(), String> {
     register(FnApi::post("auto_macro/edit", "auto_macro_edit", |data| async move {
         let (input, content) = (path_of(&data), field(&data, "content"));
         let saved = blocking(move || { let folder = folder(); let path = folder.edit(&input, &content, declared_name)?; Ok(json!({"path": folder.relative(&path)})) }).await;
-        if saved.is_ok() { init(); }
+        if saved.is_ok() { init(); crate::system::storage::emit_update(); }
         okay(saved)
     }))?;
     register(FnApi::post("auto_macro/delete", "auto_macro_delete", |data| async move {
@@ -396,13 +395,13 @@ pub fn register_apis() -> Result<(), String> {
             if path.is_dir() { std::fs::remove_dir_all(&path)?; } else { std::fs::remove_file(&path)?; }
             Ok(json!({"path": folder.relative(&path)}))
         }).await;
-        if deleted.is_ok() { init(); }
+        if deleted.is_ok() { init(); crate::system::storage::emit_update(); }
         okay(deleted)
     }))?;
     register(FnApi::post("auto_macro/move", "auto_macro_move", |data| async move {
         let (source, target) = (field(&data, "source"), field(&data, "target"));
         let moved = blocking(move || { let folder = folder(); folder.rename(&source, &target)?; Ok(json!({"source": folder.normalize(&source)?, "target": folder.normalize(&target)?})) }).await;
-        if moved.is_ok() { init(); }
+        if moved.is_ok() { init(); crate::system::storage::emit_update(); }
         okay(moved)
     }))?;
     register(FnApi::post("auto_macro/exists", "auto_macro_exists", |data| async move {

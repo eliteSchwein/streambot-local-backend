@@ -662,7 +662,7 @@ pub async fn apply_preset(name: &str) -> Value {
     let Some(preset) = audio().presets.get(&name).cloned() else { return json!({"error": "unknown preset"}) };
 
     if preset["virtual_audio_cables"].is_array() {
-        // PORT-LINK(virtual cables): updateVirtualAudioCableSettings + syncVirtualAudioCableConfiguration.
+        // TS `updateVirtualAudioCableSettings` + `syncVirtualAudioCableConfiguration`.
         if let Err(error) = crate::config::settings::update(&json!({"virtual_audio_cables": preset["virtual_audio_cables"]})) { log::warn(&error.to_string()); }
         cable_runtime::sync().await;
     }

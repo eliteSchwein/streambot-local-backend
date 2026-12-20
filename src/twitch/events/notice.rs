@@ -116,8 +116,10 @@ fn shield_blocks() -> bool {
     shield::is_active()
 }
 
+/// Triggers the configured event and waits for its alerts (all of these wait in TS).
 async fn trigger(event: &'static Event, object: Value, event_uuid: &str) {
     trigger_configured_event(event.config_name, macro_variables(object, event_uuid), Some(interaction_name(event.config_name))).await;
+    super::wait_for_alerts(event_uuid).await;
 }
 
 /// TS `SubEvent.handle` (`onSub` and `onResub`).
