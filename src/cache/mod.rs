@@ -8,6 +8,12 @@ use std::sync::OnceLock;
 use crate::abstracts::cache::SharedCache;
 
 static CACHE: OnceLock<SharedCache> = OnceLock::new();
+static GIVEAWAY_STORE: OnceLock<SharedCache> = OnceLock::new();
+
+/// The TS backend writes giveaway_state directly into Redis without a prefix.
+pub fn giveaway_store() -> Option<SharedCache> {
+    GIVEAWAY_STORE.get().cloned().or_else(try_get_cache)
+}
 
 /// Register the selected cache backend once during startup.
 pub fn set_cache(cache: SharedCache) -> Result<(), &'static str> {
@@ -32,7 +38,10 @@ pub async fn init(config: &crate::config::Config) -> crate::abstracts::cache::Ca
         CacheBackend::Redis => {
             log::info("Cache backend: Redis");
             match RedisCache::connect(&config.cache.redis_url, &config.cache.redis_prefix).await {
-                Ok(redis) => std::sync::Arc::new(redis),
+                Ok(redis) => {
+                    let _ = GIVEAWAY_STORE.set(std::sync::Arc::new(redis.unprefixed()));
+                    std::sync::Arc::new(redis)
+                },
                 Err(error) => {
                     log::warn(&format!("Redis unavailable: {error}"));
                     log::warn(&format!("Falling back to file cache: {}", config.cache.file_path.display()));

@@ -17,6 +17,7 @@ mod cloud;
 mod audio;
 mod media;
 mod music;
+mod giveaway;
 mod tts;
 mod update;
 mod database;
@@ -51,6 +52,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     // Keep the watcher alive until all services have stopped.
     let _configuration = config::init().await?;
     config::settings::load();
+    giveaway::init().await;
     reload::init();
     config::api::emit_update();
     server::registry::notify("notify_settings_update", config::settings::get());
@@ -115,6 +117,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::init();
     interactions::init();
     twitch::commands::init().await;
+    giveaway::start_scheduler();
 
     state::set_stage("starting_audio");
     log::regular("load audio outputs");

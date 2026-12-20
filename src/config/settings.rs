@@ -118,6 +118,12 @@ pub fn normalize(raw: &Value) -> Value {
     }
     raw.insert("category_library".into(), library);
 
+    if let Some(giveaway) = raw.get_mut("giveaway").and_then(Value::as_object_mut) {
+        let command = giveaway.get("giveawayCommand").filter(|value| !value.is_null()).or_else(|| giveaway.get("command"));
+        let command = command.map(crate::macros::js::to_string).unwrap_or_default().trim().trim_start_matches('!').to_lowercase();
+        giveaway.remove("command");
+        giveaway.insert("giveawayCommand".into(), json!(if command.is_empty() { "ticket".to_owned() } else { command }));
+    }
     let mut result = conform(&Value::Object(raw), &defaults());
     let language = result["language"].as_str().unwrap_or("en").to_ascii_lowercase();
     result["language"] = json!(if language == "de" { "de" } else { "en" });

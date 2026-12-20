@@ -31,7 +31,7 @@ impl Roots {
 }
 
 /// `path` inside `root` (`..` may not climb out of it).
-fn resolve_in(root: &Path, input: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_in(root: &Path, input: &str) -> Option<PathBuf> {
     let mut resolved = root.to_path_buf();
     for part in input.replace('\\', "/").split('/') {
         match part {

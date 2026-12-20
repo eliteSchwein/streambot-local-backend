@@ -145,7 +145,7 @@ pub async fn init() {
 /// TS `reloadCommands`: new command objects, so cooldowns start fresh.
 pub fn rebuild() {
     let mut commands = builtin::commands();
-    // PORT-LINK(music): MusicCommand; PORT-LINK(giveaway): GiveawayEnterCommand (its trigger is reserved).
+    commands.push(crate::giveaway::command());
     commands.extend(config::build_commands());
     let taken: Vec<String> = commands.iter().flat_map(|command| std::iter::once(command.name.clone()).chain(command.aliases.iter().cloned())).collect();
     commands.extend(crate::database::commands::build(&taken));

@@ -20,6 +20,10 @@ impl RedisCache {
         Ok(Self { connection, prefix: prefix.into() })
     }
 
+    pub(super) fn unprefixed(&self) -> Self {
+        Self { connection: self.connection.clone(), prefix: String::new() }
+    }
+
     fn key(&self, key: &str) -> String {
         format!("{}{}", self.prefix, key)
     }

@@ -6,6 +6,7 @@ pub mod control;
 pub mod files;
 pub mod html;
 pub mod macro_tasks;
+mod sound;
 pub mod theme;
 pub mod timer;
 
@@ -30,5 +31,6 @@ pub fn register_apis() -> Result<(), String> {
     crate::website::register_apis()?;
     files::register_apis()?;
     theme::register_apis()?;
+    sound::register_apis()?;
     timer::register_apis()
 }

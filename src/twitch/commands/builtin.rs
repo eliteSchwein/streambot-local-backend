@@ -56,7 +56,6 @@ impl Spec {
 }
 
 /// Info, SetGame, ToggleErrorMessage, FollowAge, SubTime and Music, in TS registration order.
-/// PORT-LINK(giveaway): GiveawayEnterCommand.
 pub fn commands() -> Vec<Command> {
     vec![
         Spec::new("info", |_, context| Box::pin(async move { context.reply(&translate("info.about", &[])).await; })).build(),
