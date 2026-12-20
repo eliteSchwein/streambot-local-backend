@@ -7,9 +7,9 @@ use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, sync::Mutex};
 
 #[derive(Default)]
-struct Runtime { obs_connected: BTreeMap<String, bool>, yolobox_connected: bool }
+struct Runtime { obs_connected: BTreeMap<String, bool>, yolobox_connected: bool, postgres: Option<(bool, String, i32)> }
 
-static RUNTIME: Mutex<Runtime> = Mutex::new(Runtime { obs_connected: BTreeMap::new(), yolobox_connected: false });
+static RUNTIME: Mutex<Runtime> = Mutex::new(Runtime { obs_connected: BTreeMap::new(), yolobox_connected: false, postgres: None });
 
 fn runtime() -> std::sync::MutexGuard<'static, Runtime> { RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -73,7 +73,9 @@ fn safe_view(document: &Value) -> Value {
             "port": js::number(postgres.get("port").and_then(Value::as_f64).unwrap_or(5432.0)),
             "database": postgres.get("database").map_or("streambot".to_owned(), js::to_string),
             "user": text(&postgres, "user"),
-            "connected": false, "error": "", "schema_version": 0,
+            "connected": runtime.postgres.as_ref().is_some_and(|status| status.0),
+            "error": runtime.postgres.as_ref().map_or("", |status| status.1.as_str()),
+            "schema_version": runtime.postgres.as_ref().map_or(0, |status| status.2),
         },
         "wled": document.get("wled").cloned().unwrap_or_else(|| json!({})),
         "obs": obs,
@@ -110,6 +112,19 @@ pub async fn set_obs_connected(name: &str, connected: bool) {
     }
     emit_update().await;
 }
+
+/// TS `setPostgresRuntimeStatus`; a failed connect keeps the version it had.
+pub async fn set_postgres_status(connected: bool, error: &str, schema_version: i32) {
+    {
+        let mut runtime = runtime();
+        let version = if connected { schema_version } else { runtime.postgres.as_ref().map_or(0, |status| status.2) };
+        runtime.postgres = Some((connected, error.to_owned(), version));
+    }
+    emit_update().await;
+}
+
+/// The stored Postgres settings (TS `getPostgresIntegration` without the defaults).
+pub async fn postgres() -> Value { integrations::section("postgres").await }
 
 pub async fn clear_obs_connections() {
     let changed = {

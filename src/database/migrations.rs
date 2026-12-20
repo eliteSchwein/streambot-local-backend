@@ -1,0 +1,97 @@
+//! Append only. Never edit a migration that has been released - add a new one.
+//! Versions, names and SQL are the TS ones, so a database the TS backend migrated is recognised.
+pub struct Migration { pub version: i32, pub name: &'static str, pub sql: &'static str }
+
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "users and money systems",
+        sql: r#"
+            CREATE TABLE users (
+                id TEXT PRIMARY KEY,                       -- Twitch user id
+                login TEXT NOT NULL DEFAULT '',
+                display_name TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                assets_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                asset_mode TEXT NOT NULL DEFAULT 'random' CHECK (asset_mode IN ('random', 'all')),
+                message_count BIGINT NOT NULL DEFAULT 0,
+                last_greeted_stream_id TEXT,
+                first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+
+            CREATE INDEX users_login_idx ON users (lower(login));
+            CREATE INDEX users_last_seen_idx ON users (last_seen_at DESC);
+
+            -- Assets (alert configs) played on the user's first message per stream.
+            CREATE TABLE user_assets (
+                id SERIAL PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                asset TEXT NOT NULL,
+                enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                position INTEGER NOT NULL DEFAULT 0,
+                UNIQUE (user_id, asset)
+            );
+
+            CREATE TABLE currencies (
+                id SERIAL PRIMARY KEY,
+                key TEXT NOT NULL UNIQUE CHECK (key ~ '^[a-z0-9_]{1,32}$'),
+                name TEXT NOT NULL,
+                -- Chat command without "!", NULL = no command.
+                command TEXT UNIQUE CHECK (command IS NULL OR command ~ '^[a-z0-9_]{1,32}$'),
+                enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                starting_balance BIGINT NOT NULL DEFAULT 0 CHECK (starting_balance >= 0),
+                per_message BIGINT NOT NULL DEFAULT 0 CHECK (per_message >= 0),
+                message_cooldown_seconds INTEGER NOT NULL DEFAULT 60 CHECK (message_cooldown_seconds >= 0),
+                message_rewards_offline BOOLEAN NOT NULL DEFAULT FALSE,
+                per_watch_interval BIGINT NOT NULL DEFAULT 0 CHECK (per_watch_interval >= 0),
+                watch_interval_minutes INTEGER NOT NULL DEFAULT 10 CHECK (watch_interval_minutes >= 1),
+                -- follow, sub, gift_sub, bits_per_100, raid, raid_per_viewer
+                rewards JSONB NOT NULL DEFAULT '{}'::jsonb,
+                allow_transfer BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+
+            CREATE TABLE balances (
+                user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                currency_id INTEGER NOT NULL REFERENCES currencies (id) ON DELETE CASCADE,
+                balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
+                last_message_reward_at TIMESTAMPTZ,
+                PRIMARY KEY (user_id, currency_id)
+            );
+
+            CREATE INDEX balances_top_idx ON balances (currency_id, balance DESC);
+
+            -- Audit log. High-frequency rewards (messages, watch time) are not logged.
+            CREATE TABLE currency_transactions (
+                id BIGSERIAL PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                currency_id INTEGER NOT NULL REFERENCES currencies (id) ON DELETE CASCADE,
+                delta BIGINT NOT NULL,
+                balance_after BIGINT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+
+            CREATE INDEX currency_transactions_user_idx ON currency_transactions (user_id, created_at DESC);
+        "#,
+    },
+    Migration {
+        version: 2,
+        name: "first message assets off by default, no random mode",
+        sql: r#"
+            ALTER TABLE users DROP COLUMN asset_mode;
+            ALTER TABLE users ALTER COLUMN assets_enabled SET DEFAULT FALSE;
+
+            -- Nobody chose this for users without assets; users that already
+            -- have assets were set up on purpose and keep playing them.
+            UPDATE users SET assets_enabled = FALSE
+            WHERE NOT EXISTS (SELECT 1 FROM user_assets a WHERE a.user_id = users.id);
+        "#,
+    },
+];
+
+pub fn latest_version() -> i32 { MIGRATIONS.iter().map(|migration| migration.version).max().unwrap_or(0) }

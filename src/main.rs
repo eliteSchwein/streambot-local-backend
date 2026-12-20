@@ -12,6 +12,7 @@ mod overlay;
 mod category;
 mod events;
 mod sources;
+mod database;
 mod website;
 mod interactions;
 mod variables;
@@ -53,6 +54,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     state::set_stage("loading_integrations");
     obs::init();
     integrations::emit_update().await;
+
+    // Never blocks the boot: retries in the background until Postgres is up.
+    internal::runtime::spawn(database::connect());
+    reload::register("postgres", || Box::pin(async { internal::runtime::spawn(database::connect()); }));
 
     state::set_stage("loading_variables");
     variables::init().await;
