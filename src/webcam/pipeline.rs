@@ -30,8 +30,9 @@ impl Options {
 
 fn strings(parts: &[&str]) -> Vec<String> { parts.iter().map(|part| (*part).to_owned()).collect() }
 
+/// No `-thread_queue_size`: ffmpeg 9 rejects it on v4l2 and pulse inputs ("cannot be applied to input url").
 pub fn build_camera_input(device_path: &str, input_format: &str, size: &str, fps: u64) -> Vec<String> {
-    strings(&["-f", "v4l2", "-thread_queue_size", "512", "-input_format", input_format, "-video_size", size, "-framerate", &fps.to_string(), "-i", device_path])
+    strings(&["-f", "v4l2", "-input_format", input_format, "-video_size", size, "-framerate", &fps.to_string(), "-i", device_path])
 }
 
 struct Audio { input: Vec<String>, output: Vec<String> }
@@ -39,7 +40,7 @@ struct Audio { input: Vec<String>, output: Vec<String> }
 fn audio_args(source: &str) -> Audio {
     if source.is_empty() { return Audio { input: Vec::new(), output: Vec::new() }; }
     Audio {
-        input: strings(&["-f", "pulse", "-thread_queue_size", "512", "-i", source]),
+        input: strings(&["-f", "pulse", "-i", source]),
         output: strings(&["-map", "1:a:0", "-c:a", "libopus", "-b:a", "96k", "-ac", "2", "-ar", "48000", "-af", "aresample=async=1"]),
     }
 }
@@ -173,8 +174,8 @@ mod tests {
         let mut with_audio = options(Codec::H264);
         with_audio.audio_source = "alsa_input.mic".into();
         let command = build_direct_command(&with_audio).unwrap().join(" ");
-        assert_eq!(command, "ffmpeg -hide_banner -loglevel warning -f v4l2 -thread_queue_size 512 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam \
-            -f pulse -thread_queue_size 512 -i alsa_input.mic -map 0:v:0 -vf scale=1280:720,format=yuv420p \
+        assert_eq!(command, "ffmpeg -hide_banner -loglevel warning -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam \
+            -f pulse -i alsa_input.mic -map 0:v:0 -vf scale=1280:720,format=yuv420p \
             -c:v libx264 -preset veryfast -tune zerolatency -profile:v baseline -b:v 2500k -maxrate 2500k -bufsize 5000k -g 60 \
             -map 1:a:0 -c:a libopus -b:a 96k -ac 2 -ar 48000 -af aresample=async=1 \
             -f tee [f=mpegts:mpegts_flags=+resend_headers]srt://cloud:8890?streamid=publish:k:secret&pkt_size=1316|[f=rtsp:rtsp_transport=tcp:onfail=ignore]rtsp://127.0.0.1:8554/streambot/webcam-a");
@@ -207,7 +208,7 @@ mod tests {
     #[test]
     fn the_blur_worker_gets_a_raw_capture_and_an_encoder_process() {
         let commands = build_blur_commands(&options(Codec::H264)).unwrap();
-        assert_eq!(commands.capture.join(" "), "ffmpeg -hide_banner -loglevel warning -f v4l2 -thread_queue_size 512 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam -vf scale=1280:720 -fps_mode passthrough -f rawvideo -pix_fmt bgr24 -");
+        assert_eq!(commands.capture.join(" "), "ffmpeg -hide_banner -loglevel warning -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam -vf scale=1280:720 -fps_mode passthrough -f rawvideo -pix_fmt bgr24 -");
         let encode = commands.encode.join(" ");
         assert!(encode.starts_with("ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt bgr24 -video_size 1280x720 -framerate 30 -i pipe:0 -map 0:v:0 -vf format=yuv420p -c:v libx264"), "{encode}");
         assert!(encode.contains(" -f tee [f=mpegts"));

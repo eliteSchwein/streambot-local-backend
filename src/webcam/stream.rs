@@ -15,6 +15,8 @@ use tokio::{io::{AsyncBufReadExt, AsyncRead, BufReader}, process::Child, sync::{
 const RESTART_DELAYS: [Duration; 4] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10), Duration::from_secs(30)];
 /// A pipeline that ran this long resets the restart backoff.
 const STABLE_RUN: Duration = Duration::from_secs(60);
+/// Failed starts with a cloud output before the camera streams without it.
+const CLOUD_FAILURES_BEFORE_LOCAL_ONLY: usize = 2;
 const CREDENTIALS_TIMEOUT: Duration = Duration::from_secs(15);
 /// ffmpeg prints nothing when everything works: a few seconds without an exit count as streaming.
 const STREAMING_AFTER: Duration = Duration::from_secs(3);
@@ -376,7 +378,8 @@ fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, accelerator: &Effe
         emit_update();
         return;
     };
-    let credentials = stream.credentials.clone();
+    // A cloud output that keeps failing (or was refused) is left out: the camera works without the cloud.
+    let credentials = stream.credentials.clone().filter(|_| stream.cloud_error.is_empty());
     // AV1 is published over RTSP, which older cloud backends do not offer.
     let cloud_url = credentials.as_ref().map(|credentials| if encoder.codec == Codec::Av1 { credentials.publish_rtsp_url.clone() } else { credentials.publish_url.clone() }).unwrap_or_default();
     if credentials.is_some() && cloud_url.is_empty() { stream.cloud_error = "the cloud backend does not support AV1 publishing yet (update it)".into(); }
@@ -485,6 +488,12 @@ fn schedule_restart(stream: &mut Stream, id: &str, description: &str) {
     if stream.started_at.is_some_and(|started| started.elapsed() >= STABLE_RUN) { stream.restart_attempt = 0; }
     let delay = RESTART_DELAYS[stream.restart_attempt.min(RESTART_DELAYS.len() - 1)];
     stream.restart_attempt += 1;
+    // The camera must work without the cloud: when the cloud relay cannot be reached the stream goes on locally,
+    // until the cloud reconnects or sends new credentials.
+    if stream.cloud_output && stream.restart_attempt >= CLOUD_FAILURES_BEFORE_LOCAL_ONLY && stream.cloud_error.is_empty() {
+        stream.cloud_error = "the cloud stream could not be published, streaming locally only".into();
+        log::warn(&format!("webcam {id}: {}", stream.cloud_error));
+    }
     set_state(stream, StreamState::Error, &format!("{description}, restarting in {}s", delay.as_secs()));
     let (id, generation) = (id.to_owned(), stream.generation);
     let timer = runtime::spawn(async move {
@@ -646,6 +655,21 @@ mod tests {
         stream.started_at = Instant::now().checked_sub(Duration::from_secs(61));
         schedule_restart(&mut stream, "a", "stream stopped (code 1)");
         assert_eq!(stream.error, "stream stopped (code 1), restarting in 2s");
+    }
+
+    #[test]
+    fn a_cloud_output_that_keeps_failing_is_left_out() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let _guard = runtime.enter();
+        let mut stream = Stream { cloud_output: true, ..Stream::default() };
+        schedule_restart(&mut stream, "a", "stream stopped (code 1)");
+        assert!(stream.cloud_error.is_empty(), "one failure can be anything");
+        schedule_restart(&mut stream, "a", "stream stopped (code 1)");
+        assert_eq!(stream.cloud_error, "the cloud stream could not be published, streaming locally only");
+        // Local-only streams never blame the cloud.
+        let mut local = Stream::default();
+        for _ in 0..4 { schedule_restart(&mut local, "b", "stream stopped (code 1)"); }
+        assert!(local.cloud_error.is_empty());
     }
 
     #[test]
