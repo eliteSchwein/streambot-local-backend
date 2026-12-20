@@ -1,7 +1,7 @@
 //! The `yolobox` macro channel (TS `YoloboxMacroTask`): readable methods that become the orders of
 //! the device. Values are template-filled once more, like TS, against the task data and the variables.
 use crate::{abstracts::macro_task::{MacroTask, TaskFuture, Variables}, internal::log, macros::{js, template::fill}};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 struct YoloboxMacroTask;
 
@@ -135,6 +135,7 @@ impl MacroTask for YoloboxMacroTask {
 mod tests {
     use super::*;
     use crate::config::integrations::TEST_SERIAL;
+    use serde_json::Map;
 
     async fn run(method: &str, data: Value, device: Value) -> Vec<Value> {
         let mut orders = super::super::fake_connected(device);

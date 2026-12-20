@@ -1,6 +1,7 @@
 pub mod access;
 pub mod auth;
 pub mod channel_points;
+pub mod clips;
 pub mod client;
 pub mod commands;
 pub mod community_gifts;

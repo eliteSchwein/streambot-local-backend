@@ -2,8 +2,7 @@
 //!
 //! `data` arrives interpolated like in TS; TS filled the templates once more against `data` + the macro
 //! variables, which is kept (`text`, `resolve_template_value`). A task that cannot run logs a warning and ends,
-//! it never stops the macro. PORT-LINK(overlay): `enable_random_clip`, `disable_random_clip` and caching a
-//! created clip (`upsertStreamerClip`) wait for the overlay port.
+//! it never stops the macro.
 use super::{commands::params::{js_truthy, number_value}, moderation::{first, number, Context}};
 use crate::{abstracts::macro_task::{MacroTask, TaskFuture, Variables}, internal::log, macros::template::{fill, to_js_string}};
 use anyhow::{bail, Result};
@@ -182,18 +181,42 @@ async fn run(context: &Context, scope: &Scope, variables: &Variables, method: &s
         context.client.helix(method, path, &query, body).await
     };
     match method {
-        "disable_random_clip" => log::warn("twitch disable_random_clip waits for the overlay port"),
+        "disable_random_clip" => super::clips::disable(true),
         "enable_random_clip" => {
-            // PORT-LINK(overlay): the clip is chosen and played by the overlay. Until then no clip is found, and
-            // TS stored exactly this so macros that wait for `playback_ms` never meet an unresolved placeholder.
+            let channel = Some(scope.field("channel")).filter(|channel| !channel.is_empty())
+                .or_else(|| context.client.primary_channel().and_then(|user| ["login", "display_name"].iter().find_map(|key| user[*key].as_str().filter(|name| !name.is_empty())).map(str::to_owned)))
+                .unwrap_or_default();
+            if channel.is_empty() { stop!("twitch enable_random_clip requires a channel"); }
+            // Category filter: an explicit game_id, or `same_category` for the category that is streamed now.
             let mut game_id = scope.field("game_id");
             if game_id.is_empty() && scope.get("same_category").is_some_and(|value| value == &json!(true) || value == &json!("true")) {
-                game_id = super::data::cached_category().and_then(|category| category["id"].as_str().map(str::to_owned)).unwrap_or_default();
+                game_id = super::data::cached_category().and_then(|category| category["id"].as_str().map(str::to_owned)).unwrap_or_else(|| crate::overlay::theme::current_game_id().to_string()).trim().to_owned();
                 if game_id == "0" { game_id.clear(); }
                 if game_id.is_empty() { log::warn("twitch enable_random_clip: same_category set, but no current category known"); }
             }
-            log::warn("twitch enable_random_clip waits for the overlay port");
-            store_result(scope, variables, json!({"found": false, "playback_ms": 0, "game_id": game_id}));
+            let flag = |key: &str| scope.get(key) == Some(&json!(true));
+            let single = scope.get("playback_mode") == Some(&json!("single"));
+            let top = scope.get("mode") == Some(&json!("top"));
+            let max_length = scope.number(scope.get("max_length"), Some(60.0)).unwrap_or(60.0).clamp(5.0, 60.0);
+            let options = super::clips::Options {
+                channel: channel.clone(), single, top,
+                volume: scope.number(scope.get("volume"), Some(50.0)).unwrap_or(50.0).clamp(0.0, 100.0), max_length,
+                filter_long: flag("filter_long_videos"), show_info: flag("info"), show_timer: flag("show_timer"),
+                recent_days: scope.number(scope.get("recent_clips"), Some(0.0)).unwrap_or(0.0).max(0.0), game_id: game_id.clone(),
+            };
+            // A failing lookup (unknown channel, Twitch error) stores nothing: the macro only logs it, as in TS.
+            match super::clips::enable(&context.client, options).await? {
+                None => store_result(scope, variables, json!({"found": false, "playback_ms": 0, "game_id": game_id})),
+                Some(clip) => {
+                    let seconds = 1f64.max(f64::min(clip["duration"].as_f64().filter(|duration| *duration != 0.0).unwrap_or(1.0), max_length));
+                    let mut result = clip.as_object().cloned().unwrap_or_default();
+                    for (key, value) in [("found", json!(true)), ("playback_seconds", crate::macros::js::number(seconds)), ("playback_ms", crate::macros::js::number((seconds * 1000.0).ceil())),
+                        ("channel", json!(channel)), ("playback_mode", json!(if single { "single" } else { "rotate" })), ("selection", json!(if top { "top" } else { "random" }))] {
+                        result.insert(key.into(), value);
+                    }
+                    store_result(scope, variables, Value::Object(result));
+                }
+            }
         }
         "clip" => clip(context, scope, variables).await?,
         "user_info" => {
@@ -333,7 +356,7 @@ async fn clip(context: &Context, scope: &Scope, variables: &Variables) -> Result
         store_result(scope, variables, json!({"id": id, "url": "", "success": false}));
         return Ok(());
     };
-    // PORT-LINK(overlay): upsertStreamerClip(clip) keeps the clip in the streamer clip cache.
+    super::clips::upsert(&clip).await;
     store_result(scope, variables, json!({
         "id": clip["id"], "url": clip["url"], "success": true, "embed_url": clip["embed_url"], "title": clip["title"],
         "broadcaster_id": clip["broadcaster_id"], "broadcaster_name": clip["broadcaster_name"], "creator_id": clip["creator_id"], "creator_name": clip["creator_name"],

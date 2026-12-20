@@ -139,6 +139,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::init();
     interactions::init();
     twitch::commands::init().await;
+    twitch::clips::start_scheduler();
+    reload::register("streamer clips", || Box::pin(twitch::clips::init()));
     giveaway::start_scheduler();
     led::neopixel::start_heartbeat();
     yolobox::start_heartbeat();

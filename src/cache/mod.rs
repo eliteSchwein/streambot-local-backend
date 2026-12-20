@@ -15,6 +15,9 @@ pub fn giveaway_store() -> Option<SharedCache> {
     GIVEAWAY_STORE.get().cloned().or_else(try_get_cache)
 }
 
+/// The Redis the TS backend shares (no prefix), when Redis is the cache: for data that must stay compatible.
+pub fn unprefixed_redis() -> Option<SharedCache> { GIVEAWAY_STORE.get().cloned() }
+
 /// Register the selected cache backend once during startup.
 pub fn set_cache(cache: SharedCache) -> Result<(), &'static str> {
     CACHE.set(cache).map_err(|_| "Cache already initialized")
