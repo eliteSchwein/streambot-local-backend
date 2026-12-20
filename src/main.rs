@@ -98,6 +98,11 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::assets::emit_update().await;
     reload::register("assets", || Box::pin(overlay::assets::load()));
 
+    state::set_stage("starting_auto_macros");
+    macros::auto::init();
+    macros::auto::start();
+    reload::register("auto macros", || Box::pin(async { macros::auto::init(); }));
+
     state::set_stage("updating_event_index");
     events::update_configured_index().await;
     reload::register("event index", || Box::pin(async { events::update_configured_index().await; }));

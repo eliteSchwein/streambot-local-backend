@@ -1,5 +1,6 @@
 //! Macro system: loading, interpolation, conditions and execution.
 pub mod api_request;
+pub mod auto;
 pub mod color;
 pub mod condition;
 pub mod context;
@@ -19,11 +20,13 @@ use serde_json::{json, Map, Value};
 
 pub async fn init() {
     tasks::register();
+    auto::register_task();
     store::load().await;
 }
 
 pub fn register_apis() -> Result<(), String> {
     files::register_apis()?;
+    auto::register_apis()?;
     register(FnApi::post("macro", "trigger_macro", |data| async move {
         let Some(name) = data.get("macro").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned) else {
             return api_error("missing macro");
