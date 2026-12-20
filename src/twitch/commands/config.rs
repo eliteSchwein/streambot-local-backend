@@ -57,11 +57,11 @@ pub fn is_enabled(name: &str) -> Option<bool> {
 // --- value normalizers (TS normalizeString & co.) -------------------------------------------
 
 /// First of the keys that is neither missing nor null (TS `a ?? b`).
-fn pick<'a>(source: &'a Value, keys: &[&str]) -> &'a Value {
+pub(super) fn pick<'a>(source: &'a Value, keys: &[&str]) -> &'a Value {
     keys.iter().filter_map(|key| source.get(*key)).find(|value| !value.is_null()).unwrap_or(&Value::Null)
 }
 
-fn normalize_string(value: &Value) -> Option<String> {
+pub(super) fn normalize_string(value: &Value) -> Option<String> {
     match value {
         Value::Null => None,
         Value::String(text) => {
@@ -74,7 +74,7 @@ fn normalize_string(value: &Value) -> Option<String> {
     }
 }
 
-fn normalize_array(value: &Value) -> Vec<Value> {
+pub(super) fn normalize_array(value: &Value) -> Vec<Value> {
     match value {
         Value::Array(items) => items.clone(),
         Value::String(text) if !text.is_empty() => serde_json::from_str::<Value>(text).ok().and_then(|parsed| parsed.as_array().cloned()).unwrap_or_default(),
@@ -82,7 +82,7 @@ fn normalize_array(value: &Value) -> Vec<Value> {
     }
 }
 
-fn normalize_boolean(value: &Value) -> bool {
+pub(super) fn normalize_boolean(value: &Value) -> bool {
     if let Value::Bool(flag) = value { return *flag; }
     let text = if value.is_null() { String::new() } else { to_js_string(value).trim().to_lowercase() };
     match text.as_str() {
@@ -97,20 +97,20 @@ fn lowered(value: &Value, default: &str) -> String {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum SingleUse { None, User, Global }
+pub(super) enum SingleUse { None, User, Global }
 
-fn normalize_single_use(value: &Value) -> SingleUse {
+pub(super) fn normalize_single_use(value: &Value) -> SingleUse {
     match lowered(value, "none").as_str() { "user" => SingleUse::User, "global" => SingleUse::Global, _ => SingleUse::None }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum ListMode { None, Blacklist, Whitelist }
+pub(super) enum ListMode { None, Blacklist, Whitelist }
 
-fn normalize_list_mode(value: &Value) -> ListMode {
+pub(super) fn normalize_list_mode(value: &Value) -> ListMode {
     match lowered(value, "none").as_str() { "blacklist" => ListMode::Blacklist, "whitelist" => ListMode::Whitelist, _ => ListMode::None }
 }
 
-fn normalize_user_name(value: &Value) -> String {
+pub(super) fn normalize_user_name(value: &Value) -> String {
     let text = if value.is_null() { String::new() } else { to_js_string(value) };
     text.trim().trim_start_matches('@').to_lowercase()
 }
@@ -137,7 +137,7 @@ fn normalize_costs(value: &Value) -> Vec<(String, i64)> {
 
 // --- loading ----------------------------------------------------------------------------------
 
-fn command_name(config: &Value, path: &Path) -> Option<String> {
+pub(super) fn command_name(config: &Value, path: &Path) -> Option<String> {
     normalize_string(&config["name"]).or_else(|| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
 }
 

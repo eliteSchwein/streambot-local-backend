@@ -19,8 +19,9 @@ fn enabled_map() -> std::sync::MutexGuard<'static, HashMap<String, bool>> {
 pub fn normalize_name(name: &str) -> String { name.trim().trim_start_matches('!').to_lowercase() }
 
 /// TS `resetCommandRuntimeStates`: every configured command starts as its file says (`enabled: false` disables).
-pub fn reset(commands: &[(String, Value)]) {
-    let mut enabled = enabled_map();
+pub fn reset(commands: &[(String, Value)]) { reset_in(&mut enabled_map(), commands); }
+
+fn reset_in(enabled: &mut HashMap<String, bool>, commands: &[(String, Value)]) {
     enabled.clear();
     for (name, config) in commands {
         enabled.insert(normalize_name(name), config.get("enabled") != Some(&Value::Bool(false)));
@@ -48,12 +49,20 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn names_normalize_and_states_toggle() {
+    fn names_normalize_and_states_reset() {
         assert_eq!(normalize_name("  !!Hug "), "hug");
-        reset(&[("State_A".into(), json!({"enabled": false})), ("State_B".into(), json!({}))]);
-        assert!(!runtime_enabled("!state_a", true) && runtime_enabled("state_b", false));
-        assert!(runtime_enabled("unknown_state_cmd", true) && !runtime_enabled("unknown_state_cmd", false), "unknown commands use the default");
-        assert_eq!(toggle_runtime_enabled("state_a", true).unwrap(), true);
+        let mut map = HashMap::new();
+        reset_in(&mut map, &[("State_A".into(), json!({"enabled": false})), ("State_B".into(), json!({}))]);
+        assert_eq!(map, HashMap::from([("state_a".to_owned(), false), ("state_b".to_owned(), true)]));
+    }
+
+    #[test]
+    fn runtime_state_toggles() {
+        // Unique names: the map is shared with the other tests.
+        assert!(runtime_enabled("state_unknown", true) && !runtime_enabled("state_unknown", false), "unknown commands use the default");
+        set_runtime_enabled("!State_Toggle", false).unwrap();
+        assert!(!runtime_enabled("state_toggle", true));
+        assert_eq!(toggle_runtime_enabled("state_toggle", true).unwrap(), true);
         assert!(set_runtime_enabled("  ", true).is_err());
     }
 

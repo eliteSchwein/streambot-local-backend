@@ -60,11 +60,12 @@ Ported (`src/twitch/`, `src/interactions/`, `src/macros/`, `src/locale/`, `src/t
 Verified with a mock EventSub server and unit tests; **not verified against live Twitch** (stored tokens are expired).
 
 Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour), `database` (`awardEventRewards`, command costs, currency commands), `music` (MusicCommand), `giveaway` (GiveawayEnterCommand).
-Not ported yet: panel APIs for commands (`commands_list/read/edit/delete/move/toggle/exists`, `shield`), `CommandMacroTask`, sub/resub/gift/community sub/raid, the other event_sub rows (channel update, user update, announcement, shared chat, channel points, polls, predictions, hype train, goals, charity), `api/Twitch/*`, simulation fields (EventHelper), `TwitchUserListHelper`, `CommunitySubGiftHelper`.
+Also: command panel APIs (`commands/list|read|edit|delete|move|toggle|exists|upload`), the `shield` API and the `command` macro channel.
+Not ported yet: sub/resub/gift/community sub/raid, the other event_sub rows (channel update, user update, announcement, shared chat, channel points, polls, predictions, hype train, goals, charity), `api/Twitch/*`, simulation fields (EventHelper), `TwitchUserListHelper`, `CommunitySubGiftHelper`.
 Known gap: the registry keeps one snapshot per method; TS keys `notify_obs_scene_update_named` / `notify_obs_audio_update_named` per connection.
 
 ## Twitch migration checklist
 
-Remaining Twitch-scope: panel APIs for commands and shield · `CommandMacroTask` · sub/gift/community sub/raid (`channel.chat.notification`) · remaining event_sub rows · `api/Twitch/*` · `CommunitySubGiftHelper` · `TwitchUserListHelper`.
+Remaining Twitch-scope: sub/gift/community sub/raid (`channel.chat.notification`) · remaining event_sub rows · `api/Twitch/*` · `CommunitySubGiftHelper` · `TwitchUserListHelper`.
 
 Other subsystem (PORT-LINK, not ported): `CurrencyHelper`/`UserDatabaseHelper`/`DatabaseHelper` (database), `AlertHelper`/`AssetHelper`/`EmojiHelper`/`TTShelper`/`GameHelper` (overlay/audio), `MusicHelper`, `GiveawayHelper`, `ChannelPointHelper` (channel points, 1356 lines: own slice), `CategoryLibraryHelper`, `SchedulerHelper`, `WorkerHelper`.

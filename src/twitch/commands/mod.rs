@@ -11,8 +11,10 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use std::{collections::HashMap, sync::{Arc, Mutex, RwLock}, time::{Duration, Instant}};
 
+pub mod api;
 pub mod builtin;
 pub mod config;
+pub mod files;
 pub mod params;
 pub mod state;
 

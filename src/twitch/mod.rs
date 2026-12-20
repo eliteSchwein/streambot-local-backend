@@ -35,6 +35,13 @@ pub struct TwitchService {
     exits: mpsc::UnboundedReceiver<io::Result<()>>,
 }
 
+/// REST/WebSocket APIs and macro channels of this domain; called with the other `register_apis`.
+pub fn register_apis() -> Result<(), String> {
+    commands::api::register_task();
+    commands::api::register_apis()?;
+    shield::register_apis()
+}
+
 pub fn init(config: &crate::config::Config) -> io::Result<TwitchService> {
     data::init();
     shield::init();

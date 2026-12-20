@@ -32,6 +32,27 @@ async fn switch(state: &AtomicBool, client: Option<&TwitchClient>, on: bool) -> 
     Ok(())
 }
 
+/// TS api/Security/ShieldApi.
+pub fn register_apis() -> Result<(), String> {
+    use crate::{abstracts::api::{api_error, FnApi}, server::apis::register};
+    register(FnApi::post("shield", "shield", |data| async move {
+        let Some(state) = data.get("state").filter(|state| !state.is_null()).map(crate::macros::template::to_js_string).filter(|state| !state.is_empty()) else { return api_error("missing state") };
+        let turn_on = match state.as_str() {
+            "activate" | "true" => true,
+            "deactivate" | "false" => false,
+            "toggle" => !is_active(),
+            _ => return api_error("invalid state"),
+        };
+        // TS `void enableShield()`: answers at once, the switch (and its Twitch call) finishes on its own.
+        crate::internal::runtime::spawn(async move {
+            let client = super::client();
+            let result = if turn_on { enable(client.as_deref()).await } else { disable(client.as_deref()).await };
+            if let Err(error) = result { log::warn(&format!("could not switch Shield Mode: {error:#}")); }
+        });
+        json!({})
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

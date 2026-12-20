@@ -13,5 +13,6 @@ pub fn register_all() -> Result<(), String> {
     crate::variables::register_apis()?;
     crate::macros::register_apis()?;
     crate::interactions::register_apis()?;
+    crate::twitch::register_apis()?;
     Ok(())
 }
