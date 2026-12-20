@@ -8,7 +8,7 @@ use crate::{abstracts::api::FnApi, connection, integrations, internal::{log, run
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Map, Value};
 use shared::{create_delta, first_string, is_suppressed_update, normalize_method, normalize_params, strip_suppressed};
-use std::{collections::HashMap, sync::{Mutex, MutexGuard}, time::{Duration, Instant}};
+use std::{collections::HashMap, sync::{LazyLock, Mutex, MutexGuard}, time::{Duration, Instant}};
 use tokio::{sync::mpsc, task::AbortHandle};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
@@ -47,13 +47,9 @@ struct State {
     last_sent: HashMap<String, Value>,
 }
 
-static STATE: Mutex<Option<State>> = Mutex::new(None);
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 
-fn state() -> MappedState { MappedState(STATE.lock().unwrap_or_else(|e| e.into_inner())) }
-
-struct MappedState(MutexGuard<'static, Option<State>>);
-impl std::ops::Deref for MappedState { type Target = State; fn deref(&self) -> &State { self.0.as_ref().unwrap_or_else(|| unreachable!()) } }
-impl std::ops::DerefMut for MappedState { fn deref_mut(&mut self) -> &mut State { self.0.get_or_insert_with(State::default) } }
+fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
 
 fn now_ms() -> i64 { chrono::Utc::now().timestamp_millis() }
 
@@ -554,7 +550,7 @@ async fn handle_api_request(request_id: String, method: String, params: Value, b
         None => Err(format!("unknown websocket API method: {method}")),
         Some(api) => {
             let result = api.handle(params).await;
-            match result.get("error").filter(|error| !error.is_null()) {
+            match result.get("error").filter(|error| js::truthy(error)) {
                 Some(error) => Err(js::to_string(error)),
                 None if result.is_null() => Ok(json!({"status": "okay"})),
                 None => Ok(result),
