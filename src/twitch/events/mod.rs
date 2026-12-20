@@ -6,11 +6,9 @@
 //! property names Twurple exposed (`userDisplayName`, `broadcasterName`, ...) so
 //! existing macros keep working; Twitch's snake_case payloads are mapped per event.
 //!
-//! Ported events: follow, stream online/offline, ban/unban, moderator/vip add/remove, ad break,
-//! cheer. Not yet ported: the other event_sub/* handlers (channel update, user update, shield, chat
-//! message/announcement/delete, channel points, polls, predictions, hype train, goals, charity,
-//! shared chat) and the chat based events (sub, sub gift, community sub, raid).
-//! Events that queue alerts keep their slot until the alerts are done (TS `queryEvent` / `waitUntil(!isEventQueried)`), see `Hold`.
+//! All 39 TS events are ported: the table below holds the generic ones, `chat`, `notice` (sub, resub, gifts,
+//! raid), `channel`, `polls`, `hype_train` and `points` the ones with their own handler.
+//! Events that queue alerts keep their slot until the alerts are done (TS `queryEvent` / `waitUntil(!isEventQueried)`), see `wait_for_alerts`.
 use super::{client::TwitchClient, data, permissions, shield, sub_months, users, eventsub::{self, Notification, Subscription}};
 use futures_util::future::BoxFuture;
 
@@ -284,6 +282,10 @@ pub fn release(event_uuid: &str) {
     let mut queried = queried();
     if let Some(index) = queried.iter().position(|uuid| uuid == event_uuid) { queried.remove(index); }
 }
+
+/// For the tests of other modules: an event that waits for its alerts.
+#[cfg(test)]
+pub fn hold_for_test(event_uuid: &str) { queried().push(event_uuid.to_owned()); }
 
 pub fn is_queried(event_uuid: &str) -> bool { queried().iter().any(|uuid| uuid == event_uuid) }
 

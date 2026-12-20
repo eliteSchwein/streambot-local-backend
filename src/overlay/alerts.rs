@@ -460,6 +460,17 @@ mod tests {
         remove_by_event_uuid("dummy-2");
     }
 
+    #[tokio::test]
+    async fn an_alert_that_ends_normally_releases_its_event() {
+        let uuid = "finish-release-test";
+        crate::twitch::events::hold_for_test(uuid);
+        assert!(add(alert(uuid, 60.0)));
+        let id = queue().alerts.iter().find(|alert| event_uuid(&alert.data).as_deref() == Some(uuid)).map(|alert| alert.id).unwrap();
+        assert!(crate::twitch::events::is_queried(uuid));
+        assert!(finish_lifecycle(id).await.is_some());
+        assert!(!crate::twitch::events::is_queried(uuid), "the normal end of an alert goes through remove()");
+    }
+
     #[test]
     fn macro_lists_accept_lists_json_and_names() {
         assert_eq!(macro_list(&json!(["a", "", "b"])), ["a", "b"]);
