@@ -8,7 +8,7 @@ pub struct MusicMacroTask;
 impl MacroTask for MusicMacroTask {
     fn channel(&self) -> &'static str { "music" }
 
-    fn handle<'a>(&'a self, method: &'a str, data: Value, _variables: &'a Variables) -> TaskFuture<'a> {
+    fn handle<'a>(&'a self, method: &'a str, data: Value, variables: &'a Variables) -> TaskFuture<'a> {
         Box::pin(async move {
             log::regular(&format!("trigger music: {method}"));
             let toggled = enabled_or_state(&data);
@@ -32,6 +32,8 @@ impl MacroTask for MusicMacroTask {
                 "shuffle" => match toggled { None => super::toggle_shuffle().await, Some(value) => super::set_shuffle(&value).await },
                 "loop" | "loop_playlist" => match toggled { None => super::toggle_loop().await, Some(value) => super::set_loop(&value).await },
                 "loop_file" => match toggled { None => super::toggle_loop_file().await, Some(value) => super::set_loop_file(&value).await },
+                "song_request" => super::song_request::request_task(&data, variables).await,
+                "song_request_toggle" | "toggle_song_request" => super::song_request::toggle_task(variables).await,
                 other => log::warn(&format!("invalid music method: {other}")),
             }
             Ok(())

@@ -275,8 +275,9 @@ mod tests {
         registry.notify("notify_obs_scene_update_named", json!({"connection": "main", "scenes": [1]}));
         registry.notify("notify_obs_scene_update_named", json!({"connection": "second", "scenes": [2]}));
         registry.notify("notify_obs_scene_update_named", json!({"connection": "main", "scenes": [3]}));
-        assert_eq!(registry.snapshots_of("notify_obs_scene_update_named"), [
-            json!({"connection": "main", "scenes": [3]}), json!({"connection": "second", "scenes": [2]})]);
+        // The registry is global: other tests publish their own connections (obs), only ours are compared.
+        let ours: Vec<Value> = registry.snapshots_of("notify_obs_scene_update_named").into_iter().filter(|snapshot| ["main", "second"].contains(&snapshot["connection"].as_str().unwrap_or_default())).collect();
+        assert_eq!(ours, [json!({"connection": "main", "scenes": [3]}), json!({"connection": "second", "scenes": [2]})]);
         assert!(registry.list().contains(&"notify_obs_scene_update_named".to_owned()));
         assert_eq!(state_key("notify_obs_scene_update_named", &json!({})), "notify_obs_scene_update_named:default");
         assert_eq!(state_key("notify_obs_scene_update", &json!({"connection": "x"})), "notify_obs_scene_update");

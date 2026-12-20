@@ -1,9 +1,12 @@
 //! Song requests (TS MusicHelper): viewers request a YouTube video or Deezer track, it is downloaded into
 //! the request folder and queued behind mpv's playlist; a finished song deletes its file.
-use super::{is_music_file, mpv, notify_playlist_update, playlist, playlist_item_path, song_request_path, state, sync};
-use crate::{internal::log, macros::js, server::registry};
+use super::{is_music_file, mpv, notify_playlist_update, playlist, playlist_item_path, song_request_path, state, sync, tools};
+use crate::{abstracts::macro_task::Variables, internal::log, macros::{js, template}, server::registry};
 use serde_json::{json, Map, Value};
-use std::path::Path;
+use std::{path::Path, sync::{LazyLock, Mutex}, time::Duration};
+use url::Url;
+
+static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30)).build().expect("http client"));
 
 /// The queue and what is known about each request (keyed by the normalized URL, files by name).
 #[derive(Default)]
@@ -156,6 +159,253 @@ async fn handle_next() {
     notify_update();
 }
 
+// --- urls ---------------------------------------------------------------------------------------------------
+
+fn hostname_of(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default().to_lowercase();
+    host.strip_prefix("www.").map(str::to_owned).unwrap_or(host)
+}
+
+fn query_value(url: &Url, key: &str) -> Option<String> { url.query_pairs().find(|(name, _)| name == key).map(|(_, value)| value.into_owned()) }
+
+/// TS `normalizeSongRequestUrl`: one canonical address per YouTube video or Deezer track.
+pub fn normalize_url(input: &str) -> Result<String, String> {
+    let url = Url::parse(input.trim()).map_err(|_| "Invalid URL".to_owned())?;
+    let hostname = hostname_of(&url);
+    if hostname == "youtu.be" {
+        let id = url.path().replacen('/', "", 1).trim().to_owned();
+        if id.is_empty() { return Err("Invalid YouTube URL.".into()); }
+        return Ok(format!("https://www.youtube.com/watch?v={id}"));
+    }
+    if ["youtube.com", "m.youtube.com", "music.youtube.com"].contains(&hostname.as_str()) {
+        let Some(id) = query_value(&url, "v").filter(|id| !id.is_empty()) else { return Err("Only single YouTube videos are supported.".into()) };
+        return Ok(format!("https://www.youtube.com/watch?v={id}"));
+    }
+    if hostname == "link.deezer.com" { return Ok(input.trim().to_owned()); }
+    if hostname == "deezer.com" || hostname.ends_with(".deezer.com") {
+        let parts: Vec<&str> = url.path().split('/').filter(|part| !part.is_empty()).collect();
+        let track = parts.iter().position(|part| *part == "track").and_then(|index| parts.get(index + 1));
+        let Some(id) = track else { return Err("Only single Deezer tracks are supported.".into()) };
+        return Ok(format!("https://www.deezer.com/track/{id}"));
+    }
+    Err("Only YouTube videos and Deezer tracks are supported.".into())
+}
+
+fn is_youtube(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| ["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"].contains(&hostname_of(&url).as_str()))
+}
+
+/// TS `unwrapDeezerLinkUrl`: the real address inside a `link.deezer.com` redirect.
+fn unwrap_deezer_link(input: &str) -> String {
+    let Ok(url) = Url::parse(input) else { return input.to_owned() };
+    ["dest", "awf", "gwf", "iwf"].iter().find_map(|key| query_value(&url, key)).unwrap_or_else(|| input.to_owned())
+}
+
+/// TS `resolveRedirectUrl`: where the first answer points (the address itself without a redirect or on an error).
+async fn resolve_redirect(input: &str) -> String {
+    let Ok(response) = HTTP.get(input).send().await else { return input.to_owned() };
+    let Some(location) = response.headers().get(reqwest::header::LOCATION).and_then(|value| value.to_str().ok()) else { return input.to_owned() };
+    Url::parse(input).and_then(|base| base.join(location)).map_or_else(|_| input.to_owned(), |url| url.to_string())
+}
+
+pub fn is_blocked(input: &str) -> bool { normalize_url(input).is_ok_and(|url| state().requests.blocklist.contains(&url)) }
+pub fn is_already_present(input: &str) -> bool { normalize_url(input).is_ok_and(|url| state().requests.queue.contains(&url)) }
+
+// --- downloads ------------------------------------------------------------------------------------------------
+
+static STREAMRIP: Mutex<Option<&'static str>> = Mutex::new(None);
+
+/// TS `getStreamripCommand`: `rip` or `streamrip`, whichever answers `--help`.
+async fn streamrip_command() -> Result<&'static str, String> {
+    if let Some(command) = *STREAMRIP.lock().unwrap_or_else(|e| e.into_inner()) { return Ok(command); }
+    for command in ["rip", "streamrip"] {
+        if tools::run(command, &["--help"]).await.is_ok() { *STREAMRIP.lock().unwrap_or_else(|e| e.into_inner()) = Some(command); return Ok(command); }
+    }
+    Err("streamrip CLI not found. Expected either \"rip\" or \"streamrip\" in PATH.".into())
+}
+
+fn yt_dlp_arguments(directory: &str, url: &str) -> Vec<String> {
+    let mut arguments: Vec<String> = ["--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "png",
+        "--parse-metadata", "%(artist,creator,uploader)s:%(meta_artist)s", "--parse-metadata", "%(title)s:%(meta_title)s", "--no-playlist", "-o"].iter().map(|arg| (*arg).to_owned()).collect();
+    arguments.push(format!("{directory}/%(artist,creator,uploader)s - %(title).200B [%(id)s].%(ext)s"));
+    arguments.push(url.to_owned());
+    arguments
+}
+
+async fn run_logged(program: &str, arguments: &[String]) -> Result<(), String> {
+    let borrowed: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    tools::run(program, &borrowed).await.map(|output| { if !output.trim().is_empty() { log::debug(output.trim()); } })
+}
+
+async fn download(url: &str) -> Result<(), String> {
+    let directory = song_request_path().to_string_lossy().into_owned();
+    if is_youtube(url) {
+        log::regular(&format!("download songrequest with yt-dlp: {url}"));
+        return run_logged("yt-dlp", &yt_dlp_arguments(&directory, url)).await;
+    }
+    let outcome = async {
+        let command = streamrip_command().await?;
+        log::regular(&format!("download songrequest with {command}: {url}"));
+        run_logged(command, &["-ndb".to_owned(), "-f".to_owned(), directory.clone(), "url".to_owned(), url.to_owned()]).await
+    }.await;
+    if let Err(error) = outcome { log::warn("streamrip failed"); log::warn(&error); return Err("songrequest download failed".into()); }
+    Ok(())
+}
+
+// --- requests ----------------------------------------------------------------------------------------------------
+
+/// TS `clearSongRequestCache`: the queue and the downloads go.
+pub fn clear_cache() {
+    state().requests.clear();
+    let directory = song_request_path();
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::create_dir_all(&directory);
+}
+
+/// TS `addSongRequest`: queues and downloads the request; `false` when it was refused or failed.
+pub async fn add(url: &str, username: &str) -> bool {
+    if !state().song_request_enabled { log::warn("songrequest failed: songrequests are disabled"); return false; }
+    let original = url.trim().to_owned();
+    let mut normalized = match normalize_url(&original) { Ok(url) => url, Err(error) => { log::warn(&format!("songrequest failed: {error}")); return false } };
+    if normalized.contains("link.deezer.com") {
+        let redirected = resolve_redirect(&normalized).await;
+        normalized = match normalize_url(&unwrap_deezer_link(&redirected)) { Ok(url) => url, Err(error) => { log::warn(&format!("songrequest failed: {error}")); return false } };
+    }
+    {
+        let mut state = state();
+        if state.requests.blocklist.contains(&normalized) { drop(state); log::warn(&format!("songrequest failed: blocked url {normalized}")); return false; }
+        if state.requests.queue.contains(&normalized) { drop(state); log::warn(&format!("songrequest failed: already queued {normalized}")); return false; }
+        let requests = &mut state.requests;
+        requests.queue.push(normalized.clone());
+        requests.requesters.insert(normalized.clone(), json!(username.trim()));
+        requests.added_at.insert(normalized.clone(), json!(chrono::Utc::now().timestamp_millis()));
+        requests.queries.insert(normalized.clone(), json!(original));
+    }
+    let _ = std::fs::create_dir_all(song_request_path());
+    let before = files();
+    if let Err(error) = download(&normalized).await {
+        // Unlike TS, a failed download does not leave a request without a file in the queue.
+        log::warn(&format!("songrequest failed: {error}"));
+        let mut state = state();
+        state.requests.queue.retain(|queued| *queued != normalized);
+        state.requests.forget(&normalized);
+        return false;
+    }
+    if let Some(created) = files().into_iter().find(|file| !before.contains(file)) {
+        state().requests.titles.insert(super::file_name(&created), json!(normalized));
+    }
+    if !mpv::is_ready() {
+        log::regular("mpv not running, starting music player after songrequest");
+        super::start_player(false).await;
+    } else if append_missing_downloaded_songs().await {
+        super::sleep(250).await;
+    }
+    notify_playlist_update().await;
+    notify_update();
+    sync().await;
+    true
+}
+
+/// TS `toggleSongRequest`.
+pub async fn toggle() -> bool {
+    let enabled = { let mut state = state(); state.song_request_enabled = !state.song_request_enabled; state.song_request_enabled };
+    if !enabled { clear_cache(); }
+    super::reload_player(false).await;
+    notify_update();
+    sync().await;
+    if let Some(client) = crate::twitch::client() {
+        let message = crate::locale::translate(if enabled { "music.requests_enabled" } else { "music.requests_disabled" }, &[]);
+        crate::internal::runtime::spawn(async move { client.announce(&message, "primary", None).await; });
+    }
+    log::regular(if enabled { "songrequests enabled" } else { "songrequests disabled" });
+    enabled
+}
+
+/// TS `removeSongRequest`: a pending request by index, or by its url / query.
+pub async fn remove(id: &Value, url: &Value, index: Option<f64>) -> Result<Value, String> {
+    let wanted = [url, id].into_iter().find(|value| !value.is_null()).map(|value| js::to_string(value).trim().to_owned()).unwrap_or_default();
+    let found: Option<usize> = {
+        let state = state();
+        let requests = &state.requests;
+        match index {
+            Some(index) if index.is_finite() && index.fract() == 0.0 => Some(index as i64).filter(|index| *index >= 0).map(|index| index as usize),
+            _ if !wanted.is_empty() => requests.queue.iter().enumerate().position(|(position, queued)| position >= requests.current_index && (*queued == wanted || requests.queries.get(queued).and_then(Value::as_str) == Some(wanted.as_str()))),
+            _ => None,
+        }
+    };
+    let (index, url, query, file) = {
+        let state = state();
+        let requests = &state.requests;
+        let Some(index) = found.filter(|index| *index >= requests.current_index && *index < requests.queue.len()) else { return Err("song request not found".into()) };
+        let url = requests.queue[index].clone();
+        (index, url.clone(), requests.queries.get(&url).cloned().unwrap_or_else(|| json!(url)), requests.filename_for_url(&url))
+    };
+    // Only files of the song-request folder are ever touched.
+    if let Some(name) = file {
+        let path = song_request_path().join(&name);
+        if super::resolve(&path.to_string_lossy()).starts_with(super::resolve(&song_request_path().to_string_lossy())) && name == super::file_name(&name) {
+            super::remove_from_playlist(&path.to_string_lossy()).await;
+            let _ = std::fs::remove_file(&path);
+            state().requests.titles.shift_remove(&name);
+        }
+    }
+    {
+        let mut state = state();
+        state.requests.queue.remove(index);
+        state.requests.forget(&url);
+    }
+    notify_playlist_update().await;
+    notify_update();
+    sync().await;
+    Ok(json!({"removed": true, "id": url, "index": index, "url": url, "query": query}))
+}
+
+// --- macros -------------------------------------------------------------------------------------------------------
+
+/// Who asked: the first of these variables that is set (TS `variables.displayUserName ?? ...`).
+fn requester(variables: &Variables) -> String {
+    let first = ["displayUserName", "userDisplayName", "userName", "username"].iter().find_map(|key| variables.get(key).filter(|v| !v.is_null()));
+    let name = first.or_else(|| { let user = variables.get("user").unwrap_or(Value::Null); [user["displayName"].clone(), user["name"].clone()].into_iter().find(|v| !v.is_null()) });
+    name.map(|name| js::to_string(&name).trim().to_owned()).unwrap_or_default()
+}
+
+fn refresh_template(variables: &Variables, extra: Option<&str>) {
+    let mut context = variables.snapshot();
+    if let Some(url) = extra { context.insert("url".into(), json!(url)); }
+    variables.set("songrequest", template_state(&Value::Object(context)));
+}
+
+/// The `song_request` task of the `music` channel and of `function`.
+pub async fn request_task(data: &Value, variables: &Variables) {
+    if !js::truthy(&data["url"]) { log::warn("music song_request requires url"); return; }
+    let context = { let mut all = variables.snapshot(); all.insert("variables".into(), variables.to_value()); Value::Object(all) };
+    let url = template::fill(&js::to_string(&data["url"]), &context);
+    if !add(&url, &requester(variables)).await { log::warn("music song_request failed"); }
+    // Macro variables are copied when the macro starts; the next task has to see the result.
+    refresh_template(variables, Some(&url));
+}
+
+pub async fn toggle_task(variables: &Variables) {
+    toggle().await;
+    refresh_template(variables, None);
+}
+
+pub fn register_apis() -> Result<(), String> {
+    use crate::{abstracts::api::FnApi, server::apis::register};
+    register(FnApi::post("music/songrequest/toggle", "music_songrequest_toggle", |_| async { let enabled = toggle().await; json!({"status": "okay", "enabled": enabled, "songrequest": super::status()}) }))?;
+    register(FnApi::post("music/song-requests/remove", "music_song_request_remove", |data| async move {
+        // `data?.index !== undefined ? Number(data.index) : undefined`: a null index is 0.
+        let index = data.get("index").map(js::to_number);
+        match remove(&data["id"], if data["url"].is_null() { &data["query"] } else { &data["url"] }, index).await {
+            Ok(result) => result,
+            Err(message) => json!({"error": true, "message": message}),
+        }
+    }))?;
+    crate::macros::tasks::register_function("song_request", |data, variables| Box::pin(async move { request_task(&data, variables).await; Ok(()) }));
+    crate::macros::tasks::register_function("song_request_toggle", |_, variables| Box::pin(async move { toggle_task(variables).await; Ok(()) }));
+    Ok(())
+}
+
 /// What a request download does to the playlist, for the callers outside this module.
 pub async fn refresh_playlist() { notify_playlist_update().await; notify_update(); sync().await; }
 
@@ -212,5 +462,127 @@ mod tests {
         assert_eq!(block_for_file("a.mp3"), Value::Null);
         assert_eq!(state().requests.blocklist, vec!["https://x".to_owned()]);
         *state() = Default::default();
+    }
+
+    #[test]
+    fn urls_are_reduced_to_one_address_per_video_or_track() {
+        let ok = |input: &str| normalize_url(input).unwrap();
+        assert_eq!(ok(" https://youtu.be/abc123 "), "https://www.youtube.com/watch?v=abc123");
+        assert_eq!(ok("https://m.youtube.com/watch?v=abc&list=x&t=5"), "https://www.youtube.com/watch?v=abc");
+        assert_eq!(ok("https://music.youtube.com/watch?v=zzz"), "https://www.youtube.com/watch?v=zzz");
+        assert_eq!(ok("https://www.deezer.com/en/track/12345?utm=1"), "https://www.deezer.com/track/12345");
+        assert_eq!(ok("https://link.deezer.com/s/abc "), "https://link.deezer.com/s/abc");
+        let err = |input: &str| normalize_url(input).unwrap_err();
+        assert_eq!(err("https://youtu.be/"), "Invalid YouTube URL.");
+        assert_eq!(err("https://www.youtube.com/playlist?list=1"), "Only single YouTube videos are supported.");
+        assert_eq!(err("https://www.deezer.com/album/1"), "Only single Deezer tracks are supported.");
+        assert_eq!(err("https://example.com/x"), "Only YouTube videos and Deezer tracks are supported.");
+        assert_eq!(err("not a url"), "Invalid URL");
+        assert!(is_youtube("https://youtu.be/x") && is_youtube("https://www.youtube.com/watch?v=x") && !is_youtube("https://www.deezer.com/track/1") && !is_youtube("nope"));
+        assert_eq!(unwrap_deezer_link("https://link.deezer.com/s?dest=https%3A%2F%2Fwww.deezer.com%2Ftrack%2F9"), "https://www.deezer.com/track/9");
+        assert_eq!(unwrap_deezer_link("https://link.deezer.com/s?awf=A&dest=B"), "B");
+        assert_eq!(unwrap_deezer_link("https://link.deezer.com/s"), "https://link.deezer.com/s");
+    }
+
+    #[test]
+    fn yt_dlp_gets_the_ts_arguments() {
+        let arguments = yt_dlp_arguments("/r/songrequests", "https://www.youtube.com/watch?v=x");
+        assert_eq!(&arguments[..6], ["--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", "--embed-metadata"]);
+        assert_eq!(&arguments[arguments.len() - 3..], ["-o", "/r/songrequests/%(artist,creator,uploader)s - %(title).200B [%(id)s].%(ext)s", "https://www.youtube.com/watch?v=x"]);
+        assert_eq!(arguments.len(), 17);
+    }
+
+    fn runner_creating(file: &'static str, calls: std::sync::Arc<Mutex<Vec<String>>>) -> crate::music::tools::Runner {
+        std::sync::Arc::new(move |program, arguments| {
+            let calls = calls.clone();
+            Box::pin(async move {
+                calls.lock().unwrap().push(format!("{program} {}", arguments.first().cloned().unwrap_or_default()));
+                if program == "yt-dlp" { std::fs::write(song_request_path().join(file), "x").map_err(|e| e.to_string())?; Ok(String::new()) } else { Err(format!("{program} is not available")) }
+            })
+        })
+    }
+
+    #[tokio::test]
+    async fn a_request_is_queued_downloaded_and_mapped_to_its_file() {
+        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _sandbox = crate::music::tests::Sandbox::new();
+        assert!(!add("https://youtu.be/abc", "viewer").await, "requests are off by default");
+        state().song_request_enabled = true;
+        let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
+        crate::music::tools::set_runner(Some(runner_creating("Artist - Song [abc].mp3", calls.clone())));
+        assert!(add("https://youtu.be/abc", " viewer ").await);
+        {
+            let state = state();
+            assert_eq!(state.requests.queue, vec!["https://www.youtube.com/watch?v=abc".to_owned()]);
+            assert_eq!(state.requests.titles.get("Artist - Song [abc].mp3"), Some(&json!("https://www.youtube.com/watch?v=abc")));
+            assert_eq!((state.requests.requesters["https://www.youtube.com/watch?v=abc"].clone(), state.requests.queries["https://www.youtube.com/watch?v=abc"].clone()), (json!("viewer"), json!("https://youtu.be/abc")));
+        }
+        assert!(!add("https://www.youtube.com/watch?v=abc&t=1", "other").await, "already queued");
+        assert_eq!(calls.lock().unwrap().iter().filter(|call| call.starts_with("yt-dlp")).count(), 1);
+        state().requests.blocklist.push("https://www.youtube.com/watch?v=blocked".into());
+        assert!(!add("https://youtu.be/blocked", "x").await && is_blocked("https://youtu.be/blocked") && is_already_present("https://youtu.be/abc"));
+        assert!(!add("https://example.com/x", "x").await);
+        crate::music::tools::set_runner(None);
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_leaves_nothing_in_the_queue() {
+        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _sandbox = crate::music::tests::Sandbox::new();
+        state().song_request_enabled = true;
+        // Deezer goes through streamrip, which is not there.
+        assert!(!add("https://www.deezer.com/track/77", "viewer").await);
+        let state = state();
+        assert!(state.requests.queue.is_empty() && state.requests.requesters.is_empty() && state.requests.queries.is_empty());
+    }
+
+    #[tokio::test]
+    async fn removing_a_pending_request_deletes_its_file_only() {
+        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let sandbox = crate::music::tests::Sandbox::new();
+        let directory = song_request_path();
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("a.mp3"), "x").unwrap();
+        std::fs::write(directory.join("b.mp3"), "x").unwrap();
+        {
+            let mut state = state();
+            state.requests.queue = vec!["ua".into(), "ub".into(), "uc".into()];
+            state.requests.current_index = 1;
+            state.requests.titles.insert("a.mp3".into(), json!("ua"));
+            state.requests.titles.insert("b.mp3".into(), json!("ub"));
+            state.requests.queries.insert("ub".into(), json!("https://youtu.be/b"));
+        }
+        assert_eq!(remove(&Value::Null, &Value::Null, Some(0.0)).await.unwrap_err(), "song request not found", "the playing request is not pending");
+        assert_eq!(remove(&json!("ua"), &Value::Null, None).await.unwrap_err(), "song request not found");
+        assert_eq!(remove(&Value::Null, &Value::Null, Some(9.0)).await.unwrap_err(), "song request not found");
+        assert_eq!(remove(&Value::Null, &json!("https://youtu.be/b"), None).await.unwrap(), json!({"removed": true, "id": "ub", "index": 1, "url": "ub", "query": "https://youtu.be/b"}));
+        assert!(!directory.join("b.mp3").exists() && directory.join("a.mp3").exists());
+        { let state = state(); assert_eq!((state.requests.queue.clone(), state.requests.titles.contains_key("b.mp3")), (vec!["ua".to_owned(), "uc".to_owned()], false)); }
+        drop(sandbox);
+    }
+
+    #[tokio::test]
+    async fn a_finished_song_deletes_its_file_and_advances_the_queue() {
+        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _sandbox = crate::music::tests::Sandbox::new();
+        let directory = song_request_path();
+        std::fs::create_dir_all(&directory).unwrap();
+        let played = directory.join("done.mp3").to_string_lossy().into_owned();
+        std::fs::write(&played, "x").unwrap();
+        let fake = crate::music::tests::fake_mpv(json!({"path": played, "playlist": []}), vec![]);
+        crate::music::mpv::install_dummy_player();
+        {
+            let mut state = state();
+            state.song_request_enabled = true;
+            state.requests.queue = vec!["u1".into(), "u2".into()];
+            state.requests.titles.insert("done.mp3".into(), json!("u1"));
+            state.requests.requesters.insert("u1".into(), json!("viewer"));
+        }
+        on_song_finished().await;
+        assert!(!Path::new(&played).exists());
+        let state = state();
+        assert_eq!((state.requests.current_index, state.requests.busy, state.requests.titles.is_empty(), state.requests.requesters.is_empty()), (1, false, true, true));
+        drop(state);
+        drop(fake);
     }
 }
