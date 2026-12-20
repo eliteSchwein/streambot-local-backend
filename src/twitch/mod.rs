@@ -1,12 +1,14 @@
 pub mod access;
 pub mod auth;
 pub mod client;
+pub mod commands;
 pub mod events;
 pub mod eventsub;
 pub use client::TwitchClient;
 pub mod data;
 pub mod message_links;
 pub mod permissions;
+pub mod shield;
 pub mod sub_months;
 pub mod users;
 
@@ -35,6 +37,7 @@ pub struct TwitchService {
 
 pub fn init(config: &crate::config::Config) -> io::Result<TwitchService> {
     data::init();
+    shield::init();
     let twitch_config = config.twitch.clone();
     let cloud_config = config.cloud.clone();
     let (stop, stop_rx) = oneshot::channel();

@@ -52,14 +52,19 @@ Target: this crate. This file is the contract every ported module follows.
 
 ## Status: Twitch + interactions
 
-Ported: interaction queue and APIs (`interactions/`), EventSub WebSocket transport (`twitch/eventsub.rs`: welcome, subscribe, keepalive timeout, reconnect with drain, dedupe, backoff), event runtime with limits/cooldown (`twitch/events.rs`), events **follow, stream online/offline, ban/unban, moderator/vip add/remove, ad break, cheer** (data-driven table `EVENTS` in `twitch/events.rs`: Twitch field → Twurple property mapping, checked against the Twurple getters). Verified with a mock EventSub server; **not verified against live Twitch** (stored tokens are expired).
+Ported (`src/twitch/`, `src/interactions/`, `src/macros/`, `src/locale/`, `src/text/`):
+- interaction queue and APIs; EventSub WebSocket transport (`eventsub.rs`: welcome, subscribe, keepalive timeout, reconnect with drain, dedupe, backoff); token refresh (`auth.rs`, needs `client_secret`).
+- event runtime with limits/cooldown and a data-driven `EVENTS` table (`events/mod.rs`, `events/chat.rs`): **follow, stream online/offline, ban/unban, moderator/vip add/remove, ad break, cheer, chat message/delete, shield begin/end**. Affiliate/partner gating, shield gate, `strip_emotes`/`strip_urls`.
+- moderator/VIP cache (`permissions.rs`), channel/stream/category data (`data.rs`), `${user}`/`${gifter}` (`users.rs`), sub months (`sub_months.rs`), access requirements (`access.rs`), message→event links, shield mode (`shield.rs`), locale (`locale/`), outgoing chat with account fallback (`client.rs`).
+- chat commands (`commands/`): easy-bot matching and cooldowns over EventSub `channel.chat.message` (no IRC), file commands (`~/.config/streambot/commands`) with runtime overrides, built-ins info/setgame/toggleerror/followage/subtime, `commands` overview.
+Verified with a mock EventSub server and unit tests; **not verified against live Twitch** (stored tokens are expired).
 
-Open `PORT-LINK`s (grep for them): `overlay` (alerts, strip_emotes/urls, shield mode, slot held until the alert finished, asset-only events), `database` (`${user}`/`${gifter}` objects, `awardEventRewards`, moderator/VIP permission updates, stream/category data refresh).
-Not ported: the other event_sub/* handlers (channel update, user update, shield, chat message/announcement/delete, channel points, polls, predictions, hype train, goals, charity, shared chat), sub/sub gift/community sub/raid, chat/command handling, simulation fields (EventHelper), `registerEvents` affiliate gating.
+Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour), `database` (`awardEventRewards`, command costs, currency commands), `music` (MusicCommand), `giveaway` (GiveawayEnterCommand).
+Not ported yet: panel APIs for commands (`commands_list/read/edit/delete/move/toggle/exists`, `shield`), `CommandMacroTask`, sub/resub/gift/community sub/raid, the other event_sub rows (channel update, user update, announcement, shared chat, channel points, polls, predictions, hype train, goals, charity), `api/Twitch/*`, simulation fields (EventHelper), `TwitchUserListHelper`, `CommunitySubGiftHelper`.
 Known gap: the registry keeps one snapshot per method; TS keys `notify_obs_scene_update_named` / `notify_obs_audio_update_named` per connection.
 
 ## Twitch migration checklist
 
-Twitch-scope (port): `Auth.ts` refresh · `PermissionHelper` (clients/twitch/helper) · `TwitchDataHelper` · `TwitchUserInfoHelper` / `TwitchUserVariableHelper` (`${user}`) · `ShieldHelper` (+ shield_mode events/API) · affiliate gating (`isAffiliateOrPartner`) · `TwitchSubscriptionDurationHelper` · `TwitchAccessRequirementHelper` · `MessageEventLinkHelper` · `CommunitySubGiftHelper` · `TwitchUserListHelper` · `CommandHelper` · chat ingress (`Client.registerBotEvents`, MessageEvent, sub/gift/community sub/raid) · `BaseCommand` · `TwitchCommands.ts` · `api/Command/*` · `CommandMacroTask` · remaining event_sub rows · `api/Twitch/*`.
+Remaining Twitch-scope: panel APIs for commands and shield · `CommandMacroTask` · sub/gift/community sub/raid (`channel.chat.notification`) · remaining event_sub rows · `api/Twitch/*` · `CommunitySubGiftHelper` · `TwitchUserListHelper`.
 
 Other subsystem (PORT-LINK, not ported): `CurrencyHelper`/`UserDatabaseHelper`/`DatabaseHelper` (database), `AlertHelper`/`AssetHelper`/`EmojiHelper`/`TTShelper`/`GameHelper` (overlay/audio), `MusicHelper`, `GiveawayHelper`, `ChannelPointHelper` (channel points, 1356 lines: own slice), `CategoryLibraryHelper`, `SchedulerHelper`, `WorkerHelper`.

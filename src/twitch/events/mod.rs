@@ -12,7 +12,7 @@
 //! shared chat) and the chat based events (sub, sub gift, community sub, raid).
 //! Not ported: simulation fields/event index (EventHelper) and
 //! `waitUntil(!isEventQueried)`: that wait only ends when an alert finishes.
-use super::{client::TwitchClient, data, permissions, sub_months, users, eventsub::{self, Notification, Subscription}};
+use super::{client::TwitchClient, data, permissions, shield, sub_months, users, eventsub::{self, Notification, Subscription}};
 use futures_util::future::BoxFuture;
 
 mod chat;
@@ -105,6 +105,10 @@ const EVENTS: &[Event] = &[
         ..event("Message", chat::MESSAGE_CONFIG, "channel.chat.message", &[], &[], |_| String::new()) },
     Event { limit: 50, cooldown: 0, condition: Condition::ChatUser, handler: Some(chat::message_delete),
         ..event("MessageDelete", "event_twitch_message_delete", "channel.chat.message_delete", &[], &[], |_| String::new()) },
+    Event { condition: Condition::Moderator, handler: Some(shield_begin),
+        ..event("Shield", "event_twitch_shield_mode_begin", "channel.shield_mode.begin", &[BROADCASTER, MODERATOR], &[("started_at", "startDate")], |_| String::new()) },
+    Event { condition: Condition::Moderator, handler: Some(shield_end),
+        ..event("ShieldEnd", "event_twitch_shield_mode_end", "channel.shield_mode.end", &[BROADCASTER, MODERATOR], &[("ended_at", "endDate")], |_| String::new()) },
     Event { monetization: true, ..event("ChannelAdBreakBegin", "event_twitch_ad_break_begin", "channel.ad_break.begin",
         &[BROADCASTER, &[("requester_user_id", "requesterId"), ("requester_user_login", "requesterName"),
             ("requester_user_name", "requesterDisplayName"), ("duration_seconds", "durationSeconds"), ("is_automatic", "isAutomatic")]],
@@ -150,6 +154,7 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
     sub_months::init().await;
     permissions::register(client).await;
+    super::commands::init().await;
     let (events, mut received) = mpsc::unbounded_channel();
     let dispatching = async { while let Some(notification) = received.recv().await { dispatch(notification); } };
     tokio::select! {
@@ -160,6 +165,8 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
 }
 
 pub fn dispatch(notification: Notification) {
+    // A chat message can be a command as well as a chat message event.
+    if notification.kind == "channel.chat.message" { super::commands::on_chat_message(&notification.event); }
     match EVENTS.iter().find(|event| event.kind == notification.kind) {
         Some(event) => { runtime::spawn(handle_event(event, notification.event)); }
         None => log::debug(&format!("ignoring EventSub event {}", notification.kind)),
@@ -352,6 +359,19 @@ fn event_object(event: &Event, payload: &Value) -> Value {
     Value::Object(object)
 }
 
+/// TS ShieldEvent: the macro runs on its own while Shield Mode is switched to match Twitch.
+fn shield_begin(event: &'static Event, payload: Value, event_uuid: String) -> BoxFuture<'static, anyhow::Result<()>> { Box::pin(shield_changed(event, payload, event_uuid, true)) }
+fn shield_end(event: &'static Event, payload: Value, event_uuid: String) -> BoxFuture<'static, anyhow::Result<()>> { Box::pin(shield_changed(event, payload, event_uuid, false)) }
+
+async fn shield_changed(event: &'static Event, payload: Value, event_uuid: String, on: bool) -> anyhow::Result<()> {
+    let object = event_object(event, &payload);
+    runtime::spawn(trigger_configured_event(event.config_name, macro_variables(object, &event_uuid), Some(interaction_name(event.config_name))));
+    let client = super::client();
+    let result = if on { shield::enable(client.as_deref()).await } else { shield::disable(client.as_deref()).await };
+    if let Err(error) = result { log::warn(&format!("could not switch Shield Mode: {error:#}")); }
+    Ok(())
+}
+
 /// The TS `handle()` shared by the ported events.
 async fn handle(event: &'static Event, payload: Value, event_uuid: String) -> anyhow::Result<()> {
     if let Some(handler) = event.handler { return handler(event, payload, event_uuid).await; }
@@ -369,7 +389,10 @@ async fn handle(event: &'static Event, payload: Value, event_uuid: String) -> an
         }
     }
     // PORT-LINK(database): follow/cheer -> awardEventRewards.
-    // PORT-LINK(overlay): `if isShieldActive() { warn; return }` (ShieldHelper).
+    if shield::is_active() {
+        log::warn("Shield mode active!");
+        return Ok(());
+    }
     trigger_configured_event(event.config_name, macro_variables(object, &event_uuid), Some(interaction_name(event.config_name))).await;
     Ok(())
 }

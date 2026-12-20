@@ -212,6 +212,20 @@ impl TwitchClient {
         let value = self.api(Method::GET, "channels/vips", &[("broadcaster_id", broadcaster_id), ("user_id", user_id)], None, false).await?;
         Ok(value["data"].as_array().is_some_and(|a| !a.is_empty()))
     }
+    /// Turns Shield Mode on or off in the primary channel (the broadcaster acts as the moderator).
+    pub async fn update_shield_mode(&self, active: bool) -> Result<()> {
+        let id = self.primary_channel_id().context("primary channel is not known")?;
+        self.api(Method::PUT, "moderation/shield_mode", &[("broadcaster_id", id), ("moderator_id", id)], Some(json!({"is_active": active})), false).await.map(|_| ())
+    }
+    pub async fn game_by_name(&self, name: &str) -> Result<Option<Value>> {
+        let value = self.api(Method::GET, "games", &[("name", name)], None, false).await?;
+        Ok(value["data"].as_array().and_then(|a| a.first()).cloned())
+    }
+    /// Sets the category of the primary channel (TS `updateChannelInfo(primaryChannel, {gameId})`).
+    pub async fn update_channel_game(&self, game_id: &str) -> Result<()> {
+        let id = self.primary_channel_id().context("primary channel is not known")?;
+        self.api(Method::PATCH, "channels", &[("broadcaster_id", id)], Some(json!({"game_id": game_id})), false).await.map(|_| ())
+    }
     pub async fn game_by_id(&self, id: &str) -> Result<Option<Value>> {
         let value = self.api(Method::GET, "games", &[("id", id)], None, false).await?;
         Ok(value["data"].as_array().and_then(|a| a.first()).cloned())
