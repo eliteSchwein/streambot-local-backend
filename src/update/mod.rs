@@ -94,11 +94,10 @@ fn normalize_config(raw: &Value) -> ManagerConfig {
 }
 
 /// The built-in managers; `[update_manager <name>]` sections are merged on top.
-/// PORT-LINK(update): `backend` still points at the TypeScript repository (git pull, `npm ci`, restart of
-/// `stream-overlord`). What updating the Rust backend means (cargo build, release download) is the owner's call.
+/// The backend is delivered as an apt package like the touch panel (the TS backend was a git checkout).
 fn default_managers() -> Vec<(&'static str, Value)> {
     vec![
-        ("backend", json!({"git": "https://github.com/eliteSchwein/stream-overlord.git", "path": "$HOME/stream-overlord", "service": "stream-overlord", "user_service": true, "npm_install": true})),
+        ("backend", json!({"package": "streambot-backend", "service": "streambotbackend"})),
         ("touch", json!({"package": "streambot-touch", "service": "streambottouch"})),
         ("overlay", json!({"git": "https://github.com/eliteSchwein/streambot-local-overlay-frontend.git", "path": "$HOME/.local/share/streambot/stream-overlord-overlay", "reload": "overlay"})),
         ("admin", json!({"git": "https://github.com/eliteSchwein/streambot-local-admin-frontend.git", "path": "$HOME/.local/share/streambot/stream-overlord-admin", "reload": "admin"})),
@@ -742,7 +741,7 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_the_ts_managers() {
+    fn the_defaults_are_the_managers() {
         let _serial = SERIAL.blocking_lock();
         reset();
         let home = temp_home();
@@ -750,8 +749,8 @@ mod tests {
         let names: Vec<&str> = managers.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(&names[..6], ["backend", "touch", "overlay", "admin", "ollama", "piper"]);
         let backend = &managers[0].1;
-        assert_eq!((backend.user_service, backend.npm_install, backend.path.clone()), (true, true, Some(home.join("stream-overlord"))));
-        assert_eq!((manager_type(backend), manager_type(&managers[1].1), manager_type(&managers[4].1), manager_type(&managers[5].1)), ("git", "apt", "ollama", "piper"));
+        assert_eq!((backend.package.as_deref(), backend.service.as_deref(), backend.user_service, backend.npm_install, backend.path.clone()), (Some("streambot-backend"), Some("streambotbackend"), false, false, None));
+        assert_eq!((manager_type(backend), manager_type(&managers[1].1), manager_type(&managers[4].1), manager_type(&managers[5].1)), ("apt", "apt", "ollama", "piper"));
         reset();
         let _ = std::fs::remove_dir_all(&home);
     }
@@ -780,6 +779,7 @@ mod tests {
         let fake = Fake::install(vec![
             ("apt-get update", Ok("")),
             ("apt-cache policy streambot-touch", Ok("  Installed: 1.0\n  Candidate: 1.1\n")),
+            ("apt-cache policy streambot-backend", Err("apt-cache: not available")),
             ("apt list --upgradable", Ok("Listing...\nlibfoo/stable 2.0 amd64 [upgradable from: 1.0]\nstreambot-touch/stable 1.1 amd64 [upgradable from: 1.0]\n")),
             ("releases/latest", Err("curl: no network")),
             ("git", Err("git is not available")),
@@ -789,7 +789,7 @@ mod tests {
         assert_eq!((result["touch"]["current_version"].clone(), result["touch"]["latest_version"].clone()), (json!("1.0"), json!("1.1")));
         // The system list leaves out packages that a manager owns.
         assert_eq!(result["system"]["updates"], json!([{"package": "libfoo", "current_version": "1.0", "latest_version": "2.0"}]));
-        assert_eq!(result["backend"]["error"], "git is not available");
+        assert_eq!(result["backend"]["error"], "apt-cache: not available");
         assert_eq!((result["backend"]["update_available"].clone(), result["backend"]["checking"].clone()), (json!(false), json!(false)));
         assert_eq!(result["ollama"]["error"], "curl: no network");
         let keys: Vec<&String> = result.as_object().unwrap().keys().collect();
@@ -816,6 +816,26 @@ mod tests {
         assert_eq!(calls[0], "sudo -n apt-get install -y --only-upgrade -o APT::Status-Fd=1 streambot-touch");
         assert_eq!(calls.last().unwrap(), "sudo -n systemctl restart streambottouch");
         assert!(update_manager("nope").await.unwrap_err().contains("unknown update manager 'nope'"));
+        runner::set_runner(None);
+        let _ = std::fs::remove_dir_all(&home);
+        reset();
+    }
+
+    #[tokio::test]
+    async fn the_backend_updates_through_apt_and_restarts_its_system_service() {
+        let _serial = SERIAL.lock().await;
+        reset();
+        let home = temp_home();
+        let fake = Fake::install(vec![
+            ("apt-get install", Ok("")),
+            ("apt-cache policy streambot-backend", Ok("  Installed: 2.1\n  Candidate: 2.1\n")),
+            ("systemctl restart", Ok("")),
+        ]);
+        let result = update_manager("backend").await.unwrap();
+        assert_eq!((result["type"].clone(), result["current_version"].clone(), result["updating"].clone()), (json!("apt"), json!("2.1"), json!(false)));
+        let calls = fake.calls();
+        assert_eq!(calls[0], "sudo -n apt-get install -y --only-upgrade -o APT::Status-Fd=1 streambot-backend");
+        assert_eq!(calls.last().unwrap(), "sudo -n systemctl restart streambotbackend");
         runner::set_runner(None);
         let _ = std::fs::remove_dir_all(&home);
         reset();
