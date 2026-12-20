@@ -1,5 +1,5 @@
 //! Storage usage of the config folder and what lives in it (TS SystemStorageHelper,
-//! `system/storage`, `notify_system_storage_update`).
+//! `system/storage`, `notify_storage_update`).
 use crate::{abstracts::api::{api_error, FnApi}, config::{file::config_root, settings}, internal::runtime, server::{apis::register, registry}};
 use serde_json::{json, Value};
 use std::{path::{Path, PathBuf}, process::Command};
@@ -64,7 +64,7 @@ pub fn info() -> Value {
 /// TS `emitSystemStorageUpdate`; the sizes are read off the async threads.
 pub fn emit_update() {
     runtime::spawn(async {
-        if let Ok(info) = tokio::task::spawn_blocking(info).await { registry::notify("notify_system_storage_update", info); }
+        if let Ok(info) = tokio::task::spawn_blocking(info).await { registry::notify("notify_storage_update", info); }
     });
 }
 

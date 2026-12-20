@@ -21,7 +21,8 @@ impl Default for Components {
     fn default() -> Self {
         Self { data: json!({
             "cpu": {"temp": null}, "gpu": {"controllers": []}, "load": {},
-            "memory": {"total":0,"used":0,"available":0,"usage_percent":0},
+            "memory": {"total":0,"used":0,"available":0,"cached":0,"usage_percent":0},
+            "swap": {"total":0,"used":0,"available":0,"usage_percent":0},
             "storage": {"internal":null,"external":[]},
             "process": {"rss":0,"heap_total":0,"heap_used":0,"external":0,"array_buffers":0,"heap_usage_percent":0}
         }), last_cpu: None, static_at: None, storage_at: None }
@@ -66,14 +67,22 @@ fn temperature() -> Value {
     let max = values.iter().copied().reduce(f64::max);
     json!({"main": main, "max": max, "cores": values})
 }
-fn meminfo() -> Value {
-    let contents = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+/// `/proc/meminfo` as `(memory, swap)` in the payload shape of the TS `systeminformation` mapping.
+fn meminfo() -> (Value, Value) { memory_from(&fs::read_to_string("/proc/meminfo").unwrap_or_default()) }
+fn memory_from(contents: &str) -> (Value, Value) {
     let read = |key: &str| -> u64 {
         contents.lines().find(|s| s.starts_with(key)).and_then(|s| s.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) * 1024
     };
     let total = read("MemTotal:"); let available = read("MemAvailable:");
+    // MemAvailable already leaves out reclaimable cache, so total - available is the real usage.
     let used = total.saturating_sub(available);
-    json!({"total":total,"used":used,"available":available,"usage_percent":percent(used,total)})
+    let cached = read("Buffers:") + read("Cached:") + read("SReclaimable:");
+    let (swap_total, swap_free) = (read("SwapTotal:"), read("SwapFree:"));
+    let swap_used = swap_total.saturating_sub(swap_free);
+    (
+        json!({"total":total,"used":used,"available":available,"cached":cached,"usage_percent":percent(used,total)}),
+        json!({"total":swap_total,"used":swap_used,"available":swap_free,"usage_percent":percent(swap_used,swap_total)}),
+    )
 }
 fn process_memory() -> Value {
     let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -85,16 +94,15 @@ fn storage() -> Value {
     let mut internal = Value::Null;
     let mut external = Vec::new();
     // df -P returns one row per mounted filesystem; -B1 reports byte counts.
-    let output = match Command::new("df").args(["-B1","-P"]).output() { Ok(v) if v.status.success() => v, _ => return json!({"internal":null,"external":[]}) };
+    let output = match Command::new("df").args(["-B1","-P","-T"]).output() { Ok(v) if v.status.success() => v, _ => return json!({"internal":null,"external":[]}) };
     let output = String::from_utf8_lossy(&output.stdout);
     for line in output.lines().skip(1) {
+        // Filesystem, Type, 1-blocks, Used, Available, Capacity, Mounted on (the mount point may contain spaces).
         let fields: Vec<&str> = line.split_whitespace().collect();
-        if fields.len() < 6 { continue; }
-        let mount = fields[5];
-        let total: u64 = fields[1].parse().unwrap_or(0);
-        let used: u64 = fields[2].parse().unwrap_or(0);
-        let available: u64 = fields[3].parse().unwrap_or(0);
-        let item = json!({"fs":fields[0],"type":"","mount":mount,"total":total,"used":used,"available":available,"usage_percent":percent(used,total)});
+        if fields.len() < 7 { continue; }
+        let mount = fields[6..].join(" ");
+        let (total, used, available): (u64, u64, u64) = (fields[2].parse().unwrap_or(0), fields[3].parse().unwrap_or(0), fields[4].parse().unwrap_or(0));
+        let item = json!({"fs":fields[0],"type":fields[1],"mount":mount,"total":total,"used":used,"available":total.saturating_sub(used),"usage_percent":percent(used,used+available)});
         if mount == "/" { internal = item; }
         else if total > 0 && ["/mnt", "/media", "/run/media"].iter().any(|prefix| mount == *prefix || mount.starts_with(&format!("{prefix}/"))) { external.push(item); }
     }
@@ -116,7 +124,9 @@ fn collect() -> Value {
         locked.last_cpu = Some((total,idle));
         locked.data["load"] = json!({"currentLoad":load});
     }
-    locked.data["memory"] = meminfo();
+    let (memory, swap) = meminfo();
+    locked.data["memory"] = memory;
+    locked.data["swap"] = swap;
     locked.data["process"] = process_memory();
     if locked.storage_at.is_none_or(|at| now.duration_since(at)>=STORAGE_REFRESH) {
         locked.data["storage"] = storage();
@@ -153,4 +163,14 @@ pub async fn init() -> std::io::Result<tokio::task::JoinHandle<()>> {
         }
     }))
 }
-#[cfg(test)] mod tests { use super::*; #[test] fn percent_rounding(){ assert_eq!(percent(1,8),12.5); assert_eq!(percent(1,0),0.0); } }
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn percent_rounding(){ assert_eq!(percent(1,8),12.5); assert_eq!(percent(1,0),0.0); }
+    #[test] fn memory_and_swap_come_from_meminfo() {
+        let text = "MemTotal: 1000 kB\nMemFree: 100 kB\nMemAvailable: 400 kB\nBuffers: 10 kB\nCached: 200 kB\nSwapTotal: 200 kB\nSwapFree: 150 kB\nSReclaimable: 5 kB\n";
+        let (memory, swap) = memory_from(text);
+        assert_eq!(memory, json!({"total":1024000,"used":614400,"available":409600,"cached":220160,"usage_percent":60.0}));
+        assert_eq!(swap, json!({"total":204800,"used":51200,"available":153600,"usage_percent":25.0}));
+        assert_eq!(memory_from("MemTotal: 5 kB\n").1, json!({"total":0,"used":0,"available":0,"usage_percent":0.0}));
+    }
+}
