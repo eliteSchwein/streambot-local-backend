@@ -146,6 +146,8 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveawa
 - Every tool (git, apt, sudo, curl, npm, systemctl, bash install scripts) goes through `update/runner.rs`; the tests replace it, so no test ever starts one. `scripts/install_ollama.sh` and `scripts/install_tts.sh` are copied from the TS repo and found next to the binary or in the working directory.
 - Not smoke-tested: starting the backend runs `sudo -n apt-get update`, `git fetch/clone` and `curl` for real.
 - PORT-LINK(ollama): `restartOllama()` after an ollama update.
+- **Open decision for the owner:** the default `backend` manager still updates the TypeScript repository (`git pull`, `npm ci`, restart `stream-overlord`) and the startup check clones it into `$HOME/stream-overlord` when missing. What "update the backend" means for the Rust binary (cargo build, release download) is not decided; until then, set `[update_manager backend]` in the `.env` or ignore the entry.
+- The tests use a temp home (`TEST_HOME`), never the real one.
 - `config/value.rs` is the shared conf value parser (the audio one moved there).
 
 ## Media (`src/media/`)
@@ -153,6 +155,8 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveawa
 - Compression (`tune.rs`): video -> webm, image -> webp, audio -> opus in `compressed_assets/`, same encoder choice as TS (VP9, or AV1 via nvenc/amf/qsv/vaapi/svt/aom), alpha-aware VP9 for transparent videos. The tests use a fake ffmpeg.
 - The asset watcher (`init_watcher`) removes orphaned compressed copies, auto-compresses new files when `asset_tune.auto_compress_upload` is on and announces the library (bursts of events are handled once, 400 ms).
 - Deviations: TS `getGpu()` is an empty function, so its encoder probe throws and every TS compression fails; Rust reads the GPU vendors from `/sys/class/drm` instead. Deleting or moving the assets root itself is refused (TS would wipe the folder for `/`). Uploads stream to `compressed_assets/.uploads` (same file system, not the small `/tmp`) and are renamed into place. Names are no longer mangled to latin1.
+- With `auto_compress_upload` on, an upload is compressed by the upload path and by the watcher (same as TS); both are forced and can race on the output file.
+- Backup work folders and restore uploads use the system temp dir (`os.tmpdir()` in TS too).
 - Not ported here: `overlay/play_sound` (goes with the TTS/music player slice).
 
 ## TTS (`src/tts/`)

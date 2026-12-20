@@ -42,7 +42,15 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::defaul
 
 fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
 
-fn home() -> PathBuf { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")) }
+/// The tests never touch the real home (git checkouts, piper, ollama live below it).
+#[cfg(test)]
+static TEST_HOME: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn home() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = TEST_HOME.lock().unwrap_or_else(|e| e.into_inner()).clone() { return home; }
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
 
 // --- config ------------------------------------------------------------------------------------------------
 
@@ -86,6 +94,8 @@ fn normalize_config(raw: &Value) -> ManagerConfig {
 }
 
 /// The built-in managers; `[update_manager <name>]` sections are merged on top.
+/// PORT-LINK(update): `backend` still points at the TypeScript repository (git pull, `npm ci`, restart of
+/// `stream-overlord`). What updating the Rust backend means (cargo build, release download) is the owner's call.
 fn default_managers() -> Vec<(&'static str, Value)> {
     vec![
         ("backend", json!({"git": "https://github.com/eliteSchwein/stream-overlord.git", "path": "$HOME/stream-overlord", "service": "stream-overlord", "user_service": true, "npm_install": true})),
@@ -696,7 +706,15 @@ mod tests {
     /// The update state is global: the tests that use it run one after the other.
     static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-    fn reset() { *state() = State::default(); }
+    fn reset() { *state() = State::default(); *TEST_HOME.lock().unwrap() = None; }
+
+    /// A temp home for the test; `reset()` drops the override again.
+    fn temp_home() -> PathBuf {
+        let home = std::env::temp_dir().join(format!("streambot-update-home-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&home).unwrap();
+        *TEST_HOME.lock().unwrap() = Some(home.clone());
+        home
+    }
 
     #[test]
     fn apt_output_is_parsed() {
@@ -710,19 +728,28 @@ mod tests {
 
     #[test]
     fn paths_are_expanded_and_cleaned() {
-        assert_eq!(normalize_path("$HOME/x/../y"), home().join("y"));
-        assert_eq!(normalize_path("~"), home());
+        let _serial = SERIAL.blocking_lock();
+        reset();
+        let home = temp_home();
+        assert_eq!(normalize_path("$HOME/x/../y"), home.join("y"));
+        assert_eq!(normalize_path("~"), home);
+        reset();
         assert_eq!(normalize_path("/a/./b"), PathBuf::from("/a/b"));
     }
 
     #[test]
     fn the_defaults_are_the_ts_managers() {
+        let _serial = SERIAL.blocking_lock();
+        reset();
+        let home = temp_home();
         let managers = manager_configs();
         let names: Vec<&str> = managers.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(&names[..6], ["backend", "touch", "overlay", "admin", "ollama", "piper"]);
         let backend = &managers[0].1;
-        assert_eq!((backend.user_service, backend.npm_install, backend.path.clone()), (true, true, Some(home().join("stream-overlord"))));
+        assert_eq!((backend.user_service, backend.npm_install, backend.path.clone()), (true, true, Some(home.join("stream-overlord"))));
         assert_eq!((manager_type(backend), manager_type(&managers[1].1), manager_type(&managers[4].1), manager_type(&managers[5].1)), ("git", "apt", "ollama", "piper"));
+        reset();
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -745,6 +772,7 @@ mod tests {
     async fn a_check_reports_every_manager_and_keeps_failures_apart() {
         let _serial = SERIAL.lock().await;
         reset();
+        let home = temp_home();
         let fake = Fake::install(vec![
             ("apt-get update", Ok("")),
             ("apt-cache policy streambot-touch", Ok("  Installed: 1.0\n  Candidate: 1.1\n")),
@@ -764,6 +792,7 @@ mod tests {
         assert_eq!(&keys[..7], ["backend", "touch", "overlay", "admin", "ollama", "piper", "system"]);
         assert!(fake.calls().iter().any(|call| call == "sudo -n apt-get update -qq"));
         runner::set_runner(None);
+        let _ = std::fs::remove_dir_all(&home);
         reset();
     }
 
@@ -771,6 +800,7 @@ mod tests {
     async fn an_apt_manager_updates_and_verifies() {
         let _serial = SERIAL.lock().await;
         reset();
+        let home = temp_home();
         let fake = Fake::install(vec![
             ("apt-get install", Ok("pmstatus:streambot-touch:50.0:Unpacking streambot-touch")),
             ("apt-cache policy streambot-touch", Ok("  Installed: 1.1\n  Candidate: 1.1\n")),
@@ -783,6 +813,7 @@ mod tests {
         assert_eq!(calls.last().unwrap(), "sudo -n systemctl restart streambottouch");
         assert!(update_manager("nope").await.unwrap_err().contains("unknown update manager 'nope'"));
         runner::set_runner(None);
+        let _ = std::fs::remove_dir_all(&home);
         reset();
     }
 
@@ -790,12 +821,14 @@ mod tests {
     async fn a_failed_update_is_recorded_and_returned() {
         let _serial = SERIAL.lock().await;
         reset();
+        let home = temp_home();
         Fake::install(vec![("apt-get install", Err("Command failed (exit code 100): sudo"))]);
         let error = update_manager("touch").await.unwrap_err();
         assert!(error.contains("exit code 100"));
         let touch = status()["touch"].clone();
         assert_eq!((touch["updating"].clone(), touch["error"].clone(), touch.get("progress").cloned()), (json!(false), json!(error), None));
         runner::set_runner(None);
+        let _ = std::fs::remove_dir_all(&home);
         reset();
     }
 
@@ -803,6 +836,7 @@ mod tests {
     async fn update_all_updates_what_is_available_and_skips_the_rest() {
         let _serial = SERIAL.lock().await;
         reset();
+        let home = temp_home();
         let fake = Fake::install(vec![
             ("apt-get update", Ok("")),
             ("apt list --upgradable", Ok("Listing...\n")),
@@ -821,6 +855,7 @@ mod tests {
         assert!(!state().update_all);
         let _ = fake.calls();
         runner::set_runner(None);
+        let _ = std::fs::remove_dir_all(&home);
         reset();
     }
 }
