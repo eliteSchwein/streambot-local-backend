@@ -61,10 +61,13 @@ async fn overlay_pages(State(root): State<PathBuf>, request: Request<Body>, next
     }
 }
 
-// This endpoint intentionally omits authentication secrets.
-// Use Config::load() to read the same optional root .env as the backend.
-async fn public_config_endpoint() -> Json<Value> {
-    Json(json!({}))
+/// The installed admin and overlay clients read these legacy section names at startup.
+fn public_config(server: &ServerConfig) -> Value {
+    json!({
+        "websocket": {"port": server.wsport},
+        "webserver": {"port": server.restport},
+        "language": crate::config::settings::language(),
+    })
 }
 
 #[derive(Deserialize)]
@@ -218,10 +221,11 @@ pub async fn run(config: ServerConfig) -> std::io::Result<()> {
             }));
         }
     }
+    let browser_config = public_config(&config);
     let app = Router::new()
         .merge(api_router)
         .route("/status", get(|| async { respond(StatusCode::OK, status()) }))
-        .route("/config.json", get(public_config_endpoint))
+        .route("/config.json", get(move || async move { Json(browser_config) }))
         .route("/auth/twitch/control", get(twitch_auth_control))
         .route("/auth/twitch/message", get(twitch_auth_message))
         .route("/auth/twitch/callback", get(twitch_auth_callback))
@@ -239,6 +243,15 @@ pub async fn run(config: ServerConfig) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_config_advertises_the_actual_ports() {
+        let server = ServerConfig { restport: 18105, wsport: 18100 };
+        let payload = public_config(&server);
+        assert_eq!(payload["websocket"]["port"], 18100);
+        assert_eq!(payload["webserver"]["port"], 18105);
+        assert_eq!(payload.as_object().unwrap().len(), 3);
+    }
 
     #[tokio::test]
     async fn overlay_pages_are_rendered_and_other_files_served_plain() {
