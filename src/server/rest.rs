@@ -1,4 +1,4 @@
-use axum::{body::{to_bytes, Body}, extract::{DefaultBodyLimit, FromRequest, Multipart, Query}, http::{header, Method, Request, StatusCode}, response::{IntoResponse, Redirect}, routing::{get, post}, Router};
+use axum::{middleware::Next, body::{to_bytes, Body}, extract::{DefaultBodyLimit, FromRequest, Multipart, Query, State}, http::{header, Method, Request, StatusCode}, response::{IntoResponse, Redirect}, routing::{get, post}, Router};
 use serde::Deserialize;
 use crate::twitch::auth::{AuthKind, TwitchAuth};
 use std::{net::SocketAddr, path::PathBuf};
@@ -21,20 +21,45 @@ fn static_router() -> Router {
     let overlay = local_share.join("stream-overlord-overlay");
     let commander = local_share.join("stream-overlord-admin/dist");
 
-    // Serving paths from the original Express server; advanced HTML template expansion,
-    // dynamically generated CSS and uploads are NOT implemented yet.
+    // Serving paths from the original Express server. HTML pages of the overlay folder are
+    // rendered (includes, head tags, transparent background); dynamically generated CSS and
+    // uploads are not implemented yet.
+    let overlay_files = overlay_files(user_config.join("streambot-overlays"), user_config.join("assets"));
     Router::new()
+        .route("/", get(|| async { Redirect::temporary("/commander") }))
         .nest_service("/dist", ServeDir::new(overlay.join("dist")))
         .nest_service("/fonts", ServeDir::new(user_config.join("fonts")))
         .nest_service("/compressed", ServeDir::new(user_config.join("compressed_assets")))
         .nest_service("/remote-cache", ServeDir::new(user_config.join("remote-cache")))
         .nest_service("/commander", ServeDir::new(commander.clone())
             .fallback(ServeFile::new(commander.join("index.html"))))
-        .fallback_service(ServeDir::new(user_config.join("streambot-overlays"))
-            .html_as_default_extension(true)
-            .fallback(ServeDir::new(user_config.join("assets"))))
+        .fallback_service(overlay_files)
 }
 
+/// The overlay folder: rendered HTML pages first, then its plain files, then the assets.
+fn overlay_files(root: PathBuf, assets: PathBuf) -> Router {
+    Router::new()
+        .fallback_service(ServeDir::new(root.clone()).fallback(ServeDir::new(assets)))
+        .layer(axum::middleware::from_fn_with_state(root, overlay_pages))
+}
+
+/// TS `transparentHtmlStatic`: an HTML page of the overlay folder, or on to the plain files.
+async fn overlay_pages(State(root): State<PathBuf>, request: Request<Body>, next: Next) -> axum::response::Response {
+    if !matches!(*request.method(), Method::GET | Method::HEAD) { return next.run(request).await; }
+    let path = percent_encoding::percent_decode_str(request.uri().path()).decode_utf8_lossy().into_owned();
+    let rendered = tokio::task::spawn_blocking(move || crate::overlay::html::page(&root, &path)).await.ok().flatten();
+    match rendered {
+        None => next.run(request).await,
+        Some(Err(error)) => {
+            log::warn(&format!("failed to render html template: {error}"));
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        Some(Ok(html)) => {
+            let body = if *request.method() == Method::HEAD { String::new() } else { html };
+            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], body).into_response()
+        }
+    }
+}
 
 // This endpoint intentionally omits authentication secrets.
 // Use Config::load() to read the same optional root .env as the backend.
@@ -206,4 +231,32 @@ pub async fn run(config: ServerConfig) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     log::success(&format!("REST/static server listening on http://{addr}"));
     axum::serve(listener, app).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn overlay_pages_are_rendered_and_other_files_served_plain() {
+        let root = std::env::temp_dir().join(format!("streambot-rest-test-{}", uuid::Uuid::new_v4()));
+        let (overlays, assets) = (root.join("overlays"), root.join("assets"));
+        std::fs::create_dir_all(overlays.join("alerts")).unwrap();
+        std::fs::create_dir_all(&assets).unwrap();
+        std::fs::write(overlays.join("alerts/index.html"), "<body>alert</body>").unwrap();
+        std::fs::write(overlays.join("style.css"), "a{}").unwrap();
+        std::fs::write(assets.join("pic.txt"), "asset").unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, overlay_files(overlays, assets)).await });
+        let get = |path: &str| reqwest::get(format!("{base}{path}"));
+        let page = get("/alerts").await.unwrap();
+        assert_eq!(page.headers()["content-type"], "text/html; charset=utf-8");
+        let html = page.text().await.unwrap();
+        assert!(html.contains("data-controller=\"css\"") && html.contains("/dist/app.js") && html.contains("alert"), "{html}");
+        assert_eq!(get("/style.css").await.unwrap().text().await.unwrap(), "a{}");
+        assert_eq!(get("/pic.txt").await.unwrap().text().await.unwrap(), "asset");
+        assert_eq!(get("/nothing").await.unwrap().status(), 404);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

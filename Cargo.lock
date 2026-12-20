@@ -2267,6 +2267,7 @@ dependencies = [
  "notify",
  "obws",
  "owo-colors",
+ "percent-encoding",
  "rand 0.9.5",
  "redis",
  "regex",
