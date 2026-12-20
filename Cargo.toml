@@ -32,3 +32,5 @@ regex = "1"
 uuid = { version = "1", features = ["v4"] }
 chrono-tz = "0.10.4"
 percent-encoding = "2.3.2"
+sha2 = "0.11.3"
+base64 = "0.23.1"

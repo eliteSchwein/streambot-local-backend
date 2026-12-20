@@ -168,22 +168,41 @@ impl Registry {
             self.events.lock().unwrap().insert(method.to_owned());
         } else {
             // Save authoritative full state; do not clear it when a websocket disconnects.
-            self.snapshots.lock().unwrap().insert(method.to_owned(), data.clone());
+            self.snapshots.lock().unwrap().insert(state_key(method, &data), data.clone());
         }
         let _ = self.tx.send(Update { method: method.to_owned(), data, event });
     }
     pub fn snapshot(&self, method: &str) -> Option<Value> {
         self.snapshots.lock().unwrap().get(method).cloned()
     }
+    /// Every state of `method`: one, except for the named OBS notifies that have one per connection.
+    pub fn snapshots_of(&self, method: &str) -> Vec<Value> {
+        let snapshots = self.snapshots.lock().unwrap();
+        let mut states: Vec<(&String, &Value)> = snapshots.iter()
+            .filter(|(key, _)| key.as_str() == method || key.strip_prefix(method).is_some_and(|rest| rest.starts_with(':')))
+            .collect();
+        states.sort_by(|a, b| a.0.cmp(b.0));
+        states.into_iter().map(|(_, value)| value.clone()).collect()
+    }
     pub fn list(&self) -> Vec<String> {
         let mut keys: Vec<String> = KNOWN.iter().map(|method| (*method).to_owned()).collect();
-        keys.extend(self.snapshots.lock().unwrap().keys().cloned());
+        keys.extend(self.snapshots.lock().unwrap().keys().map(|key| key.split(':').next().unwrap_or(key).to_owned()));
         keys.extend(self.events.lock().unwrap().iter().cloned());
         keys.sort(); keys.dedup(); keys
     }
 }
 
 pub fn notify(method: &str, data: Value) { get().notify(method, data); }
+
+/// Key of the state a notification updates (TS `getStateCacheKey`): the named OBS notifies carry
+/// independent states per connection, everything else has one state per method.
+pub fn state_key(method: &str, data: &Value) -> String {
+    match method {
+        "notify_obs_scene_update_named" | "notify_obs_audio_update_named" =>
+            format!("{method}:{}", data.get("connection").map_or_else(|| "default".to_owned(), crate::macros::js::to_string)),
+        _ => method.to_owned(),
+    }
+}
 
 pub fn is_stateful(method: &str) -> bool { STATEFUL.contains(&method) }
 
@@ -238,6 +257,17 @@ mod tests {
         registry.notify("notify_music_update", json!([1]));
         assert_eq!(registry.snapshot("notify_music_update"), Some(json!([1])));
         assert!(is_stateful("notify_twitch_connection") && !is_stateful("notify_interaction"));
+    }
+    #[test] fn named_obs_states_are_kept_per_connection() {
+        let registry = get();
+        registry.notify("notify_obs_scene_update_named", json!({"connection": "main", "scenes": [1]}));
+        registry.notify("notify_obs_scene_update_named", json!({"connection": "second", "scenes": [2]}));
+        registry.notify("notify_obs_scene_update_named", json!({"connection": "main", "scenes": [3]}));
+        assert_eq!(registry.snapshots_of("notify_obs_scene_update_named"), [
+            json!({"connection": "main", "scenes": [3]}), json!({"connection": "second", "scenes": [2]})]);
+        assert!(registry.list().contains(&"notify_obs_scene_update_named".to_owned()));
+        assert_eq!(state_key("notify_obs_scene_update_named", &json!({})), "notify_obs_scene_update_named:default");
+        assert_eq!(state_key("notify_obs_scene_update", &json!({"connection": "x"})), "notify_obs_scene_update");
     }
     #[test] fn notification_has_no_id() {
         assert!(notification("notify_test", json!({}), false).get("id").is_none());

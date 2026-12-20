@@ -62,7 +62,7 @@ Verified with a mock EventSub server and unit tests; **not verified against live
 Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour), `database` (`awardEventRewards`, command costs, currency commands), `music` (MusicCommand), `giveaway` (GiveawayEnterCommand).
 Also: command panel APIs (`commands/list|read|edit|delete|move|toggle|exists|upload`), the `shield` API and the `command` macro channel.
 Channel points are ported (`twitch/channel_points/`: config files, panel APIs `channel_points/*`, `channel_point` macro channel, redemption + reward-update events with refunds/whispers, startup sync). User list (`user_list.rs`, `notify_twitch_user_list`, 30 s reconcile; currency payouts will read `user_list::payload()`) is ported. Not ported yet: `RandomClipsMediaApi` and the random-clip macro methods (PORT-LINK overlay), simulation fields (EventHelper), 
-Known gap: the registry keeps one snapshot per method; TS keys `notify_obs_scene_update_named` / `notify_obs_audio_update_named` per connection.
+The registry keeps one snapshot per `registry::state_key`: per method, except `notify_obs_scene_update_named` / `notify_obs_audio_update_named`, which are kept per OBS connection like in TS.
 
 ## Twitch migration checklist
 
@@ -76,9 +76,15 @@ Deviations from TS (deliberate): gift bombs are correlated by `community_gift_id
 
 Ported channels (`src/macros/`, `src/overlay/`, `src/system/power.rs`, `src/twitch/`): `macro`, `websocket`, `function` (random, random_color, dump_variables, sleep, strip_emojis, strip_urls, send_message, send_dm, reply, announce), `variable` (get, set, local_set with JS expression semantics), `format` (date, duration, case, truncate, replace, pad, number; Intl output built in for `en`/`de`, other locales format like `en`), `api_request`, `file`, `webhook`, `color_converter`, `effect`, `animation`, `overlay_variable`, `timer`, `system`, `twitch`, `channel_point`, `command`. Macro file APIs: `macro/{list,read,edit,delete,move,exists,create_folder,metadata,upload}`; the generic `config::managed::Folder` is meant for the other file based domains (auto macros, rotating scenes, overlay, assets).
 
-Not ported yet: channels `obs`, `audio`, `media`, `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `auto_macro`, `theme`, `ollama`, `currency`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro` (register them with `macros::tasks::register_function`); `macro/template_variables`, `macro/toggle_auto`; `rest` (TS never registered it).
+Not ported yet: channels `audio`, `media`, `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `auto_macro`, `theme`, `ollama`, `currency`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro` (register them with `macros::tasks::register_function`); `macro/template_variables`, `macro/toggle_auto`; `rest` (TS never registered it).
 
 Deviations: `format` for locales other than `de`/`en`; `JSON.stringify`-like number output (`js::number`); the `system` macro and `system/halt` never run in tests; `dump_variables` writes four-space JSON like TS.
+
+## OBS (`src/obs/`)
+
+Ported: all six APIs, the `obs` macro channel (any request, `reload_browser_sources`, `transition_source_filter`, screenshots, `set_media_path`), connections with 5 s reconnect, scene/audio data (canvas-aware, filters, groups), the `switching` marks, the `event_obs_*` macros and `notify_integrations_update` (`src/integrations.rs`, read-only view).
+obs-websocket is spoken directly (`obs/protocol.rs`, tokio-tungstenite) instead of through `obws`, so requests/replies pass through like in `obs-websocket-js`.
+Open: `updateSourceFilters()` and the rotating-scene stop on a program scene change wait for the sources and rotating-scene ports (PORT-LINK).
 
 ## Wire-surface inventory (TS `api/**` endpoints not yet in Rust)
 
@@ -99,7 +105,6 @@ Deviations: `format` for locales other than `de`/`en`; `JSON.stringify`-like num
 - **Macros** (2): `macro/template_variables`, `macro/toggle_auto`
 - **Music** (19): `music/back`, `music/delete`, `music/loop`, `music/loop_file`, `music/next`, `music/pause`, `music/play`, `music/play_song`, `music/playlist/delete`, `music/playlist`, `music/show`, `music/shuffle`, `music/songrequest/toggle`, `music/status`, `music/toggle_pause`, `music/volume`, `music/volume_relative`, `music/song-requests/remove`, `music/song-requests`
 - **Neopixel** (3): `neopixel/color`, `neopixel/add`, `neopixel/remove`
-- **Obs** (6): `obs/scenes`, `obs/add`, `obs/remove`, `obs/reload_browsers`, `obs/set_scene`, `obs`
 - **Ollama** (7): `ollama/changemodel`, `ollama/contextsize`, `ollama/direct`, `ollama/external`, `ollama/restart`, `ollama/toggle`, `ollama/vulkan/install`
 - **Overlay** (21): `ads`, `overlay/custom-style/download-compiled`, `overlay/custom-style/download`, `theme/edit_color`, `overlay/fonts/download`, `overlay/fonts/delete`, `overlay/fonts`, `overlay/create_folder`, `overlay/custom-style/delete`, `overlay/custom-style/exists`, `overlay/custom-style`, `overlay/custom-style/list`, `overlay/custom-style/save`, `overlay/delete`, `overlay/edit`, `overlay/list`, `overlay/move`, `overlay/read`, `overlay/play_sound`, `toggle_element`, `overlay/test_mode`
 - **Recovery** (2): `recovery/compress_assets`, `recovery/remove_event`

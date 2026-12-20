@@ -37,12 +37,18 @@ async fn send_json(socket: &mut WebSocket, value: Value) -> bool {
 }
 
 async fn send_state(socket: &mut WebSocket, method: &str, value: Value, sent: &mut HashMap<String, Value>) -> bool {
-    let (payload, partial) = if let Some(previous) = sent.get(method) {
+    let key = registry::state_key(method, &value);
+    let (payload, partial) = if let Some(previous) = sent.get(&key) {
         match registry::delta(previous, &value) { Some(d) => (d, true), None => return true }
     } else { (value.clone(), false) };
     let ok = send_json(socket, registry::notification(method, payload, partial)).await;
-    if ok { sent.insert(method.to_owned(), value); }
+    if ok { sent.insert(key, value); }
     ok
+}
+
+/// Drops the sent baselines of a method (all of its connections for the named OBS states).
+fn forget(sent: &mut HashMap<String, Value>, method: &str) {
+    sent.retain(|key, _| key != method && !key.strip_prefix(method).is_some_and(|rest| rest.starts_with(':')));
 }
 
 /// Connection-specific endpoint allowlist and last successfully sent baseline.
@@ -120,14 +126,14 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                                 if method == "register_endpoints" {
                                     for name in &names {
                                         if endpoints.insert(name.clone()) {
-                                            sent.remove(name);
-                                            if let Some(value) = registry::get().snapshot(name) {
+                                            forget(&mut sent, name);
+                                            for value in registry::get().snapshots_of(name) {
                                                 if !send_state(socket, name, value, &mut sent).await { return; }
                                             }
                                         }
                                     }
                                 } else {
-                                    for name in &names { endpoints.remove(name); sent.remove(name); }
+                                    for name in &names { endpoints.remove(name); forget(&mut sent, name); }
                                 }
                                 registered = registered || method == "register_endpoints";
                                 if registered {
@@ -176,7 +182,7 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                     // Catch up from the authoritative full snapshots, not stale queued diffs.
                     for method in &endpoints {
-                        if let Some(value) = registry::get().snapshot(method) {
+                        for value in registry::get().snapshots_of(method) {
                             if !send_state(socket, method, value, &mut sent).await { return; }
                         }
                     }

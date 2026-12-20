@@ -12,6 +12,8 @@ mod overlay;
 mod interactions;
 mod variables;
 mod reload;
+mod obs;
+mod integrations;
 
 use crate::{config::Config, internal::{log, state}};
 
@@ -42,6 +44,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     state::set_stage("loading_web_components");
     let mut servers = server::init(config)?;
 
+    state::set_stage("loading_integrations");
+    obs::init();
+    integrations::emit_update().await;
+
     state::set_stage("loading_variables");
     variables::init().await;
 
@@ -49,7 +55,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     macros::init().await;
     overlay::register_tasks();
     system::power::register_task();
+    obs::register_task();
     reload::register("macros", || Box::pin(macros::store::load()));
+    reload::register("obs", || Box::pin(obs::connect()));
+    reload::register("obs browsers", || Box::pin(obs::reload_default_browsers()));
 
     state::set_stage("loading_system_components");
     let system_updater = system::init().await?;
@@ -63,6 +72,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
         }
     };
 
+    // OBS is optional: failing to connect only means it is retried every 5 seconds.
+    state::set_stage("connecting_obs");
+    obs::connect().await;
+
     state::set_stage("starting_schedulers");
     overlay::init();
     interactions::init();
@@ -71,6 +84,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     log::success("backend is ready");
     state::set_ready(true);
     state::set_stage("finished");
+    obs::reload_default_browsers().await;
     reload::lifecycle("event_system_poweron").await;
 
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

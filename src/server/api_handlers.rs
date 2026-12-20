@@ -16,5 +16,6 @@ pub fn register_all() -> Result<(), String> {
     crate::twitch::register_apis()?;
     crate::system::power::register_apis()?;
     crate::overlay::register_apis()?;
+    crate::obs::api::register_apis()?;
     Ok(())
 }
