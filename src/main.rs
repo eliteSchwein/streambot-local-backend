@@ -16,6 +16,7 @@ mod connection;
 mod cloud;
 mod audio;
 mod media;
+mod music;
 mod tts;
 mod update;
 mod database;
@@ -141,6 +142,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     macros::auto::init();
     macros::auto::start();
     reload::register("auto macros", || Box::pin(async { macros::auto::init(); }));
+
+    state::set_stage("starting_music_player");
+    music::load_config();
+    music::start_player(true).await;
 
     state::set_stage("updating_event_index");
     events::update_configured_index().await;

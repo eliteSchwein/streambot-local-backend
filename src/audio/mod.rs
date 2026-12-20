@@ -487,7 +487,7 @@ pub async fn send_update(force_outputs: bool) {
     use std::sync::atomic::Ordering::SeqCst;
     if UPDATE_RUNNING.swap(true, SeqCst) { UPDATE_PENDING.store(true, SeqCst); return; }
     let _ = tokio::join!(sink::refresh_volumes(), refresh_outputs(force_outputs));
-    // PORT-LINK(music): updateMusicVolumeFromAudio(audioData) once the music player exists.
+    crate::music::update_volume_from_audio(&data()).await;
     notify_update();
     notify_outputs();
     UPDATE_RUNNING.store(false, SeqCst);

@@ -460,7 +460,7 @@ async fn send_changed_update() {
     let changed = refresh_volumes().await;
     refresh_outputs(true).await;
     if changed {
-        // PORT-LINK(music): updateMusicVolumeFromAudio(audioData)
+        crate::music::update_volume_from_audio(&super::data()).await;
         notify_update();
     }
     if super::outputs().to_string() != previous { notify_outputs(); }
