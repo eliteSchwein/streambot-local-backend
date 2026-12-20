@@ -100,7 +100,7 @@ impl TwitchClient {
     }
 
     /// After a 401: refresh the token that was used (TS `RefreshingAuthProvider`). Returns whether
-    /// a new token is available. Without a client secret nothing can be refreshed.
+    /// a new token is available. Tokens are renewed by the cloud.
     async fn refresh_token(&self, message_auth: bool) -> bool {
         let kind = if message_auth && self.message_token.lock().unwrap().is_some() { AuthKind::Message } else { AuthKind::Control };
         if !self.auth.can_refresh() { return false; }

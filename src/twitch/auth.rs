@@ -25,14 +25,13 @@ pub struct StoredToken {
 pub struct TwitchAuth {
     path: PathBuf,
     pub client_id: String,
-    pub client_secret: String,
     pub cloud_url: String,
 }
 
 impl TwitchAuth {
     pub fn new(config: &crate::config::TwitchConfig, cloud: &crate::config::CloudConfig) -> Self {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-        Self { path: home.join(".config/streambot/integrations.json"), client_id: config.client_id.clone(), client_secret: config.client_secret.clone(), cloud_url: cloud.url.trim_end_matches('/').to_owned() }
+        Self { path: home.join(".config/streambot/integrations.json"), client_id: config.client_id.clone(), cloud_url: cloud.url.trim_end_matches('/').to_owned() }
     }
     pub async fn load(&mut self) -> Result<()> {
         let contents = match tokio::fs::read_to_string(&self.path).await {
@@ -60,7 +59,6 @@ impl TwitchAuth {
                 self.client_id = id.to_owned();
             }
         }
-        if let Some(secret) = twitch["client_secret"].as_str().or_else(|| twitch["clientSecret"].as_str()) { if !secret.is_empty() { self.client_secret = secret.into(); } }
         Ok(())
     }
     pub async fn token(&self, kind: AuthKind) -> Result<Option<StoredToken>> {
@@ -137,9 +135,8 @@ impl TwitchAuth {
         Ok(())
     }
 
-    /// TS `RefreshingAuthProvider` is only used when a client secret is configured;
-    /// without one the stored token is used as is (re-authorize through the cloud broker).
-    pub fn can_refresh(&self) -> bool { !self.client_secret.trim().is_empty() }
+    /// Tokens are renewed by the cloud broker: this backend never holds an OAuth client secret.
+    pub fn can_refresh(&self) -> bool { !self.cloud_url.is_empty() }
 
     /// The stored token, refreshed first if it has expired and refreshing is possible.
     pub async fn usable_token(&self, kind: AuthKind) -> Result<Option<StoredToken>> {
@@ -151,23 +148,19 @@ impl TwitchAuth {
         Ok(Some(token))
     }
 
-    /// Redeems the refresh token (`grant_type=refresh_token`) and stores the result in
-    /// integrations.json (TS `provider.onRefresh` -> `writeToken`: the user id/login are kept).
+    /// Asks the cloud to redeem the refresh token (`POST /api/v1/twitch/refresh/{control|message}`) and
+    /// stores the answer in integrations.json (the user id/login are kept).
     pub async fn refresh(&self, kind: AuthKind, token: &StoredToken) -> Result<StoredToken> {
-        if !self.can_refresh() { bail!("Twitch {} token cannot be refreshed without a client_secret", kind.as_str()) }
+        if !self.can_refresh() { bail!("Twitch {} token cannot be refreshed without a cloud url", kind.as_str()) }
         if token.refresh_token.is_empty() { bail!("Twitch {} auth has no refresh token", kind.as_str()) }
-        let client_id = token.client_id.as_deref().filter(|id| !id.is_empty()).unwrap_or(&self.client_id);
         let response = HttpClient::builder().timeout(std::time::Duration::from_secs(15)).build()?
-            .post(token_url())
-            .form(&[("grant_type", "refresh_token"), ("refresh_token", token.refresh_token.as_str()),
-                    ("client_id", client_id), ("client_secret", self.client_secret.as_str())])
+            .post(format!("{}/api/v1/twitch/refresh/{}", self.cloud_url, kind.as_str()))
+            .json(&json!({"refresh_token": token.refresh_token}))
             .send().await?;
         let status = response.status();
         let body: Value = response.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
-            bail!("Twitch token refresh HTTP {status}: {}", body["message"].as_str().unwrap_or("refresh failed"));
-        }
-        let refreshed = apply_refresh(token, &body, client_id, now_ms())?;
+        if !status.is_success() { bail!("Cloud token refresh failed (HTTP {status})"); }
+        let refreshed = apply_refresh(token, &body, &self.client_id, now_ms())?;
         let (stored, name) = (serde_json::to_value(&refreshed)?, kind.as_str());
         crate::config::integrations::update(|root| {
             let twitch = root.entry("twitch").or_insert_with(|| json!({}));
@@ -188,12 +181,6 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// `STREAMBOT_TWITCH_TOKEN_URL` is a test hook; production always uses Twitch.
-fn token_url() -> String {
-    std::env::var("STREAMBOT_TWITCH_TOKEN_URL").ok().filter(|url| !url.trim().is_empty())
-        .unwrap_or_else(|| "https://id.twitch.tv/oauth2/token".to_owned())
-}
-
 /// Twurple: a token with no (or zero) `expiresIn` never expires.
 pub fn is_expired(token: &StoredToken, now_ms: u64) -> bool {
     match (token.expires_in, token.obtainment_timestamp) {
@@ -202,14 +189,15 @@ pub fn is_expired(token: &StoredToken, now_ms: u64) -> bool {
     }
 }
 
-/// The stored token after a successful refresh response; identity fields carry over.
-fn apply_refresh(old: &StoredToken, response: &Value, client_id: &str, now_ms: u64) -> Result<StoredToken> {
+/// The stored token after a successful cloud refresh answer; identity fields carry over.
+fn apply_refresh(old: &StoredToken, response: &Value, fallback_client_id: &str, now_ms: u64) -> Result<StoredToken> {
+    let client_id = response["client_id"].as_str().filter(|id| !id.is_empty()).or(old.client_id.as_deref().filter(|id| !id.is_empty())).unwrap_or(fallback_client_id);
     let access_token = response["access_token"].as_str().filter(|t| !t.is_empty()).context("refresh response has no access token")?;
     Ok(StoredToken {
         access_token: access_token.to_owned(),
         refresh_token: response["refresh_token"].as_str().filter(|t| !t.is_empty()).unwrap_or(&old.refresh_token).to_owned(),
         expires_in: response["expires_in"].as_u64().or(old.expires_in),
-        obtainment_timestamp: Some(now_ms),
+        obtainment_timestamp: Some(response["obtainment_timestamp"].as_u64().unwrap_or(now_ms)),
         scope: response["scope"].as_array()
             .map(|scopes| scopes.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect())
             .unwrap_or_else(|| old.scope.clone()),
@@ -254,8 +242,17 @@ mod tests {
     }
 
     #[test]
-    fn refresh_requires_a_client_secret() {
-        let auth = TwitchAuth { path: "x".into(), client_id: "c".into(), client_secret: " ".into(), cloud_url: String::new() };
+    fn refresh_needs_the_cloud() {
+        let mut auth = TwitchAuth { path: "x".into(), client_id: "c".into(), cloud_url: String::new() };
         assert!(!auth.can_refresh());
+        auth.cloud_url = "https://cloud".into();
+        assert!(auth.can_refresh());
+    }
+
+    #[test]
+    fn the_cloud_answer_sets_the_obtainment_time() {
+        let response = json!({"client_id": "cc", "access_token": "new", "refresh_token": "r2", "expires_in": 100, "obtainment_timestamp": 7_000, "scope": ["x"], "auth_type": "control"});
+        let refreshed = apply_refresh(&token(Some(1), Some(1)), &response, "fallback", 9).unwrap();
+        assert_eq!((refreshed.obtainment_timestamp, refreshed.client_id.as_deref()), (Some(7_000), Some("cc")));
     }
 }
