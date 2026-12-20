@@ -1,15 +1,36 @@
 use axum::{
-    extract::ws::{Message, WebSocket, WebSocketUpgrade},
+    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, ConnectInfo},
     response::Response,
     routing::any,
     Router,
 };
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, net::SocketAddr};
-use crate::{config::ServerConfig, internal::log, status};
+use std::{collections::{BTreeMap, HashMap, HashSet}, net::SocketAddr, sync::{LazyLock, Mutex}, time::Duration};
+use crate::{config::ServerConfig, internal::{log, state}, status};
 use super::{registry, rpc};
 
-async fn upgrade(ws: WebSocketUpgrade) -> Response { ws.on_upgrade(handle_socket) }
+/// TS `connectionEndpoints`: the endpoints every registered client listens to, by `ip:port`.
+static CONNECTIONS: LazyLock<Mutex<BTreeMap<String, Vec<String>>>> = LazyLock::new(Default::default);
+/// `disconnect_connection` requests (the client id to drop) for the connection loops.
+static DISCONNECTS: LazyLock<tokio::sync::broadcast::Sender<String>> = LazyLock::new(|| tokio::sync::broadcast::channel(16).0);
+
+/// Tells the panels who is connected (TS `notify_connection`).
+fn publish_connections() {
+    let connections = CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    registry::notify("notify_connection", json!(connections));
+}
+
+/// TS `notify_disconnect`: the reason travels with a random id, then the socket closes.
+async fn refuse(socket: &mut WebSocket, reason: &str) {
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    let id = rand::random::<u32>() % 10_000;
+    let _ = send_json(socket, json!({"jsonrpc": "2.0", "method": "notify_disconnect", "params": {"reason": reason}, "id": id})).await;
+    let _ = socket.send(Message::Close(None)).await;
+}
+
+async fn upgrade(ws: WebSocketUpgrade, ConnectInfo(peer): ConnectInfo<SocketAddr>) -> Response {
+    ws.on_upgrade(move |socket| handle_socket(socket, peer.to_string()))
+}
 
 async fn send_json(socket: &mut WebSocket, value: Value) -> bool {
     socket.send(Message::Text(value.to_string().into())).await.is_ok()
@@ -25,11 +46,28 @@ async fn send_state(socket: &mut WebSocket, method: &str, value: Value, sent: &m
 }
 
 /// Connection-specific endpoint allowlist and last successfully sent baseline.
-async fn handle_socket(mut socket: WebSocket) {
+async fn handle_socket(mut socket: WebSocket, client: String) {
+    if !*state::BACKEND_READY.read().unwrap() {
+        log::debug(&format!("connection denied, backend not ready: {client}"));
+        refuse(&mut socket, &state::unready_message()).await;
+        return;
+    }
+    log::notice(&format!("new client connected: {client}"));
+    serve(&mut socket, &client).await;
+    log::debug(&format!("client disconnected: {client}"));
+    if CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).remove(&client).is_some() { publish_connections(); }
+}
+
+async fn serve(socket: &mut WebSocket, client: &str) {
+    let mut disconnects = DISCONNECTS.subscribe();
+    // A client that does not register within a second is dropped.
+    let registration_deadline = tokio::time::sleep(Duration::from_secs(1));
+    tokio::pin!(registration_deadline);
+    let mut registered = false;
     let mut updates = registry::get().subscribe();
     let mut endpoints = HashSet::<String>::new();
     let mut sent = HashMap::<String, Value>::new();
-    if !send_json(&mut socket, rpc::notification("status", status())).await { return; }
+    if !send_json(socket, rpc::notification("status", status())).await { return; }
     loop {
         tokio::select! {
             packet = socket.recv() => match packet {
@@ -37,6 +75,11 @@ async fn handle_socket(mut socket: WebSocket) {
                     let incoming = serde_json::from_str::<Value>(text.as_str());
                     if let Ok(request) = &incoming {
                         if let Some(method) = request.get("method").and_then(Value::as_str) {
+                            if method == "disconnect_connection" {
+                                let target = request.get("params").and_then(|params| params.get("client")).and_then(Value::as_str).unwrap_or_default().to_owned();
+                                let _ = DISCONNECTS.send(target);
+                                continue;
+                            }
                             if matches!(method, "register_endpoints" | "unregister_endpoints") {
                                 let id = request.get("id").cloned();
                                 // Accept both legacy positional parameters and named JSON-RPC parameters:
@@ -51,56 +94,82 @@ async fn handle_socket(mut socket: WebSocket) {
                                     && id.as_ref().is_none_or(|id| id.is_null() || id.is_string() || id.is_number());
                                 if !valid_request {
                                     if let Some(id) = id {
-                                        if !send_json(&mut socket, rpc::error(id, -32600, "Invalid Request")).await { break; }
+                                        if !send_json(socket, rpc::error(id, -32600, "Invalid Request")).await { break; }
                                     }
                                     continue;
                                 }
-                                let Some(names) = list.filter(|list| list.iter().all(Value::is_string)) else {
+                                let Some(names) = list.filter(|list| list.iter().all(Value::is_string) && (method == "unregister_endpoints" || !list.is_empty())) else {
+                                    if method == "register_endpoints" {
+                                        log::warn(&format!("client disconnected: {client} reason: invalid registration!"));
+                                        refuse(socket, "array of endpoints required!").await;
+                                        return;
+                                    }
                                     if let Some(id) = id {
-                                        if !send_json(&mut socket, rpc::error(id, -32602, "Invalid params")).await { break; }
+                                        if !send_json(socket, rpc::error(id, -32602, "Invalid params")).await { break; }
                                     }
                                     continue;
                                 };
-                                let all = names.iter().any(|v| v.as_str() == Some("all"));
-                                let names: Vec<String> = if all { registry::get().list() } else {
-                                    names.iter().filter_map(Value::as_str).filter(|s| s.starts_with("notify_")).map(str::to_owned).collect()
-                                };
+                                let known = registry::get().list();
+                                let all = names.first().and_then(Value::as_str) == Some("all");
+                                let requested: Vec<String> = if all { known.clone() } else { names.iter().filter_map(Value::as_str).map(str::to_owned).collect() };
+                                let (names, invalid): (Vec<String>, Vec<String>) = requested.into_iter().partition(|name| known.contains(name));
+                                if method == "register_endpoints" && !invalid.is_empty() {
+                                    let id = rand::random::<u32>() % 10_000;
+                                    if !send_json(socket, json!({"jsonrpc": "2.0", "method": "notify_warn", "params": {"reason": "invalid endpoints detected", "endpoints": invalid}, "id": id})).await { break; }
+                                }
                                 if method == "register_endpoints" {
                                     for name in &names {
                                         if endpoints.insert(name.clone()) {
                                             sent.remove(name);
                                             if let Some(value) = registry::get().snapshot(name) {
-                                                if !send_state(&mut socket, name, value, &mut sent).await { return; }
+                                                if !send_state(socket, name, value, &mut sent).await { return; }
                                             }
                                         }
                                     }
                                 } else {
                                     for name in &names { endpoints.remove(name); sent.remove(name); }
                                 }
+                                registered = registered || method == "register_endpoints";
+                                if registered {
+                                    CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).insert(client.to_owned(), { let mut list: Vec<String> = endpoints.iter().cloned().collect(); list.sort(); list });
+                                    publish_connections();
+                                }
                                 if let Some(id) = id {
-                                    if !send_json(&mut socket, rpc::success(id, json!({"endpoints": endpoints.iter().collect::<Vec<_>>() }))).await { break; }
+                                    if !send_json(socket, rpc::success(id, json!({"endpoints": endpoints.iter().collect::<Vec<_>>() }))).await { break; }
                                 }
                                 continue;
                             }
                         }
                     }
                     if let Some(reply) = rpc::handle_text_async(text.as_str()).await {
-                        if !send_json(&mut socket, reply).await { break; }
+                        if !send_json(socket, reply).await { break; }
                     }
                 }
                 Some(Ok(Message::Binary(_))) => {
-                    if !send_json(&mut socket, rpc::error(Value::Null, -32700, "Parse error")).await { break; }
+                    if !send_json(socket, rpc::error(Value::Null, -32700, "Parse error")).await { break; }
                 }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                 Some(Ok(_)) => {},
             },
+            _ = &mut registration_deadline, if !registered => {
+                log::warn(&format!("client disconnected: {client} reason: not registered in time!"));
+                refuse(socket, "not registered in time!").await;
+                return;
+            }
+            target = disconnects.recv() => {
+                if target.is_ok_and(|target| target == client) {
+                    log::warn(&format!("client disconnected: {client} reason: disconnect message!"));
+                    refuse(socket, "disconnect message!").await;
+                    return;
+                }
+            }
             update = updates.recv() => match update {
                 Ok(event) => {
                     if !endpoints.contains(&event.method) { continue; }
                     let delivered = if event.event {
-                        send_json(&mut socket, rpc::notification(&event.method, event.data)).await
+                        send_json(socket, rpc::notification(&event.method, event.data)).await
                     } else {
-                        send_state(&mut socket, &event.method, event.data, &mut sent).await
+                        send_state(socket, &event.method, event.data, &mut sent).await
                     };
                     if !delivered { break; }
                 }
@@ -108,7 +177,7 @@ async fn handle_socket(mut socket: WebSocket) {
                     // Catch up from the authoritative full snapshots, not stale queued diffs.
                     for method in &endpoints {
                         if let Some(value) = registry::get().snapshot(method) {
-                            if !send_state(&mut socket, method, value, &mut sent).await { return; }
+                            if !send_state(socket, method, value, &mut sent).await { return; }
                         }
                     }
                 }
@@ -119,10 +188,62 @@ async fn handle_socket(mut socket: WebSocket) {
     // Subscriptions and sent-state are dropped with this connection.
 }
 
+fn router() -> Router { Router::new().route("/", any(upgrade)).route("/ws", any(upgrade)) }
+
 pub async fn run(config: ServerConfig) -> std::io::Result<()> {
-    let app = Router::new().route("/", any(upgrade)).route("/ws", any(upgrade));
+    let app = router();
     let addr = SocketAddr::from(([0,0,0,0], config.wsport));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     log::success(&format!("JSON-RPC WebSocket server listening on ws://{addr}"));
-    axum::serve(listener, app).await
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message as Wire;
+
+    async fn connect() -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+        state::set_ready(true);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router().into_make_service_with_connect_info::<SocketAddr>()).await });
+        tokio_tungstenite::connect_async(format!("ws://{address}/")).await.unwrap().0
+    }
+
+    /// The next JSON message that is not the initial `status`.
+    async fn next(socket: &mut (impl StreamExt<Item = Result<Wire, tokio_tungstenite::tungstenite::Error>> + Unpin)) -> Value {
+        loop {
+            let Some(Ok(Wire::Text(text))) = socket.next().await else { return Value::Null };
+            let value: Value = serde_json::from_str(text.as_str()).unwrap();
+            if value["method"] != "status" { return value; }
+        }
+    }
+
+    #[tokio::test]
+    async fn clients_that_do_not_register_are_dropped() {
+        let mut socket = connect().await;
+        let message = next(&mut socket).await;
+        assert_eq!((message["method"].clone(), message["params"]["reason"].clone()), (json!("notify_disconnect"), json!("not registered in time!")));
+    }
+
+    #[tokio::test]
+    async fn registration_needs_endpoints_and_reports_unknown_ones() {
+        let mut empty = connect().await;
+        empty.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":[]}"#)).await.unwrap();
+        assert_eq!(next(&mut empty).await["params"]["reason"], "array of endpoints required!");
+
+        let mut socket = connect().await;
+        socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_timer","notify_connection","notify_bogus"],"id":1}"#)).await.unwrap();
+        let warning = next(&mut socket).await;
+        assert_eq!((warning["method"].clone(), warning["params"]["endpoints"].clone()), (json!("notify_warn"), json!(["notify_bogus"])));
+        let reply = next(&mut socket).await;
+        assert_eq!(reply["result"]["endpoints"].as_array().map(|list| list.len()), Some(2));
+        let connections = loop {
+            let message = next(&mut socket).await;
+            if message["method"] == "notify_connection" { break message; }
+        };
+        assert!(connections.get("params").is_some());
+    }
 }
