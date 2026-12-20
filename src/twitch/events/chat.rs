@@ -20,7 +20,7 @@ pub(super) const MESSAGE_CONFIG: &str = "event_twitch_message";
 fn null_if_missing(value: &Value) -> Value { if value.is_null() { Value::Null } else { value.clone() } }
 
 /// `{set_id: id}` of a badge list, like Twurple's `badges`.
-fn badges(list: &Value) -> Value {
+pub(super) fn badges(list: &Value) -> Value {
     Value::Object(list.as_array().into_iter().flatten()
         .filter_map(|badge| Some((badge["set_id"].as_str()?.to_owned(), badge["id"].clone()))).collect())
 }

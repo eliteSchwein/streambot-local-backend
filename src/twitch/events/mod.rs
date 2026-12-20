@@ -15,6 +15,7 @@
 use super::{client::TwitchClient, data, permissions, shield, sub_months, users, eventsub::{self, Notification, Subscription}};
 use futures_util::future::BoxFuture;
 
+mod channel;
 mod chat;
 mod notice;
 use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros};
@@ -44,6 +45,8 @@ struct Event {
     /// Twitch payload field -> Twurple property, for timestamps (Twurple hands out `Date`s,
     /// which the macro sanitizer turns into `toISOString()` strings).
     dates: Fields,
+    /// Adds what the plain field mapping cannot express (nested objects).
+    extra: Option<fn(&Value, &mut Map<String, Value>)>,
     /// TS `logRegular` line of the handler.
     log: fn(&Value) -> String,
     /// Runs after the log line, before the shield check: `(primary channel name, event object)`.
@@ -74,6 +77,11 @@ enum Condition {
 
 const BROADCASTER: Fields = &[("broadcaster_user_id", "broadcasterId"), ("broadcaster_user_login", "broadcasterName"), ("broadcaster_user_name", "broadcasterDisplayName")];
 const USER: Fields = &[("user_id", "userId"), ("user_login", "userName"), ("user_name", "userDisplayName")];
+const GOAL: Fields = &[("id", "id"), ("type", "type"), ("current_amount", "currentAmount"), ("target_amount", "targetAmount")];
+/// Charity events name the broadcaster without `user`.
+const CHARITY_BROADCASTER: Fields = &[("broadcaster_id", "broadcasterId"), ("broadcaster_login", "broadcasterName"), ("broadcaster_name", "broadcasterDisplayName")];
+const CHARITY: Fields = &[("charity_name", "charityName"), ("charity_description", "charityDescription"), ("charity_logo", "charityLogo"), ("charity_website", "charityWebsite")];
+const HOST: Fields = &[("host_broadcaster_user_id", "hostBroadcasterId"), ("host_broadcaster_user_login", "hostBroadcasterName"), ("host_broadcaster_user_name", "hostBroadcasterDisplayName")];
 const MODERATOR: Fields = &[("moderator_user_id", "moderatorId"), ("moderator_user_login", "moderatorName"), ("moderator_user_name", "moderatorDisplayName")];
 
 fn text<'a>(event: &'a Value, key: &str) -> &'a str { event[key].as_str().unwrap_or_default() }
@@ -81,7 +89,7 @@ fn text<'a>(event: &'a Value, key: &str) -> &'a str { event[key].as_str().unwrap
 /// Defaults of TS `BaseEvent`: `eventLimit = 25`, `eventCooldown = 5`.
 const fn event(name: &'static str, config_name: &'static str, kind: &'static str, fields: &'static [Fields],
                dates: Fields, log: fn(&Value) -> String) -> Event {
-    Event { name, config_name, kind, notice_type: None, version: "1", limit: 25, cooldown: 5, condition: Condition::Broadcaster, fields, dates, log, effect: None, refresh_stream: false, monetization: false, should_handle: None, handler: None }
+    Event { name, config_name, kind, notice_type: None, version: "1", limit: 25, cooldown: 5, condition: Condition::Broadcaster, fields, dates, extra: None, log, effect: None, refresh_stream: false, monetization: false, should_handle: None, handler: None }
 }
 
 const EVENTS: &[Event] = &[
@@ -122,6 +130,29 @@ const EVENTS: &[Event] = &[
         ..event("CommunitySub", "event_twitch_community_sub", "channel.chat.notification", &[], &[], |_| String::new()) },
     Event { notice_type: Some(notice::RAID), condition: Condition::ChatUser, handler: Some(notice::raid),
         ..event("Raid", "event_twitch_raid", "channel.chat.notification", &[], &[], |_| String::new()) },
+    Event { condition: Condition::OwnUser, ..event("UserUpdate", "event_twitch_user_update", "user.update", &[USER], &[], |_| "user update".into()) },
+    event("ChannelGoalBegin", "event_twitch_goal_begin", "channel.goal.begin", &[BROADCASTER, GOAL], &[("started_at", "startDate")], |_| "goal begin".into()),
+    event("ChannelGoalProgress", "event_twitch_goal_progress", "channel.goal.progress", &[BROADCASTER, GOAL], &[("started_at", "startDate")], |_| "goal progress".into()),
+    event("ChannelGoalEnd", "event_twitch_goal_end", "channel.goal.end", &[BROADCASTER, GOAL], &[("started_at", "startDate"), ("ended_at", "endDate")], |_| "goal end".into()),
+    Event { extra: Some(channel::charity_amounts), ..event("ChannelCharityDonation", "event_twitch_charity_donation", "channel.charity_campaign.donate",
+        &[CHARITY_BROADCASTER, CHARITY, &[("campaign_id", "campaignId"), ("user_id", "donorId"), ("user_login", "donorName"), ("user_name", "donorDisplayName")]], &[], |_| "charity donation".into()) },
+    Event { extra: Some(channel::charity_amounts), ..event("ChannelCharityCampaignStart", "event_twitch_charity_campaign_start", "channel.charity_campaign.start",
+        &[CHARITY_BROADCASTER, CHARITY, &[("id", "id")]], &[("started_at", "startDate")], |_| "charity campaign start".into()) },
+    Event { extra: Some(channel::charity_amounts), ..event("ChannelCharityCampaignProgress", "event_twitch_charity_campaign_progress", "channel.charity_campaign.progress",
+        &[CHARITY_BROADCASTER, CHARITY, &[("id", "id")]], &[], |_| "charity campaign progress".into()) },
+    Event { extra: Some(channel::charity_amounts), ..event("ChannelCharityCampaignStop", "event_twitch_charity_campaign_stop", "channel.charity_campaign.stop",
+        &[CHARITY_BROADCASTER, CHARITY, &[("id", "id")]], &[("stopped_at", "endDate")], |_| "charity campaign stop".into()) },
+    Event { version: "2", handler: Some(channel::channel_update), ..event("ChannelUpdateEvent", "event_twitch_channel_update", "channel.update", &[], &[], |_| String::new()) },
+    Event { limit: 50, cooldown: 0, notice_type: Some("announcement"), condition: Condition::ChatUser, should_handle: Some(channel::announcement_should_handle), handler: Some(channel::announcement),
+        ..event("Announcement", channel::ANNOUNCEMENT_CONFIG, "channel.chat.notification", &[], &[], |_| String::new()) },
+    Event { limit: 50, cooldown: 0, notice_type: Some("shared_chat_announcement"), condition: Condition::ChatUser, should_handle: Some(channel::announcement_should_handle), handler: Some(channel::announcement),
+        ..event("Announcement", channel::ANNOUNCEMENT_CONFIG, "channel.chat.notification", &[], &[], |_| String::new()) },
+    Event { extra: Some(channel::add_participants), handler: Some(channel::shared_chat_session),
+        ..event("ChannelSharedChatSession", "event_twitch_sharedchat_start", "channel.shared_chat.begin", &[BROADCASTER, HOST, &[("session_id", "sessionId")]], &[], |_| String::new()) },
+    Event { extra: Some(channel::add_participants), handler: Some(channel::shared_chat_session),
+        ..event("ChannelSharedChatSession", "event_twitch_sharedchat_start", "channel.shared_chat.update", &[BROADCASTER, HOST, &[("session_id", "sessionId")]], &[], |_| String::new()) },
+    Event { handler: Some(channel::shared_chat_end),
+        ..event("ChannelSharedChatSessionEnd", "event_twitch_sharedchat_end", "channel.shared_chat.end", &[BROADCASTER, HOST, &[("session_id", "sessionId")]], &[], |_| String::new()) },
     Event { monetization: true, ..event("ChannelAdBreakBegin", "event_twitch_ad_break_begin", "channel.ad_break.begin",
         &[BROADCASTER, &[("requester_user_id", "requesterId"), ("requester_user_login", "requesterName"),
             ("requester_user_name", "requesterDisplayName"), ("duration_seconds", "durationSeconds"), ("is_automatic", "isAutomatic")]],
@@ -169,6 +200,7 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
     sub_months::init().await;
     permissions::register(client).await;
+    channel::remember_current_game();
     let (events, mut received) = mpsc::unbounded_channel();
     let dispatching = async { while let Some(notification) = received.recv().await { dispatch(notification); } };
     tokio::select! {
@@ -226,7 +258,7 @@ async fn handle_event(event: &'static Event, payload: Value) {
         if !should_handle(payload.clone()).await { return; }
     }
     // PORT-LINK(overlay): TS also holds the slot until the alert is done (`waitUntil(!isEventQueried)`, 10 min max).
-    let channel = payload["broadcaster_user_login"].as_str().unwrap_or_default().to_owned();
+    let channel = ["broadcaster_user_login", "broadcaster_login"].iter().find_map(|key| payload[*key].as_str()).unwrap_or_default().to_owned();
     let Some(_slot) = Slot::acquire(event.name, &channel, event.limit) else { return };
     let event_uuid = format!("{}_{}", event.name, uuid::Uuid::new_v4());
     if let Err(error) = handle(event, payload, event_uuid).await {
@@ -375,6 +407,7 @@ fn event_object(event: &Event, payload: &Value) -> Value {
             _ => {}
         }
     }
+    if let Some(extra) = event.extra { extra(payload, &mut object); }
     Value::Object(object)
 }
 
@@ -487,6 +520,19 @@ mod tests {
     }
 
     #[test]
+    fn goal_and_charity_events_map_their_twurple_properties() {
+        let goal = event_object(find("channel.goal.end"), &json!({"id": "g", "broadcaster_user_id": "1", "broadcaster_user_login": "s", "broadcaster_user_name": "S", "type": "follow",
+            "current_amount": 10, "target_amount": 10, "is_achieved": true, "started_at": "2026-12-20T10:00:00Z", "ended_at": "2026-12-20T11:00:00Z"}));
+        assert_eq!(goal, json!({"broadcasterId": "1", "broadcasterName": "s", "broadcasterDisplayName": "S", "id": "g", "type": "follow", "currentAmount": 10, "targetAmount": 10,
+            "startDate": "2026-12-20T10:00:00.000Z", "endDate": "2026-12-20T11:00:00.000Z"}), "isAchieved and description are not macro fields");
+        let donation = event_object(find("channel.charity_campaign.donate"), &json!({"campaign_id": "c", "broadcaster_id": "1", "broadcaster_login": "s", "broadcaster_name": "S", "user_id": "2", "user_login": "d", "user_name": "D",
+            "charity_name": "N", "amount": {"value": 500, "decimal_places": 2, "currency": "USD"}}));
+        assert_eq!((&donation["broadcasterName"], &donation["donorDisplayName"], &donation["campaignId"], &donation["amount"]["localizedValue"]), (&json!("s"), &json!("D"), &json!("c"), &json!(5)));
+        let stop = event_object(find("channel.charity_campaign.stop"), &json!({"id": "c", "stopped_at": "2026-12-20T10:00:00Z"}));
+        assert_eq!(stop["endDate"], "2026-12-20T10:00:00.000Z");
+    }
+
+    #[test]
     fn event_kinds_and_config_names_are_unique() {
         for (index, event) in EVENTS.iter().enumerate() {
             for other in &EVENTS[..index] {
@@ -494,7 +540,6 @@ mod tests {
                 assert!(other.kind != event.kind || (event.notice_type.is_some() && other.notice_type != event.notice_type), "{} and {} cannot be told apart", other.name, event.name);
                 // `sub` and `resub` are one TS event; every other name and macro is used once.
                 assert!((other.name == event.name) == (other.config_name == event.config_name), "{}", event.name);
-                assert!(other.name != event.name || (other.kind, other.config_name) == (event.kind, event.config_name), "{}", event.name);
             }
         }
     }
@@ -510,7 +555,10 @@ mod tests {
         assert_eq!(route("channel.chat.notification", "community_sub_gift"), Some("CommunitySub"));
         assert_eq!(route("channel.chat.notification", "raid"), Some("Raid"));
         assert_eq!(route("channel.chat.notification", "shared_chat_sub"), None, "other notices are not events");
-        assert_eq!(route("channel.chat.notification", "announcement"), None);
+        assert_eq!(route("channel.chat.message", ""), Some("Message"));
+        assert_eq!(route("channel.chat.notification", "announcement"), Some("Announcement"));
+        assert_eq!(route("channel.chat.notification", "shared_chat_announcement"), Some("Announcement"));
+        assert_eq!(route("channel.chat.notification", "unraid"), None);
     }
 
     #[test]
