@@ -2,9 +2,11 @@
 pub mod condition;
 pub mod context;
 pub mod engine;
+pub mod js;
 pub mod store;
 pub mod tasks;
 pub mod template;
+pub mod variable;
 
 pub use engine::{cancel_event, register_task, spawn_trigger, trigger};
 
