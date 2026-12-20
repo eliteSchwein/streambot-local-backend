@@ -71,3 +71,36 @@ Remaining Twitch-scope: other `channel.chat.notification` notices (gift upgrades
 Other subsystem (PORT-LINK, not ported): `CurrencyHelper`/`UserDatabaseHelper`/`DatabaseHelper` (database), `AlertHelper`/`AssetHelper`/`EmojiHelper`/`TTShelper`/`GameHelper` (overlay/audio), `MusicHelper`, `GiveawayHelper`, `ChannelPointHelper` (channel points, 1356 lines: own slice), `CategoryLibraryHelper`, `SchedulerHelper`, `WorkerHelper`.
 
 Deviations from TS (deliberate): gift bombs are correlated by `community_gift_id`, not timing; a gifted sub no longer stores months under the gifter's id (Twurple's `userId` quirk is kept in the event object); `twitch_poll`/`twitch_prediction` hold the event (TS stored `{}`); charity `amount`/`currentAmount`/`targetAmount` expose their values (TS macros saw `{}`); `${event.months}` of a gift is the gifted duration (EventSub has no recipient total); the current category for `channel.update` is tracked in `events/channel.rs` (TS: GameHelper); the `result` of moderation/chat-setting APIs is the Helix `data[0]` (TS serialised the Twurple object to `{}`); `twitch_eventsub_status` reports the single control-account socket (TS: one per authorised user); macro `twitch: poll` end always sends TERMINATED, exactly as TS effectively did (it passed text where Twurple wants a boolean); channel point `toggle` keeps TS's inverted `enable`/`disable` states (the panel is written against them); `channel_points/delete` answers with the result fields (TS forgot to await it and said only `okay`); the category library selectors (`channel_points`, `blocked_channel_points`) and point assets/alerts wait for their ports; macro user lookups skip the extra stream call for `gameName`; random-clip macro methods and clip caching wait for the overlay.
+
+## Wire-surface inventory (TS `api/**` endpoints not yet in Rust)
+
+42 of 213 TS API classes have their REST path and WS method as string literals in `src/` (approximate: a name matching an unrelated literal counts as done). Missing, grouped by TS `api/` folder:
+
+- **Alert** (1): `alert/remove`
+- **Assets** (11): `assets/delete`, `assets/edit`, `assets/exists`, `assets/list`, `assets/read`, `assets/media/compress`, `assets/media/create_folder`, `assets/media/delete`, `assets/media/delete-compressed`, `assets/media/list`, `assets/media/move`
+- **AutoMacro** (6): `auto_macro/delete`, `auto_macro/edit`, `auto_macro/exists`, `auto_macro/list`, `auto_macro/move`, `auto_macro/read`
+- **CategoryLibrary** (7): `category-library/activate`, `category-library/delete`, `category-library/get`, `category-library/import-website`, `category-library/list`, `category-library/refresh`, `category-library/save`
+- **Cloud** (7): `cloud/reconnect`, `cloud/registration/claim`, `cloud/registration/start`, `cloud/registration/verify`, `cloud/remove`, `cloud/status`, `cloud/toggle`
+- **Common** (11): `audio/presets/apply`, `audio/presets/delete`, `link_sink`, `audio/presets/save`, `set_link_volume`, `audio/output/mute`, `set_audio_output_volume`, `set_per_link_control`, `set_volume`, `config/update`, `web_request`
+- **Currencies** (4): `currencies/delete`, `currencies/list`, `currencies/save`, `currencies/top`
+- **Database** (1): `integrations/postgres/reconnect`
+- **Effect** (1): `effect/get`
+- **Events** (2): `events/list`, `events/simulate`
+- **Games** (3): `games/all`, `games/current`, `games/set`
+- **Giveaway** (3): `giveaway/remove_user`, `giveaway/start`, `giveaway/stop`
+- **Macros** (10): `macro/create_folder`, `macro/delete`, `macro/edit`, `macro/exists`, `macro/list`, `macro/metadata`, `macro/move`, `macro/read`, `macro/template_variables`, `macro/toggle_auto`
+- **Music** (19): `music/back`, `music/delete`, `music/loop`, `music/loop_file`, `music/next`, `music/pause`, `music/play`, `music/play_song`, `music/playlist/delete`, `music/playlist`, `music/show`, `music/shuffle`, `music/songrequest/toggle`, `music/status`, `music/toggle_pause`, `music/volume`, `music/volume_relative`, `music/song-requests/remove`, `music/song-requests`
+- **Neopixel** (3): `neopixel/color`, `neopixel/add`, `neopixel/remove`
+- **Obs** (6): `obs/scenes`, `obs/add`, `obs/remove`, `obs/reload_browsers`, `obs/set_scene`, `obs`
+- **Ollama** (7): `ollama/changemodel`, `ollama/contextsize`, `ollama/direct`, `ollama/external`, `ollama/restart`, `ollama/toggle`, `ollama/vulkan/install`
+- **Overlay** (22): `ads`, `overlay/custom-style/download-compiled`, `overlay/custom-style/download`, `theme/edit_color`, `overlay/fonts/download`, `overlay/fonts/delete`, `overlay/fonts`, `overlay/create_folder`, `overlay/custom-style/delete`, `overlay/custom-style/exists`, `overlay/custom-style`, `overlay/custom-style/list`, `overlay/custom-style/save`, `overlay/delete`, `overlay/edit`, `overlay/list`, `overlay/move`, `overlay/read`, `overlay/play_sound`, `timer`, `toggle_element`, `overlay/test_mode`
+- **Recovery** (2): `recovery/compress_assets`, `recovery/remove_event`
+- **RotatingScene** (10): `rotating_scene/delete`, `rotating_scene/edit`, `rotating_scene/exists`, `rotating_scene/list`, `rotating_scene/move`, `rotating_scene/read`, `rotating_scene/runtime`, `rotating_scene/start`, `rotating_scene/status`, `rotating_scene/stop`
+- **Settings** (3): `settings/get`, `settings/save`, `settings/touch_wallpaper`
+- **Sources** (3): `sources/add`, `sources/refresh`, `sources/save`
+- **Steam** (1): `integrations/steam/api-key`
+- **System** (12): `system/halt`, `settings/language`, `system/restart`, `system/restore/apply`, `system/restore/cancel`, `system/restore/state`, `speedtest`, `system/storage`, `system/update/all`, `system/update`, `system/update/refresh`, `system/update/state`
+- **Users** (6): `users/balance`, `users/delete`, `users/get`, `users/list`, `users/reset-greetings`, `users/update`
+- **Webcam** (6): `webcam/camera/add`, `webcam/camera/remove`, `webcam/camera/update`, `webcam`, `webcam/blur/install`, `webcam/blur/remove`
+- **Wled** (2): `wled/add`, `wled/remove`
+- **Yolobox** (2): `yolobox/execute`, `yolobox/toggle`
