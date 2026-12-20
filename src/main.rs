@@ -11,6 +11,7 @@ mod macros;
 mod overlay;
 mod interactions;
 mod variables;
+mod reload;
 
 use crate::{config::Config, internal::{log, state}};
 
@@ -30,13 +31,16 @@ async fn main() -> crate::abstracts::cache::CacheResult<()> {
 
 async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()> {
     state::reset();
-    state::set_stage("loading_cache");
+    // The servers come up before the slow parts so `/api/status` answers while booting; the
+    // cache and the settings are what their handlers need first.
     cache::init(config).await?;
-
-    state::set_stage("loading_config");
     // Keep the watcher alive until all services have stopped.
     let _configuration = config::init().await?;
     config::settings::load();
+    reload::init();
+
+    state::set_stage("loading_web_components");
+    let mut servers = server::init(config)?;
 
     state::set_stage("loading_variables");
     variables::init().await;
@@ -44,15 +48,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     state::set_stage("initializing_macros");
     macros::init().await;
     overlay::register_tasks();
-    overlay::init();
     system::power::register_task();
-
-    state::set_stage("loading_web_content");
-    let mut servers = server::init(config)?;
-
-    state::set_stage("initializing_interactions");
-    interactions::init();
-    twitch::commands::init().await;
+    reload::register("macros", || Box::pin(macros::store::load()));
 
     state::set_stage("loading_system_components");
     let system_updater = system::init().await?;
@@ -66,14 +63,24 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
         }
     };
 
-    state::set_stage("ready");
-    state::set_ready(true);
-    log::success("Backend initialized");
+    state::set_stage("starting_schedulers");
+    overlay::init();
+    interactions::init();
+    twitch::commands::init().await;
 
+    log::success("backend is ready");
+    state::set_ready(true);
+    state::set_stage("finished");
+    reload::lifecycle("event_system_poweron").await;
+
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         signal = tokio::signal::ctrl_c() => {
             signal?;
             log::notice("Shutdown requested");
+        }
+        _ = terminate.recv() => {
+            log::notice("Shutdown requested (SIGTERM)");
         }
         exited = servers.wait_for_exit() => {
             match exited {
@@ -89,6 +96,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
 
     state::set_ready(false);
     state::set_stage("stopping");
+    reload::lifecycle("event_system_poweroff").await;
     // Stop workers before dropping config/cache resources.
     system_updater.abort();
     twitch.shutdown().await?;
