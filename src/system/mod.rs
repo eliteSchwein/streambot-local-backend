@@ -2,6 +2,7 @@
 //! Collection runs via spawn_blocking; it never blocks the async REST/WS worker threads.
 pub mod backup;
 pub mod power;
+pub mod speedtest;
 pub mod storage;
 
 use std::{fs, process::Command, sync::{Mutex, OnceLock}, time::{Duration, Instant}};

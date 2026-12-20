@@ -106,12 +106,12 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 
 - **Neopixel** (3): `neopixel/add|color|remove`
 - **Recovery** (1): `recovery/remove_event`
-- **System** (8): `speedtest`, `status`
+- **Uploads** (2, found late: they live in TS `clients/webserver/api`): `auto_macro/upload`, `overlays/upload`
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
 Macro channels not ported: `wled`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
-Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `yolobox`.
+Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `storage`, `visible_element`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
@@ -207,4 +207,10 @@ Deviations:
 - ZIP font packs are read with the `zip` crate (new dependency, deflate only; one entry is at most 100 MB when unpacked).
 - `overlay/fonts/upload` answers with the bare object like TS (`Api::raw_response`). Uploads are limited by the REST server (24 MB per file, 32 MB per request) instead of 100 MB.
 - `/fonts/...` has no one hour cache header.
+
+## Speedtest (`src/system/speedtest.rs`)
+
+Ported: `speedtest` (`start`/`run`, `status`/`get`, `busy` while running), `notify_speedtest_update` (published idle at boot, throttled to 150 ms while measuring). Ping is the median of 5 requests, download 6 IPv4 streams for 12 s, upload 6 streams of 20 MB, against `https://brrt.tludwig.dev`. `reqwest` got its `stream` feature for the upload bodies. `GET /status` was already served by `rest.rs`, so the old "System: status" gap was not one.
+
+Deviations: upload bodies carry a `Content-Length` (TS sent them chunked); ping and upload requests have a timeout and a stalled download ends at its deadline. A real run against the server has not been tried (the tests use a local fake server).
 

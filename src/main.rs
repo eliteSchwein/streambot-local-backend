@@ -162,6 +162,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
 
     state::set_stage("loading_scene_rotations");
     rotating_scene::init();
+    system::speedtest::init();
 
     state::set_stage("starting_music_player");
     music::load_config();
