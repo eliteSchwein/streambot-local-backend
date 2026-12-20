@@ -1,6 +1,6 @@
 //! The overlay folder (`streambot-overlays`) as the panel edits it (TS OverlayManagementHelper and
 //! `api/Overlay/Overlay*Api`): any file, listed with size and modification time.
-use crate::{abstracts::api::{api_error, FnApi}, config::{file::config_root, managed::write_atomic}, macros::template::to_js_string, server::{apis::register, registry}};
+use crate::{abstracts::api::{api_error, Api, ApiFuture, FnApi, UploadedFile}, internal::log, config::{file::config_root, managed::{write_atomic, write_atomic_bytes}}, macros::template::to_js_string, server::{apis::register, registry}};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}};
@@ -103,6 +103,45 @@ pub fn read_in(root: &Path, input: &str) -> Result<Value> {
     Ok(json!({"path": relative(root, &target), "content": fs::read_to_string(&target).map_err(io)?, "size": metadata.len(), "modified": modified(&metadata)}))
 }
 
+/// TS `addOverlayFilesFromUpload`: every file goes (by its base name) into `target`, replacing what is there.
+/// Names that would not stay inside the overlay folder are skipped. Returns the paths relative to the root.
+pub fn upload_in(root: &Path, files: Vec<(String, Vec<u8>)>, target: &str) -> Result<Vec<String>> {
+    if files.is_empty() { return Err("no files uploaded".into()); }
+    let directory = resolve(root, target)?;
+    fs::create_dir_all(&directory).map_err(io)?;
+    let mut added = Vec::new();
+    for (original, data) in files {
+        let name = if original.is_empty() { "upload.bin".to_owned() } else { original.replace('\\', "/").rsplit('/').next().unwrap_or_default().to_owned() };
+        if matches!(name.as_str(), "" | "." | "..") { log::warn(&format!("invalid overlay upload target skipped: {name}")); continue; }
+        let path = directory.join(&name);
+        write_atomic_bytes(&path, &data).map_err(|error| error.to_string())?;
+        added.push(relative(root, &path));
+    }
+    Ok(added)
+}
+
+/// `overlay/upload` and its historic alias `overlays/upload`: a multipart POST. TS answered with the bare
+/// body (`res.status(..).json(result.data)`), so the reply is raw, and errors are `{error: true, message}`.
+struct UploadApi(&'static str);
+
+impl Api for UploadApi {
+    fn rest_endpoint(&self) -> Option<&str> { Some(self.0) }
+    fn rest_post(&self) -> bool { true }
+    fn raw_response(&self) -> bool { true }
+    fn handle(&self, _data: Value) -> ApiFuture<'_> { Box::pin(async { json!({"error": true, "message": "expected multipart/form-data"}) }) }
+    fn handle_upload(&self, data: Value, files: Vec<UploadedFile>) -> ApiFuture<'_> {
+        Box::pin(async move {
+            let target = ["path", "target_path", "targetPath"].iter().find_map(|key| data.get(*key).filter(|value| !value.is_null())).map(to_js_string).unwrap_or_default();
+            let files = files.into_iter().map(|file| (file.file_name.unwrap_or_default(), file.data)).collect();
+            let uploaded = tokio::task::spawn_blocking(move || upload_in(&root(), files, &target)).await.unwrap_or_else(|_| Err("upload failed".into()));
+            match uploaded {
+                Ok(added) => { emit_update(); json!({"status": "okay", "added": added}) }
+                Err(message) => json!({"error": true, "message": if message.is_empty() { "upload failed".to_owned() } else { message }}),
+            }
+        })
+    }
+}
+
 /// `notify_overlays_update` after a change.
 pub fn emit_update() {
     match list_in(&root(), "") {
@@ -127,6 +166,8 @@ async fn changed(work: impl FnOnce(&Path) -> Result<Value> + Send + 'static, fai
 fn field(data: &Value, key: &str) -> String { data.get(key).filter(|v| !v.is_null()).map(to_js_string).unwrap_or_default() }
 
 pub fn register_apis() -> std::result::Result<(), String> {
+    register(UploadApi("overlay/upload"))?;
+    register(UploadApi("overlays/upload"))?;
     register(FnApi::post("overlay/list", "overlay_list", |data| async move {
         let path = field(&data, "path");
         let listed = { let path = path.clone(); tokio::task::spawn_blocking(move || list_in(&root(), &path)).await.unwrap_or_else(|_| Err("list failed".into())) };
@@ -167,6 +208,19 @@ mod tests {
         let root = std::env::temp_dir().join(format!("streambot-overlay-files-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn uploads_land_by_base_name_inside_the_folder() {
+        let root = temp();
+        assert_eq!(upload_in(&root, vec![], "").unwrap_err(), "no files uploaded");
+        let added = upload_in(&root, vec![("../evil/a.css".into(), b"a".to_vec()), ("b.js".into(), b"b".to_vec()), ("..".into(), b"x".to_vec()), (String::new(), b"z".to_vec())], "\\skin//one").unwrap();
+        assert_eq!(added, ["skin/one/a.css", "skin/one/b.js", "skin/one/upload.bin"]);
+        assert_eq!(fs::read_to_string(root.join("skin/one/a.css")).unwrap(), "a");
+        upload_in(&root, vec![("a.css".into(), b"new".to_vec())], "skin/one").unwrap();
+        assert_eq!(fs::read_to_string(root.join("skin/one/a.css")).unwrap(), "new");
+        assert_eq!(upload_in(&root, vec![("a".into(), vec![])], "../out").unwrap_err(), "path must stay inside overlays directory");
+        assert!(!root.parent().unwrap().join("out").exists());
     }
 
     #[test]

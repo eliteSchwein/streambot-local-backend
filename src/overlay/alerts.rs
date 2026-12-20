@@ -1,7 +1,7 @@
 //! The alert queue (TS AlertHelper, `api/Alert/*`, AlertMacroTask): alerts are shown one after the
 //! other. A second ticker starts the first alert (start macros, then idle macros in the
 //! background), counts its duration down for the overlay, and ends it (end macros, speech).
-//! PORT-LINK(cooldown): `removeEventFromQuery` (nothing in TS fills that list).
+//! `recovery/remove_event` (TS `removeEventFromQuery`) is a no-op: nothing in TS fills the list it edits.
 use super::assets;
 use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, TaskFuture, Variables}}, interactions, internal::{log, runtime},
     macros::{self, js, template::{interpolate_value, to_js_string}}, server::{apis::register, registry}, twitch::message_links};
@@ -400,6 +400,8 @@ pub fn register_apis() -> Result<(), String> {
         });
         json!({"interaction": interaction})
     }))?;
+    // TS `RemoveEventApi`: drops the event from the cooldown query, a list nothing ever fills, so it has nothing to do.
+    register(FnApi::post("recovery/remove_event", "remove_event", |_data| async { Value::Null }))?;
     register(FnApi::post("alert/remove", "remove_alert", |data| async move {
         remove_by_event_uuid(&data.get("event-uuid").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default());
         Value::Null

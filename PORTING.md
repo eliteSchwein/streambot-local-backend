@@ -104,8 +104,6 @@ Open: `updateSourceFilters()` waits for the sources port (PORT-LINK).
 
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
-- **Recovery** (1): `recovery/remove_event`
-- **Uploads** (2, found late: they live in TS `clients/webserver/api`): `auto_macro/upload`, `overlays/upload`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
 Macro channels not ported: `yolobox`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
@@ -231,4 +229,10 @@ The strips are driven by the root daemon over `/run/stream-overlord-neopixel/neo
 TS behaviour kept: reading the strips writes the default `tablet_leds` (gpio 17, amount 2, heartbeat 1) back to `integrations.json` when it is missing, so removing it does not stick; the colour is only checked, the original text goes to the daemon; the API reads `index` with `parseInt` only when it is truthy, the macro channel passes it as it is.
 
 **Packaging flag:** `scripts/install_neopixel.sh` (TS repo) expects the daemon script at `~/stream-overlord/backend/helper/neopixel_cli.py`. That checkout will not exist once the backend ships through apt, so the daemon script (and the venv/service install) needs a new home in the package. Not changed here.
+
+## Uploads and `recovery/remove_event`
+
+- `auto_macro/upload` (`macros/auto.rs`): same naming and validation as TS (sanitized stem, `.yaml` default, only yaml/yml/json, content must parse, a bad file stops the upload and keeps the earlier ones), then `init()` and the storage notify. The reply keeps the TS shape `{data: {status, added}, status}`; errors are `{error: true, message}`. Deviation: the HTTP status of an error is 400 (TS answered 200 with `status: 400` inside the body).
+- `overlay/upload` and the alias `overlays/upload` (`overlay/files.rs`): bare JSON body like TS (`{status, added}`, errors `{error: true, message}` with HTTP 400), files land by base name in `path|target_path|targetPath`, an empty upload is `no files uploaded`, invalid names are skipped with a warning. TS also rebuilt its overlay cache; Rust has none, only the `notify_overlays_update` is sent.
+- `recovery/remove_event` (WS `remove_event`) is a no-op: it removes the uuid from the cooldown query list, which nothing in TS ever fills.
 

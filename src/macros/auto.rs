@@ -3,7 +3,7 @@
 //! `auto_macros/`; the countdown state is only kept in memory and published to the panel.
 //! PORT-LINK(system): `emitSystemStorageUpdate()` after a file change.
 use super::js;
-use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, TaskFuture, Variables}}, config::managed::{Folder, Spec}, internal::{log, runtime}, server::{apis::register, registry}};
+use crate::{abstracts::{api::{api_error, Api, ApiFuture, FnApi, UploadedFile}, macro_task::{MacroTask, TaskFuture, Variables}}, config::managed::{sanitize_file_name, write_atomic, Folder, Spec}, internal::{log, runtime}, server::{apis::register, registry}};
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
 use std::{path::Path, sync::{LazyLock, Mutex, MutexGuard}, time::{Duration, SystemTime, UNIX_EPOCH}};
@@ -316,7 +316,48 @@ fn okay(result: Result<Value>) -> Value {
     }
 }
 
+/// TS `addAutoMacroFilesFromUpload`: `(file name, bytes)` pairs, validated and saved below `target_path`.
+/// A bad file stops the upload; the files before it stay.
+fn upload_into(folder: &Folder, files: Vec<(String, Vec<u8>)>, target_path: &str) -> Result<Vec<Value>> {
+    let target = folder.resolve(target_path)?;
+    std::fs::create_dir_all(&target)?;
+    let mut added = Vec::new();
+    for (original, data) in files {
+        let path = Path::new(&original);
+        let extension = path.extension().map_or_else(|| "yaml".to_owned(), |extension| extension.to_string_lossy().to_lowercase());
+        let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        if !SPEC.extensions.contains(&extension.as_str()) { bail!("unsupported auto macro file type: {original}"); }
+        let name = format!("{}.{extension}", sanitize_file_name(&stem, "auto_macro"));
+        let file = target.join(&name);
+        let content = String::from_utf8_lossy(&data).into_owned();
+        Folder::parse(&file, &content)?;
+        write_atomic(&file, &content)?;
+        added.push(json!({"name": name, "path": folder.relative(&file), "type": "file", "extension": extension}));
+    }
+    Ok(added)
+}
+
+/// `auto_macro/upload`: a multipart POST. TS answers `{data: {error: true, message}, status: 400}` on errors.
+struct UploadApi;
+
+impl Api for UploadApi {
+    fn rest_endpoint(&self) -> Option<&str> { Some("auto_macro/upload") }
+    fn rest_post(&self) -> bool { true }
+    fn handle(&self, _data: Value) -> ApiFuture<'_> { Box::pin(async { json!({"error": true, "message": "expected multipart/form-data"}) }) }
+    fn handle_upload(&self, data: Value, files: Vec<UploadedFile>) -> ApiFuture<'_> {
+        Box::pin(async move {
+            let target = ["path", "target_path", "targetPath"].iter().find_map(|key| data.get(*key).filter(|value| !value.is_null())).map(js::to_string).unwrap_or_default();
+            let files = files.into_iter().map(|file| (file.file_name.unwrap_or_else(|| "auto_macro.yaml".into()), file.data)).collect();
+            match blocking(move || upload_into(&folder(), files, &target)).await {
+                Ok(added) => { init(); crate::system::storage::emit_update(); json!({"status": "okay", "added": added}) }
+                Err(error) => { let message = error.to_string(); json!({"error": true, "message": if message.is_empty() { "upload failed".to_owned() } else { message }}) }
+            }
+        })
+    }
+}
+
 pub fn register_apis() -> Result<(), String> {
+    register(UploadApi)?;
     register(FnApi::post("macro/toggle_auto", "toggle_auto_macro", |data| async move {
         let (name, enabled) = (data.get("name").filter(|v| js::truthy(v)), data.get("enable").filter(|v| !v.is_null()));
         let (Some(name), Some(enabled)) = (name, enabled) else { return api_error("missing parameters") };
@@ -366,6 +407,19 @@ pub fn register_apis() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uploads_are_validated_and_named_like_the_editor_does() {
+        let root = std::env::temp_dir().join(format!("streambot-auto-upload-{}", uuid::Uuid::new_v4()));
+        let folder = Folder::at(root.clone(), SPEC);
+        let added = upload_into(&folder, vec![("My Macro!.YML".into(), b"name: x\n".to_vec()), ("plain".into(), b"".to_vec()), (".yaml".into(), b"{}".to_vec())], "/sub").unwrap();
+        assert_eq!(added.iter().map(|entry| entry["path"].as_str().unwrap()).collect::<Vec<_>>(), ["sub/My_Macro_.yml", "sub/plain.yaml", "sub/yaml.yaml"]);
+        assert_eq!(added[0]["extension"], "yml");
+        assert_eq!(upload_into(&folder, vec![("a.txt".into(), vec![])], "").unwrap_err().to_string(), "unsupported auto macro file type: a.txt");
+        assert!(upload_into(&folder, vec![("bad.json".into(), b"{".to_vec())], "").is_err());
+        assert!(!root.join("bad.json").exists());
+        assert!(upload_into(&folder, vec![], "../out").is_err());
+    }
 
     #[test]
     fn intervals_prefer_ms_then_seconds_then_minutes() {
