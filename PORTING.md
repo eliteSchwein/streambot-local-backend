@@ -124,7 +124,7 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveawa
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
 - `connection.rs` is TS ConnectionHelper (`notify_connection_update`); Twitch and cloud report into it.
-- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` is only logged until the webcam slice. The dashboard snapshot leaves out `audio` (now that it exists: PORT-LINK, add `{data, outputs, presets}`), `rotating_scene` and `yolobox` until those exist (PORT-LINK markers).
+- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` is only logged until the webcam slice. The dashboard snapshot leaves out `rotating_scene` and `yolobox` until those exist (PORT-LINK markers).
 
 ## Audio (`src/audio/`)
 - `mod.rs`: state (`streambot-audio.json`, `streambot-audio-presets.json` next to the settings), volume math, `set_volume`, link volumes, per-link control, outputs, linking, presets, startup (`init`), notifies `notify_audio_update|outputs_update|presets_update`.
