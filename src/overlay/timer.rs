@@ -1,13 +1,16 @@
 //! Overlay timers (TS TimerHelper, TimerApi, TimerMacroTask). Every second the active timers tick
 //! and `notify_timer` tells the overlay; a finished timer can trigger a macro.
-//! Not ported yet (added with their only users): timer callbacks, `activate`/`deactivate` and
-//! `set_time` (RotateSceneHelper).
+//! A timer can carry a callback that runs when it finishes (TS `registerTimerCallback`; the scene
+//! rotation uses it) and be re-armed with `set_time` and `activate`.
 use crate::macros::js;
 use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, TaskFuture, Variables}}, internal::{log, runtime}, macros, server::{apis::register, registry}};
 use serde_json::{json, Map, Value};
-use std::{sync::Mutex, time::Duration};
+use std::{future::Future, pin::Pin, sync::{Arc, Mutex}, time::Duration};
 
-struct Timer { name: String, time: i64, default_time: i64, active: bool, progress: f64, end: String, finished_macro: Option<String> }
+/// Runs on its own task when a timer finishes, after the timers are unlocked.
+pub type Callback = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+struct Timer { name: String, time: i64, default_time: i64, active: bool, progress: f64, end: String, finished_macro: Option<String>, callback: Option<Callback> }
 
 static TIMERS: Mutex<Vec<Timer>> = Mutex::new(Vec::new());
 
@@ -47,8 +50,8 @@ fn seconds(data: &Value) -> Option<i64> {
 fn name_of(data: &Value) -> String { data.get("name").filter(|n| !n.is_null()).map(js::to_string).unwrap_or_default().trim().to_owned() }
 
 /// One second of every active timer; the notifications to send and the macros to trigger.
-fn tick(timers: &mut [Timer]) -> (Vec<Value>, Vec<(String, Value)>) {
-    let (mut notes, mut finished) = (Vec::new(), Vec::new());
+fn tick(timers: &mut [Timer]) -> (Vec<Value>, Vec<(String, Value)>, Vec<Callback>) {
+    let (mut notes, mut finished, mut callbacks) = (Vec::new(), Vec::new(), Vec::new());
     for timer in timers.iter_mut().filter(|timer| timer.active) {
         timer.progress = progress(timer.time, timer.default_time);
         log::debug(&format!("timer {} defaultTime: {} time: {} progress: {}", timer.name, timer.default_time, timer.time, timer.progress));
@@ -59,12 +62,13 @@ fn tick(timers: &mut [Timer]) -> (Vec<Value>, Vec<(String, Value)>) {
                 finished.push((name.clone(), json!({"timer": {"name": timer.name, "time": timer.time, "defaultTime": timer.default_time,
                     "progress": js::number(timer.progress), "end": timer.end, "finished_macro": name}})));
             }
+            if let Some(callback) = &timer.callback { callbacks.push(callback.clone()); }
         } else {
             notes.push(timer.payload("update"));
             timer.time -= 1;
         }
     }
-    (notes, finished)
+    (notes, finished, callbacks)
 }
 
 /// TS `getTimers`: the timers as the editor and the overlay see them (without an action).
@@ -78,8 +82,9 @@ pub fn init() {
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         loop {
             interval.tick().await;
-            let (notes, finished) = tick(&mut timers());
+            let (notes, finished, callbacks) = tick(&mut timers());
             for note in notes { registry::notify("notify_timer", note); }
+            for callback in callbacks { runtime::spawn(async move { callback().await; }); }
             for (name, variables) in finished {
                 let Value::Object(variables) = variables else { continue };
                 runtime::spawn(async move { macros::trigger(&name, variables).await; });
@@ -88,14 +93,17 @@ pub fn init() {
     });
 }
 
-fn start(data: &Value) -> bool {
+fn start(data: &Value) -> bool { start_with_callback(data, None) }
+
+/// TS `startTimer`: the callback replaces the one of an existing timer of that name.
+pub fn start_with_callback(data: &Value, callback: Option<Callback>) -> bool {
     let name = name_of(data);
     let Some(time) = seconds(data).filter(|time| *time > 0) else { return false };
     if name.is_empty() { return false; }
     let end = data.get("end").filter(|e| !e.is_null()).map(js::to_string).unwrap_or_else(|| "blink".into());
     let finished = data.get("finished_macro").filter(|m| !m.is_null()).map(js::to_string).unwrap_or_default().trim().to_owned();
     let timer = Timer { name: name.clone(), time, default_time: time, active: true, progress: 0.0,
-        end: if end == "fade" { end } else { "blink".into() }, finished_macro: Some(finished).filter(|m| !m.is_empty()) };
+        end: if end == "fade" { end } else { "blink".into() }, finished_macro: Some(finished).filter(|m| !m.is_empty()), callback };
     registry::notify("notify_timer", timer.payload("start"));
     let mut timers = timers();
     match timers.iter_mut().find(|existing| existing.name == name) { Some(existing) => *existing = timer, None => timers.push(timer) }
@@ -130,6 +138,31 @@ fn reduce_time(name: &str, data: &Value) -> bool {
         true
     })
 }
+
+/// TS `activateTimer`: a finished timer starts over.
+pub fn activate(name: &str) -> bool {
+    with_timer(name, "update", |timer| { if timer.time == 0 { timer.time = timer.default_time; } timer.active = true; true })
+}
+
+/// TS `setTimerTime`: the time and the default time, without telling the overlay.
+pub fn set_time(name: &str, seconds: i64) -> bool {
+    let mut timers = timers();
+    let Some(timer) = timers.iter_mut().find(|timer| timer.name == name) else { return false };
+    timer.time = seconds;
+    timer.default_time = seconds;
+    true
+}
+
+/// TS `registerTimerCallback`.
+pub fn set_callback(name: &str, callback: Option<Callback>) -> bool {
+    let mut timers = timers();
+    let Some(timer) = timers.iter_mut().find(|timer| timer.name == name) else { return false };
+    timer.callback = callback;
+    true
+}
+
+/// TS `deactivateTimer`: the same as stopping it.
+pub fn deactivate(name: &str) -> bool { stop(name) }
 
 fn pause(name: &str) -> bool { with_timer(name, "pause", |timer| { timer.active = false; true }) }
 
@@ -182,7 +215,7 @@ pub fn register_apis() -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn timer(name: &str, time: i64) -> Timer { Timer { name: name.into(), time, default_time: time, active: true, progress: 0.0, end: "blink".into(), finished_macro: None } }
+    fn timer(name: &str, time: i64) -> Timer { Timer { name: name.into(), time, default_time: time, active: true, progress: 0.0, end: "blink".into(), finished_macro: None, callback: None } }
 
     #[test]
     fn seconds_of_a_duration() {
@@ -206,10 +239,10 @@ mod tests {
     fn ticking_counts_down_and_finishes_once() {
         let mut list = vec![timer("t", 1), Timer { active: false, ..timer("idle", 5) }];
         list[0].finished_macro = Some("done".into());
-        let (notes, finished) = tick(&mut list);
+        let (notes, finished, _) = tick(&mut list);
         assert_eq!((notes.len(), notes[0]["action"].clone(), notes[0]["time"].clone(), list[0].time), (1, json!("update"), json!(1), 0));
         assert!(finished.is_empty());
-        let (notes, finished) = tick(&mut list);
+        let (notes, finished, _) = tick(&mut list);
         assert_eq!((notes[0]["action"].clone(), notes[0]["progress"].clone(), list[0].active), (json!("finish"), json!(100), false));
         assert_eq!(finished[0].0, "done");
         assert_eq!(finished[0].1["timer"]["name"], "t");

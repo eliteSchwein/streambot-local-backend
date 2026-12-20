@@ -469,7 +469,7 @@ async fn forward_updates() {
 fn registry_section(method: &str) -> Option<Value> { registry::get().snapshot(method) }
 
 /// TS `getRemoteDashboardSnapshot`. A section that does not exist yet is left out.
-/// PORT-LINK(rotating scenes): `rotating_scene` ({items, runtime}) and `yolobox` follow with their slices.
+/// PORT-LINK(yolobox): `yolobox` follows with its slice.
 fn dashboard_snapshot() -> Value {
     let mut dashboard = Map::new();
     dashboard.insert("version".into(), json!(DASHBOARD_VERSION));
@@ -482,6 +482,7 @@ fn dashboard_snapshot() -> Value {
     put("auto_macros", registry_section("notify_auto_macros_update"));
     put("macros", Some(Value::Object(macros::store::cloud_macros())));
     put("channel_points", registry_section("notify_channel_point_update"));
+    put("rotating_scene", Some(crate::rotating_scene::dashboard()));
     put("audio", Some(json!({"data": crate::audio::data(), "outputs": crate::audio::outputs(), "presets": crate::audio::presets()})));
     put("obs", Some(remote_obs_state()));
     put("connections", Some(connection::all()));

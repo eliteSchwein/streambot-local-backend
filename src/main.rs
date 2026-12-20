@@ -21,6 +21,7 @@ mod music;
 mod giveaway;
 mod tts;
 mod ollama;
+mod rotating_scene;
 mod update;
 mod webcam;
 mod database;
@@ -91,6 +92,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     macros::register_task(media::macro_task::MediaMacroTask);
     macros::register_task(music::macro_task::MusicMacroTask);
     macros::register_task(ollama::macro_task::OllamaMacroTask);
+    rotating_scene::register_task();
     music::init();
     reload::register("macros", || Box::pin(macros::store::load()));
     reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
@@ -157,6 +159,9 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     macros::auto::init();
     macros::auto::start();
     reload::register("auto macros", || Box::pin(async { macros::auto::init(); }));
+
+    state::set_stage("loading_scene_rotations");
+    rotating_scene::init();
 
     state::set_stage("starting_music_player");
     music::load_config();

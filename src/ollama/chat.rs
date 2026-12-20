@@ -115,7 +115,7 @@ pub async fn change_model(model: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{config::integrations::{TEST_PATH, TEST_SERIAL}, ollama::client::{self, fake}};
+    use crate::{config::integrations::{TEST_PATH, TEST_SERIAL}, ollama::{client::{self, fake}, models}};
 
     struct Sandbox(std::path::PathBuf);
     impl Sandbox {

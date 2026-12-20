@@ -84,7 +84,7 @@ Deviations: `format` for locales other than `de`/`en`; `JSON.stringify`-like num
 
 Ported: all six APIs, the `obs` macro channel (any request, `reload_browser_sources`, `transition_source_filter`, screenshots, `set_media_path`), connections with 5 s reconnect, scene/audio data (canvas-aware, filters, groups), the `switching` marks, the `event_obs_*` macros and `notify_integrations_update` (`src/integrations.rs`, read-only view).
 obs-websocket is spoken directly (`obs/protocol.rs`, tokio-tungstenite) instead of through `obws`, so requests/replies pass through like in `obs-websocket-js`.
-Open: `updateSourceFilters()` and the rotating-scene stop on a program scene change wait for the sources and rotating-scene ports (PORT-LINK).
+Open: `updateSourceFilters()` waits for the sources port (PORT-LINK).
 
 ## Overlay, settings, category library, database (ported in the full migration)
 
@@ -107,13 +107,12 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Neopixel** (3): `neopixel/add|color|remove`
 - **Overlay** (8): `overlay/custom-style` (+ `delete|download|download-compiled|exists|list|save`), `overlay/fonts` (+ `delete|download`), `/custom.css`, `/fonts.css`
 - **Recovery** (1): `recovery/remove_event`
-- **RotatingScene** (10): `rotating_scene/*`
 - **System** (8): `speedtest`, `status`
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `wled`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`; `function` method `toggle_auto_macro`.
-Initial-state notifies not yet published: `css_update`, `dynamic_data`, `rotating_scene`, `service_reload`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `yolobox`.
+Macro channels not ported: `wled`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
+Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
@@ -188,3 +187,15 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `rotatin
 - Disabling Ollama deletes `~/.local/share/streambot/ollama` (TS `purgeOllama`); the external mode deletes the local models and the service.
 - Tests use a temp home (`Layout::real()`), a fake HTTP server, and never a real systemctl.
 - Not verified against a real Ollama, systemd user manager, or the install scripts.
+
+## Rotating scenes (`src/rotating_scene.rs`)
+
+Ported: the ten `rotating_scene/*` APIs plus `rotating_scene/upload`, the `rotate_scene` macro channel (`start`, `stop`), `notify_rotating_scene_update` / `_runtime_update`, `notify_visible_element`, the `rotating_scenes` template root, the cloud snapshot section, the boot stage `loading_scene_rotations`, and the OBS hook. `overlay/timer.rs` gained a finish callback, `set_time`, `activate` and `deactivate`.
+
+Deviations (TS never rotated past the first scene):
+- The countdown lives in the timer `scene_rotation`, but nothing in TS created it, so `registerTimerCallback`/`setTimerTime`/`activateTimer` did nothing. `start` creates it (interval in minutes, at least one second).
+- `RotatingSceneEvent` compared the event's scene *name* with the rotation's scene *uuid*, so the rotation's own switch stopped it. The uuids are compared.
+- A failed switch in a later round is logged and the next round is still scheduled.
+- `scenes` that is not a list is an error with its own message (TS threw a `TypeError`).
+- With OBS not connected `start` still succeeds, as in TS (`send` only warns).
+

@@ -350,8 +350,8 @@ fn handle_event(name: &str, kind: &str, data: Value) {
             }
             program_scene_changed(name, &data);
             emit_in_background("event_obs_scene_changed", name, json!({"sceneName": data.get("sceneName").cloned().unwrap_or(Value::Null), "sceneUuid": data.get("sceneUuid").cloned().unwrap_or(Value::Null)}));
-            // PORT-LINK(rotating_scene): the default connection stops a running scene rotation when the
-            // program scene is not the one the rotation set.
+            // The default connection ends a scene rotation when the program scene is not the one it set.
+            if is_default { crate::rotating_scene::program_scene_changed(&text(&data, "sceneUuid")); }
         }
         "RecordStateChanged" => if let Some((config_name, event)) = output_event("event_obs_recording_started", "event_obs_recording_stopped", &data, true) { emit_in_background(config_name, name, event) },
         "StreamStateChanged" => if let Some((config_name, event)) = output_event("event_obs_streaming_started", "event_obs_streaming_stopped", &data, false) { emit_in_background(config_name, name, event) },
