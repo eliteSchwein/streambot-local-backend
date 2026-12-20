@@ -70,13 +70,15 @@ pub struct Stream {
     pub restart_timer: Option<AbortHandle>,
     pub restart_attempt: usize,
     pub started_at: Option<Instant>,
+    /// What ffmpeg said about why it ended, in words for the panel (empty = unknown).
+    pub hint: String,
 }
 
 impl Default for Stream {
     fn default() -> Self {
         Self {
             state: StreamState::Disabled, error: String::new(), credentials: None, cloud_error: String::new(), cloud_output: false, encoder: String::new(), accelerator: Effective::default(), worker: Map::new(),
-            requested: false, credentials_timer: None, pipeline: None, exited: watch::channel(true).1, generation: 0, signature: String::new(), restart_timer: None, restart_attempt: 0, started_at: None,
+            requested: false, credentials_timer: None, pipeline: None, exited: watch::channel(true).1, generation: 0, signature: String::new(), restart_timer: None, restart_attempt: 0, started_at: None, hint: String::new(),
         }
     }
 }
@@ -430,6 +432,7 @@ fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, accelerator: &Effe
     stream.cloud_output = !cloud_url.is_empty();
     stream.accelerator = accelerator.clone();
     stream.worker.clear();
+    stream.hint.clear();
     log::notice(&format!("webcam {}: {} {}@{} -> {}x{}, {}{}{} -> {}", camera.name, device.name, capture.size, capture.fps, camera.width, camera.height, encoder.label,
         if blur { format!(", privacy blur (faces: {}, plates: {})", accelerator.face, accelerator.plate) } else { String::new() },
         if camera.audio_source.is_empty() { "" } else { ", audio" },
@@ -500,7 +503,8 @@ fn schedule_restart(stream: &mut Stream, id: &str, description: &str) {
         stream.cloud_error = "the cloud stream could not be published, streaming locally only".into();
         log::warn(&format!("webcam {id}: {}", stream.cloud_error));
     }
-    set_state(stream, StreamState::Error, &format!("{description}, restarting in {}s", delay.as_secs()));
+    let reason = if stream.hint.is_empty() { description.to_owned() } else { std::mem::take(&mut stream.hint) };
+    set_state(stream, StreamState::Error, &format!("{reason}, restarting in {}s", delay.as_secs()));
     let (id, generation) = (id.to_owned(), stream.generation);
     let timer = runtime::spawn(async move {
         tokio::time::sleep(delay).await;
@@ -538,6 +542,9 @@ async fn read_output(id: String, generation: u64, name: String, stream: impl Asy
             if let Some(error) = error { log::warn(&format!("webcam {name} blur: {error}")); }
             emit_update();
             continue;
+        }
+        if line.contains("Device or resource busy") {
+            if let Some(stream) = runtime_state().streams.get_mut(&id).filter(|stream| stream.generation == generation) { stream.hint = "the camera is in use by another program (OBS?)".into(); }
         }
         if IGNORED_OUTPUT.is_match(line) { continue; }
         // ffmpeg can repeat warnings every frame; keep the log readable.
@@ -686,6 +693,16 @@ mod tests {
         let mut local = Stream::default();
         for _ in 0..4 { schedule_restart(&mut local, "b", "stream stopped (code 1)"); }
         assert!(local.cloud_error.is_empty());
+    }
+
+    #[test]
+    fn a_busy_camera_is_named_in_the_error() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let _guard = runtime.enter();
+        let mut stream = Stream { hint: "the camera is in use by another program (OBS?)".into(), ..Stream::default() };
+        schedule_restart(&mut stream, "a", "stream stopped (code 183)");
+        assert_eq!(stream.error, "the camera is in use by another program (OBS?), restarting in 2s");
+        assert!(stream.hint.is_empty());
     }
 
     #[test]
