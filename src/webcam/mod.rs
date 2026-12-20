@@ -6,18 +6,22 @@
 pub mod devices;
 pub mod encoders;
 pub mod hotplug;
+pub mod pipeline;
+pub mod stream;
 pub mod tools;
 
 use crate::{abstracts::api::FnApi, config::integrations, internal::{log, runtime}, macros::js, server::{apis::register, registry}};
 use devices::{Accelerators, AudioSource, Device, Roots};
 use encoders::{Codec, Encoder, Kind};
+pub use stream::{sync_streams, Effective, Stream, StreamState};
+use stream::sync_now;
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, LazyLock, Mutex, MutexGuard}, time::Duration};
 
 /// Cloud credentials of one camera.
 #[derive(Debug, Clone, Default)]
-pub struct Credentials { pub stream_key: String, pub publish_url: String, pub viewer_url: String, pub rtsp_url: String, pub publish_rtsp_url: String }
+pub struct Credentials { pub publish_url: String, pub viewer_url: String, pub rtsp_url: String, pub publish_rtsp_url: String }
 
 /// "coral" = any free Coral, "coral:usb:1" / "coral:pci:0" = that one.
 const ACCELERATOR_SETTINGS: [&str; 5] = ["auto", "cpu", "gpu", "rknn", "coral"];
@@ -122,13 +126,6 @@ pub fn normalize_camera(input: &Value, current: &Camera) -> Camera {
 
 // --- accelerators ------------------------------------------------------------------------------------------
 
-/// What the blur worker runs on: faces on a Coral (`coral:usb:0`), the GPU, the Rockchip NPU or the CPU;
-/// plates (onnxruntime) on the GPU or the CPU.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Effective { pub face: String, pub plate: &'static str }
-
-impl Default for Effective { fn default() -> Self { Self { face: "cpu".into(), plate: "cpu" } } }
-
 /// Effective detection hardware per camera and filter. An Edge TPU can only be opened by one process:
 /// cameras pinned to a specific Coral get it first, then cameras asking for any Coral, then `auto`
 /// cameras (free Coral, else GPU, else Rockchip NPU, else CPU). Only cameras that blur faces take one.
@@ -175,55 +172,22 @@ pub fn assign_accelerators(cameras: &[Camera], accelerators: &Accelerators) -> H
 
 // --- state ---------------------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum StreamState { Disabled, WaitingForCloud, WaitingForDevice, Requesting, Starting, Streaming, Error }
-
-impl StreamState {
-    fn name(&self) -> &'static str {
-        match self { Self::Disabled => "disabled", Self::WaitingForCloud => "waiting_for_cloud", Self::WaitingForDevice => "waiting_for_device", Self::Requesting => "requesting", Self::Starting => "starting", Self::Streaming => "streaming", Self::Error => "error" }
-    }
-}
-
-/// What the panels show about one camera's stream.
-#[derive(Debug, Clone)]
-pub struct Stream {
-    pub state: StreamState,
-    pub error: String,
-    pub credentials: Option<Credentials>,
-    /// Why the cloud output is missing while the local stream runs.
-    pub cloud_error: String,
-    /// The running pipeline also publishes to the cloud.
-    pub cloud_output: bool,
-    pub running: bool,
-    /// Label of the encoder the running pipeline uses.
-    pub encoder: String,
-    pub accelerator: Effective,
-    /// Live info from the blur worker: detectors in use, fps, detection fps.
-    pub worker: Map<String, Value>,
-}
-
-impl Default for Stream {
-    fn default() -> Self {
-        Self { state: StreamState::Disabled, error: String::new(), credentials: None, cloud_error: String::new(), cloud_output: false, running: false, encoder: String::new(), accelerator: Effective::default(), worker: Map::new() }
-    }
-}
-
 #[derive(Default)]
-struct Runtime {
-    cloud_open: bool,
-    devices: Vec<Device>,
-    audio_sources: Vec<AudioSource>,
-    encoders: Vec<Encoder>,
-    accelerators: Accelerators,
-    blur_install: Option<String>,
-    blur_install_error: String,
-    streams: HashMap<String, Stream>,
+pub(crate) struct Runtime {
+    pub cloud_open: bool,
+    pub devices: Vec<Device>,
+    pub audio_sources: Vec<AudioSource>,
+    pub encoders: Vec<Encoder>,
+    pub accelerators: Accelerators,
+    pub blur_install: Option<String>,
+    pub blur_install_error: String,
+    pub streams: HashMap<String, Stream>,
 }
 
 static RUNTIME: LazyLock<Mutex<Runtime>> = LazyLock::new(|| Mutex::new(Runtime::default()));
 
 /// Short, synchronous access only; never held across an await.
-fn runtime_state() -> MutexGuard<'static, Runtime> { RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) }
+pub(crate) fn runtime_state() -> MutexGuard<'static, Runtime> { RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) }
 
 // --- paths ----------------------------------------------------------------------------------------------------
 
@@ -232,12 +196,12 @@ fn home() -> PathBuf { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_els
 /// Install dir of the privacy blur (the storage overview reads its size).
 pub fn blur_root() -> PathBuf { home().join(".local/share/streambot/webcam") }
 
-fn blur_python() -> PathBuf { blur_root().join("venv/bin/python") }
-fn is_blur_installed() -> bool { blur_root().join(".installed").exists() && blur_python().exists() }
+pub(crate) fn blur_python() -> PathBuf { blur_root().join("venv/bin/python") }
+pub(crate) fn is_blur_installed() -> bool { blur_root().join(".installed").exists() && blur_python().exists() }
 /// Installed before the better plate model existed: the installer has to run again.
 fn is_blur_update_available() -> bool { is_blur_installed() && !blur_root().join("models/plate_640.onnx").exists() }
 
-fn ffmpeg() -> String {
+pub(crate) fn ffmpeg() -> String {
     crate::config::settings::section("asset_tune")["ffmpeg_bin"].as_str().filter(|bin| !bin.is_empty()).unwrap_or("ffmpeg").to_owned()
 }
 
@@ -246,12 +210,12 @@ fn new_camera_id() -> String { format!("{:012x}", rand::random::<u64>() & 0xffff
 // --- settings -------------------------------------------------------------------------------------------------
 
 /// `integrations.json` -> `webcam.cameras`.
-async fn cameras() -> Vec<Camera> {
+pub(crate) async fn cameras() -> Vec<Camera> {
     let stored = integrations::section("webcam").await;
     stored["cameras"].as_array().map(|list| list.iter().map(Camera::from_stored).collect()).unwrap_or_default()
 }
 
-async fn write_cameras(cameras: &[Camera]) -> Result<(), String> {
+pub(crate) async fn write_cameras(cameras: &[Camera]) -> Result<(), String> {
     integrations::update(|document| {
         let section = document.entry("webcam").or_insert_with(|| json!({}));
         if !section.is_object() { *section = json!({}); }
@@ -282,7 +246,7 @@ async fn migrate_legacy_config() {
 
 // --- the update for the panels ---------------------------------------------------------------------------------
 
-fn find_device<'a>(devices: &'a [Device], path: &str) -> Option<&'a Device> { devices.iter().find(|device| device.path == path || device.node == path) }
+pub(crate) fn find_device<'a>(devices: &'a [Device], path: &str) -> Option<&'a Device> { devices.iter().find(|device| device.path == path || device.node == path) }
 
 fn media_path_prefix() -> String {
     let prefix = std::env::var("STREAMBOT_MEDIAMTX_PATH_PREFIX").unwrap_or_else(|_| "streambot".into());
@@ -337,12 +301,12 @@ pub async fn webcam_update() -> Value {
             "viewer_url": stream.and_then(|stream| stream.credentials.as_ref()).map_or("", |credentials| credentials.viewer_url.as_str()),
             "rtsp_url": stream.and_then(|stream| stream.credentials.as_ref()).map_or("", |credentials| credentials.rtsp_url.as_str()),
             // The running pipeline publishes to the cloud / why it does not.
-            "cloud_streaming": stream.is_some_and(|stream| stream.running && stream.cloud_output),
+            "cloud_streaming": stream.is_some_and(|stream| stream.pipeline.is_some() && stream.cloud_output),
             "cloud_error": stream.map_or("", |stream| stream.cloud_error.as_str()),
             "local_urls": local_urls(&camera.id, &host),
             // Label of the encoder the running pipeline uses; `encoder` stays the saved setting.
             "encoder_in_use": stream.map_or("", |stream| stream.encoder.as_str()),
-            "accelerator_in_use": stream.filter(|stream| stream.running).map_or(Value::Null, |stream| json!(stream.accelerator)),
+            "accelerator_in_use": stream.filter(|stream| stream.pipeline.is_some()).map_or(Value::Null, |stream| json!(stream.accelerator)),
             "worker": stream.map_or(json!({}), |stream| Value::Object(stream.worker.clone())),
             "device_present": find_device(&state.devices, &camera.device).is_some(),
         });
@@ -370,10 +334,6 @@ pub async fn webcam_update() -> Value {
 }
 
 pub fn emit_update() { runtime::spawn(async { registry::notify("notify_webcam_update", webcam_update().await); }); }
-
-/// Brings every camera to the state its settings allow, then tells the panels.
-/// PORT-LINK(webcam-pipeline): the cloud sessions and the ffmpeg pipelines start from here.
-fn sync_streams() { emit_update(); }
 
 // --- hardware -----------------------------------------------------------------------------------------------------
 
@@ -452,7 +412,7 @@ pub async fn add_camera(input: &Value) -> Result<Value, String> {
     if coral_conflict(&cameras, &camera).is_some() { camera.face_accelerator = "auto".into(); }
     cameras.push(camera);
     write_cameras(&cameras).await?;
-    sync_streams();
+    sync_now().await;
     Ok(webcam_update().await)
 }
 
@@ -465,8 +425,81 @@ pub async fn update_camera(input: &Value) -> Result<Value, String> {
     cameras[index] = next.clone();
     write_cameras(&cameras).await?;
     // A user action clears a previous error, so the camera is retried.
-    if let Some(stream) = runtime_state().streams.get_mut(&next.id).filter(|stream| stream.state == StreamState::Error && !stream.running) { stream.state = StreamState::Starting; }
+    if let Some(stream) = runtime_state().streams.get_mut(&next.id).filter(|stream| stream.state == StreamState::Error && stream.pipeline.is_none()) { stream.state = StreamState::Starting; stream.restart_attempt = 0; }
+    sync_now().await;
+    Ok(webcam_update().await)
+}
+
+pub async fn remove_camera(id: &str) -> Result<Value, String> {
+    let mut cameras = cameras().await;
+    if !cameras.iter().any(|camera| camera.id == id) { return Err("unknown camera".into()); }
+    cameras.retain(|camera| camera.id != id);
+    write_cameras(&cameras).await?;
+    stream::drop_stream(id);
+    // The cloud deletes the camera's stream key, its viewer link is gone.
+    crate::cloud::send_raw(json!({"type": "webcam_camera_removed", "camera_id": id}));
+    sync_now().await;
+    Ok(webcam_update().await)
+}
+
+static INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `Step: <text>` lines of the installer script.
+fn install_step(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("Step:")?.trim();
+    (!rest.is_empty()).then(|| rest.to_owned())
+}
+
+/// Starts the blur installer; the answer is the update right away, the installation goes on in the background.
+pub async fn install_blur() -> Result<Value, String> {
+    use std::sync::atomic::Ordering::SeqCst;
+    if INSTALLING.swap(true, SeqCst) { return Ok(webcam_update().await); }
+    let script = match crate::update::install_script("install_webcam_blur.sh") { Ok(script) => script, Err(error) => { INSTALLING.store(false, SeqCst); return Err(error); } };
+    {
+        let mut state = runtime_state();
+        state.blur_install = Some("preparing".into());
+        state.blur_install_error.clear();
+    }
+    emit_update();
+    runtime::spawn(async move {
+        let on_line: crate::update::runner::LineCallback = Arc::new(|line, _| {
+            if let Some(step) = install_step(line) { runtime_state().blur_install = Some(step); emit_update(); } else { log::regular(&format!("webcam blur install: {line}")); }
+        });
+        let root = blur_root().to_string_lossy().into_owned();
+        let result = crate::update::runner::run_streaming("bash", &[&script.to_string_lossy()], None, &[("WEBCAM_BLUR_ROOT", &root)], on_line).await;
+        match result {
+            Ok(_) => {
+                log::success("webcam privacy blur installed");
+                // Cameras that were blocked by the missing blur retry now.
+                for stream in runtime_state().streams.values_mut().filter(|stream| stream.state == StreamState::Error && stream.pipeline.is_none()) { stream.state = StreamState::Starting; }
+                sync_streams();
+            }
+            Err(error) => {
+                let last = error.lines().last().unwrap_or_default().to_owned();
+                log::warn(&format!("webcam blur install failed: {last}"));
+                runtime_state().blur_install_error = last;
+            }
+        }
+        INSTALLING.store(false, SeqCst);
+        runtime_state().blur_install = None;
+        emit_update();
+        crate::system::storage::emit_update();
+    });
+    Ok(webcam_update().await)
+}
+
+/// Deletes the privacy blur install (Python env, models, GPU/Coral runtimes). Cameras with blur enabled stop
+/// streaming until it is installed again, so nothing is sent unblurred. The system-wide Coral udev rule is kept.
+pub async fn remove_blur() -> Result<Value, String> {
+    if INSTALLING.load(std::sync::atomic::Ordering::SeqCst) { return Err("the privacy blur is being installed".into()); }
+    let root = blur_root();
+    if root.exists() { std::fs::remove_dir_all(&root).map_err(|error| error.to_string())?; }
+    log::success(&format!("webcam privacy blur removed from {}", root.display()));
+    // The GPU runtime marker is gone, and blur cameras must stop (fail closed).
+    let accelerators = devices::detect_accelerators(&Roots::real(), &root);
+    runtime_state().accelerators = accelerators;
     sync_streams();
+    crate::system::storage::emit_update();
     Ok(webcam_update().await)
 }
 
@@ -487,9 +520,10 @@ pub async fn init() {
     *MONITOR.lock().unwrap_or_else(|e| e.into_inner()) = Some(monitor);
 }
 
-pub fn shutdown() {
+pub async fn shutdown() {
     if let Some(monitor) = MONITOR.lock().unwrap_or_else(|e| e.into_inner()).take() { monitor.stop(); }
     for timer in HOTPLUG_TIMERS.lock().unwrap_or_else(|e| e.into_inner()).iter_mut() { if let Some(task) = timer.take() { task.abort(); } }
+    stream::shutdown_streams().await;
 }
 
 /// `data ?? {}`
@@ -500,6 +534,9 @@ pub fn register_apis() -> Result<(), String> {
     register(FnApi::get("webcam", "webcam_get", |_| async { webcam_update().await }))?;
     register(FnApi::post("webcam/camera/add", "webcam_camera_add", |data| async move { answer(add_camera(&object(data)).await, "webcam_camera_add") }))?;
     register(FnApi::post("webcam/camera/update", "webcam_camera_update", |data| async move { answer(update_camera(&object(data)).await, "webcam_camera_update") }))?;
+    register(FnApi::post("webcam/camera/remove", "webcam_camera_remove", |data| async move { answer(remove_camera(&data.get("id").map(js::to_string).unwrap_or_default()).await, "webcam_camera_remove") }))?;
+    register(FnApi::post("webcam/blur/install", "webcam_install_blur", |_| async { answer(install_blur().await, "webcam_install_blur") }))?;
+    register(FnApi::post("webcam/blur/remove", "webcam_remove_blur", |_| async { answer(remove_blur().await, "webcam_remove_blur") }))?;
     Ok(())
 }
 
@@ -595,8 +632,11 @@ mod tests {
         assert_eq!((third["cameras"][2]["name"].clone(), third["cameras"][2]["device_present"].clone()), (json!("Webcam 3"), json!(false)));
         let id = third["cameras"][0]["id"].as_str().unwrap().to_owned();
         assert_eq!(id.len(), 12);
-        let updated = update_camera(&json!({"id": id, "enabled": true, "face_accelerator": "coral:usb:0"})).await.unwrap();
-        assert_eq!((updated["cameras"][0]["enabled"].clone(), updated["cameras"][0]["state"].clone()), (json!(true), json!("starting")));
+        let updated = update_camera(&json!({"id": id, "face_accelerator": "coral:usb:0"})).await.unwrap();
+        assert_eq!(updated["cameras"][0]["face_accelerator"], "coral:usb:0");
+        let unplugged = third["cameras"][2]["id"].as_str().unwrap();
+        let enabled = update_camera(&json!({"id": unplugged, "enabled": true})).await.unwrap();
+        assert_eq!((enabled["cameras"][2]["enabled"].clone(), enabled["cameras"][2]["state"].clone()), (json!(true), json!("waiting_for_device")), "the answer has the state after the change");
         let other = third["cameras"][1]["id"].as_str().unwrap();
         assert_eq!(update_camera(&json!({"id": other, "face_accelerator": "coral:usb:0"})).await.unwrap_err(), "this Coral can only be used by one camera and is already set for \"Logitech C920\"");
         assert_eq!(update_camera(&json!({"id": "nope"})).await.unwrap_err(), "unknown camera");

@@ -195,6 +195,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     reload::lifecycle("event_system_poweroff").await;
     // Stop workers before dropping config/cache resources.
     system_updater.abort();
+    // The camera pipelines own child processes: stop them before the runtime goes away.
+    webcam::shutdown().await;
     twitch.shutdown().await?;
     servers.shutdown().await?;
     state::set_stage("stopped");

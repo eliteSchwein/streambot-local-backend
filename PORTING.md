@@ -110,17 +110,16 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Recovery** (1): `recovery/remove_event`
 - **RotatingScene** (10): `rotating_scene/*`
 - **System** (8): `speedtest`, `status`
-- **Webcam** (6): `webcam`, `webcam/camera/add|remove|update`, `webcam/blur/install|remove`
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
 Macro channels not ported: `wled`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` method `toggle_auto_macro`.
-Initial-state notifies not yet published: `css_update`, `dynamic_data`, `ollama`, `rotating_scene`, `service_reload`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `webcam`, `yolobox`.
+Initial-state notifies not yet published: `css_update`, `dynamic_data`, `ollama`, `rotating_scene`, `service_reload`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
 - `connection.rs` is TS ConnectionHelper (`notify_connection_update`); Twitch and cloud report into it.
-- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` is only logged until the webcam slice. The dashboard snapshot leaves out `rotating_scene` and `yolobox` until those exist (PORT-LINK markers).
+- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` goes to the webcam module. The dashboard snapshot leaves out `rotating_scene` and `yolobox` until those exist (PORT-LINK markers).
 
 ## Audio (`src/audio/`)
 - `mod.rs`: state (`streambot-audio.json`, `streambot-audio-presets.json` next to the settings), volume math, `set_volume`, link volumes, per-link control, outputs, linking, presets, startup (`init`), notifies `notify_audio_update|outputs_update|presets_update`.
@@ -172,3 +171,12 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `ollama`
 - The `default`, `music_preview`, and configured feeds use `/cava/<target>` on the existing WebSocket port. `/ws/cava/<target>` also works when a panel uses `/ws` as its base URL. Each socket receives `notify_music_cava` JSON-RPC messages for its target, independent of the normal notification registry.
 - CAVA reads the PipeWire PulseAudio monitor for `music`, `tts`, or `alert`. Feeds share a process per target, start on demand, follow live changes to `cava` settings, and stop on the last disconnect. They work with an idle or missing music player. The backend retains one frame per feed so slow clients can skip stale data.
 - Install the `cava` executable with PulseAudio input support. The backend logs process failures with the target name and retries while the target is subscribed.
+
+## Webcam (`src/webcam/`)
+
+`mod.rs` (settings, `notify_webcam_update`, APIs), `devices.rs` (v4l2 cameras, microphones, Corals/GPU/NPU), `encoders.rs` (ffmpeg argument lists, probe at startup in the background), `pipeline.rs` (capture choice, tee outputs, blur commands, URL redaction), `stream.rs` (cloud session, process supervision, restarts), `hotplug.rs`, `tools.rs` (replaceable command runner, errors under test).
+- `notify_webcam_update` is a stateful notify: a panel that connects late gets the snapshot (the card was stuck on "loading" without it).
+- Streams stop with SIGTERM to the process group and SIGKILL after 5 s (the blur worker owns two ffmpeg children); shutdown waits for them. The worker config (publish password) is written 0600 in a 0700 dir. Publish URLs are redacted in every log line.
+- Blur cameras never stream without the blur installed (fail closed).
+- Scripts and `blur_worker.py` are copied from the TS repo under `scripts/`.
+- Not verified against a real camera, ffmpeg, MediaMTX, or the cloud's `webcam_stream_*` messages.

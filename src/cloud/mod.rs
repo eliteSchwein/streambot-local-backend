@@ -1,7 +1,6 @@
 //! Cloud integration (TS clients/cloud/CloudClient + CloudWorker): the registration with a PIN,
 //! the websocket to the cloud, the state it mirrors (snapshot + deltas) and the API actions it
 //! may request. The TS worker thread is a task here.
-//! PORT-LINK(webcam): `webcam_stream_credentials` and the open/closed state belong to the webcam slice.
 pub mod shared;
 
 use crate::{abstracts::api::FnApi, connection, integrations, internal::{log, runtime}, macros::{self, js}, server::{apis, registry}};
@@ -287,6 +286,7 @@ pub async fn disconnect() {
         state.out = None;
         if let Some(task) = state.task.take() { task.abort(); }
     }
+    crate::webcam::stream::handle_cloud_state(false);
     let enabled = js::truthy(&integrations::cloud().await["enabled"]);
     connection::set("cloud", json!({"enabled": enabled, "connected": false, "state": "disconnected", "message": "disconnected"}));
 }
@@ -294,11 +294,9 @@ pub async fn disconnect() {
 fn clear_reconnect() { if let Some(timer) = state().reconnect.take() { timer.abort(); } }
 
 /// Whether the cloud socket is open (TS `isOpen`).
-#[allow(dead_code)] // PORT-LINK(webcam): the stream helper only starts while the cloud is connected
 pub fn is_open() -> bool { state().open }
 
 /// A raw protocol message to the cloud, e.g. `webcam_stream_start` (TS `sendRaw`).
-#[allow(dead_code)] // PORT-LINK(webcam)
 pub fn send_raw(payload: Value) -> bool {
     let state = state();
     state.open && state.out.as_ref().is_some_and(|out| out.send(payload).is_ok())
@@ -374,6 +372,7 @@ fn on_open() {
     log::success("cloud integration connected");
     sync_moderators();
     send_snapshot();
+    crate::webcam::stream::handle_cloud_state(true);
 }
 
 async fn handle_close(generation: u64, code: u16, reason: &str) {
@@ -384,6 +383,7 @@ async fn handle_close(generation: u64, code: u16, reason: &str) {
         state.out = None;
         state.task = None;
     }
+    crate::webcam::stream::handle_cloud_state(false);
     let suffix = if reason.is_empty() { String::new() } else { format!(": {reason}") };
     log::warn(&format!("cloud websocket closed ({code}{suffix})"));
     let enabled = js::truthy(&integrations::cloud().await["enabled"]);
@@ -520,7 +520,7 @@ fn handle_message(raw: &str) {
     let top_type = js::to_string(&message["type"]).trim().to_lowercase();
     match top_type.as_str() {
         "notify_kofi_event" => { runtime::spawn(handle_kofi(message)); return; }
-        "webcam_stream_credentials" => { log::debug("cloud webcam credentials received (webcam streaming is not ported yet)"); return; }
+        "webcam_stream_credentials" => { crate::webcam::stream::handle_cloud_message(&message); return; }
         "snapshot_request" | "snapshot.request" => { send_snapshot(); return; }
         _ => {}
     }
