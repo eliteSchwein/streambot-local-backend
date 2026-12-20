@@ -295,7 +295,16 @@ impl MacroTask for AutoMacroTask {
     }
 }
 
-pub fn register_task() { super::register_task(AutoMacroTask); }
+pub fn register_task() {
+    super::register_task(AutoMacroTask);
+    // `function: toggle_auto_macro`: `name` must be the exact text, `enabled` any value but undefined.
+    super::tasks::register_function("toggle_auto_macro", |data, _| Box::pin(async move {
+        if let (Some(name), Some(enabled)) = (data.get("name").filter(|name| js::truthy(name)), data.get("enabled")) {
+            if let Some(name) = name.as_str() { toggle(name, js::truthy(enabled)); }
+        }
+        Ok(())
+    }));
+}
 
 // ---- files and APIs -------------------------------------------------------------------------
 
@@ -407,6 +416,23 @@ pub fn register_apis() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_function_toggles_an_auto_macro_by_its_exact_name() {
+        register_task();
+        let entry = normalize(&json!({"name": "toggle_fn_test", "macros": ["x"]}), "toggle_fn_test", "t.yaml").unwrap();
+        state().macros.push(entry);
+        let enabled = || state().macros.iter().find(|entry| entry.name == "toggle_fn_test").map(|entry| entry.enabled);
+        let run = |data: Value| async move { crate::macros::tasks::FunctionMacroTask.handle("toggle_auto_macro", data, &Variables::default()).await.unwrap() };
+        run(json!({"name": "toggle_fn_test", "enabled": false})).await;
+        assert_eq!(enabled(), Some(false));
+        run(json!({"name": "toggle_fn_test"})).await;
+        run(json!({"name": 5, "enabled": true})).await;
+        assert_eq!(enabled(), Some(false), "no `enabled`, or a name that is not text, changes nothing");
+        run(json!({"name": "toggle_fn_test", "enabled": true})).await;
+        assert_eq!(enabled(), Some(true));
+        state().macros.retain(|entry| entry.name != "toggle_fn_test");
+    }
 
     #[test]
     fn uploads_are_validated_and_named_like_the_editor_does() {

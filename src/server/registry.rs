@@ -106,6 +106,7 @@ pub const KNOWN: &[&str] = &[
     "notify_music_update",
     "notify_animation_update",
     "notify_css_update",
+    "trigger_keyboard",
     "notify_overlay_variable",
     "notify_audio_outputs_update",
     "notify_audio_presets_update",

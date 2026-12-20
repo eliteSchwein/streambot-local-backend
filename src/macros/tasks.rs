@@ -229,6 +229,7 @@ pub fn register() {
     engine::register_task(MacroMacroTask);
     engine::register_task(WebsocketMacroTask);
     engine::register_task(FunctionMacroTask);
+    super::keyboard::register_task();
     engine::register_task(super::variable::VariableMacroTask);
     engine::register_task(super::format::FormatMacroTask);
     engine::register_task(super::api_request::ApiRequestMacroTask);

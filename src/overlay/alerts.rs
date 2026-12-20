@@ -372,7 +372,31 @@ impl MacroTask for AlertMacroTask {
     }
 }
 
-pub fn register_task() { macros::register_task(AlertMacroTask); }
+/// `dummy_alert` (TS DummyAlertMacroTask): a message-only alert without an asset.
+pub struct DummyAlertMacroTask;
+impl MacroTask for DummyAlertMacroTask {
+    fn channel(&self) -> &'static str { "dummy_alert" }
+    fn handle<'a>(&'a self, _method: &'a str, data: Value, variables: &'a Variables) -> TaskFuture<'a> {
+        Box::pin(async move {
+            let given = |key: &str| data.get(key).filter(|v| !v.is_null()).cloned();
+            let Some(message) = data.get("message").filter(|message| js::truthy(message)).cloned() else { log::warn("dummy_alert requires message"); return Ok(()) };
+            let event_uuid = given("event_uuid").or_else(|| given("eventUuid")).or_else(|| variables.get("eventUuid").filter(|v| !v.is_null()))
+                .map_or_else(|| format!("macro_{}", uuid::Uuid::new_v4()), |v| js::to_string(&v));
+            let duration = match data.get("duration") { Some(Value::String(mode)) if mode == "tts" => json!(tts_duration(&js::to_string(&message))), _ => given("duration").unwrap_or(json!(5)) };
+            let mut alert = Map::new();
+            alert.insert("dummy".into(), json!(true));
+            alert.insert("duration".into(), duration);
+            alert.insert("icon".into(), given("icon").unwrap_or(json!("")));
+            alert.insert("message".into(), message);
+            alert.insert("event-uuid".into(), json!(event_uuid));
+            alert.insert("speak".into(), given("speak").unwrap_or(json!(false)));
+            add(alert);
+            Ok(())
+        })
+    }
+}
+
+pub fn register_task() { macros::register_task(AlertMacroTask); macros::register_task(DummyAlertMacroTask); }
 
 pub fn register_apis() -> Result<(), String> {
     register(FnApi::post("alert", "alert", |data| async move {
@@ -414,6 +438,22 @@ mod tests {
 
     fn alert(uuid: &str, duration: f64) -> Map<String, Value> {
         json!({"asset": "a", "event-uuid": uuid, "duration": duration, "message": "hi"}).as_object().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn a_dummy_alert_needs_a_message_and_shows_it_without_an_asset() {
+        let run = |data: Value| async move { DummyAlertMacroTask.handle("show", data, &Variables::default()).await.unwrap() };
+        run(json!({"event_uuid": "dummy-none", "duration": 3})).await;
+        run(json!({"event_uuid": "dummy-1", "message": "one two three", "duration": "tts", "speak": true})).await;
+        run(json!({"eventUuid": "dummy-2", "message": "hi", "icon": "x"})).await;
+        let shown = |uuid: &str| queue().alerts.iter().find(|alert| event_uuid(&alert.data).as_deref() == Some(uuid)).map(|alert| alert.data.clone());
+        assert!(shown("dummy-none").is_none());
+        let first = shown("dummy-1").unwrap();
+        assert_eq!((first["dummy"].clone(), first["duration"].clone(), first["speak"].clone(), first["icon"].clone(), first["channel"].clone()), (json!(true), json!(11), json!(true), json!(""), json!("general")));
+        let second = shown("dummy-2").unwrap();
+        assert_eq!((second["duration"].clone(), second["speak"].clone(), second["icon"].clone()), (json!(5), json!(false), json!("x")));
+        remove_by_event_uuid("dummy-1");
+        remove_by_event_uuid("dummy-2");
     }
 
     #[test]

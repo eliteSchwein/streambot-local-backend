@@ -9,6 +9,7 @@ pub mod engine;
 pub mod files;
 pub mod format;
 pub mod js;
+pub mod keyboard;
 pub mod store;
 pub mod tasks;
 pub mod template;

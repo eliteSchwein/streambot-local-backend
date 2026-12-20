@@ -105,7 +105,7 @@ Open: `updateSourceFilters()` waits for the sources port (PORT-LINK).
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
 
-Macro channels not ported: `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
+All macro channels and `function` methods are ported.
 Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `storage`, `visible_element`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
@@ -257,4 +257,9 @@ Tests never scan the real network: under `cfg(test)` no interface is enumerated 
 - `POST /api/yolobox/preview` (`yolobox/preview.rs`) proxies `http://<device>:8080/<target>` with status and the headers content-type, content-length, cache-control, etag and last-modified. Errors as TS: 400 `Target is required` / `Invalid target`, 504 after 8 s without an answer, 502 otherwise (also without a device). Only the wait for the first headers is limited, like TS.
 - The cloud dashboard has the `yolobox` section (`{connection, ip, data}`; `ip` and `data` are `null` until the client exists). `yolobox.preview` is answered as in TS (`{content_type, etag?, last_modified?, base64}`).
 - Deviation: the cloud actions `yolobox.toggle` and `yolobox.execute` run the panel APIs, so their answers are the APIs' (`{status, enabled}` / `{status: "okay"}`), not TS's `{enabled, data}` / the device data. The same holds for the other sections: the cloud calls the panel APIs.
+
+## Last macro channels
+
+- `dummy_alert` (in `overlay/alerts.rs`; the `alert` channel itself was ported with the alert queue, the old inventory line was stale), `css` (`overlay/css.rs`: `set`/`append`/`reset` per selector, `notify_css_update`, every override replayed to fresh overlays as a `set`), `keyboard` (`macros/keyboard.rs`: `press` normalizes keys and sends `trigger_keyboard`, now a known WebSocket endpoint) and `function: toggle_auto_macro`.
+- TS behaviour kept: `toggle_auto_macro` needs a text `name` and any `enabled` that is not undefined (so `"false"` enables); the `css` `append` joins with `;`; a keyboard press without `duration` sends 0 (firmware default).
 

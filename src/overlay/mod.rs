@@ -3,6 +3,7 @@
 pub mod alerts;
 pub mod assets;
 pub mod control;
+pub mod css;
 pub mod files;
 pub mod fonts;
 pub mod html;
@@ -24,6 +25,7 @@ pub fn register_tasks() {
     timer::register_task();
     alerts::register_task();
     theme::register_task();
+    css::register_task();
 }
 
 pub fn register_apis() -> Result<(), String> {
