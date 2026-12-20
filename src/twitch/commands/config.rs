@@ -480,24 +480,63 @@ async fn execute(name: &str, used: &Used, raw: Vec<String>, context: Context) {
     data.extend(parsed);
 
     log::regular(&format!("command by {} in {}: {name} {}", context.user_name, context.broadcaster_name, raw.join(" ")));
-    if let Some(asset) = &asset_name {
-        // PORT-LINK(overlay): `asset` shows an alert (assets_configs/<asset>.yaml, addAlert); until the overlay is ported only the macro runs.
-        log::warn(&format!("command {name} asset {asset} is not shown: alerts are not ported yet"));
-    }
-    let Some(macro_name) = macro_name else { return };
+    let asset_config = match &asset_name {
+        Some(asset) => {
+            let config = crate::overlay::assets::get(asset).await;
+            if config.is_none() { log::warn(&format!("command {name} asset was not found: {asset}")); }
+            config.map(|config| (asset.clone(), config))
+        }
+        None => None,
+    };
+    if asset_config.is_none() && macro_name.is_none() { return; }
+    let has_macro = macro_name.is_some();
+    // `Number(asset.duration ?? 15) || 0`
+    let asset_config_duration = asset_config.as_ref().map(|(_, config)| {
+        Some(config.get("duration").filter(|d| !d.is_null()).map_or(15.0, crate::macros::js::to_number)).filter(|d| d.is_finite()).unwrap_or(0.0)
+    });
 
+    let command_name = name.to_owned();
+    let run = move |mut data: Map<String, Value>, interaction: Option<String>| async move {
+        if let Some(uuid) = interaction { data.insert("interactionUuid".into(), Value::String(uuid)); }
+        if let Some((asset, config)) = asset_config {
+            crate::twitch::users::attach_user_variables(&mut data, &[config.clone()]).await;
+            let field = |key: &str| config.get(key).filter(|v| !v.is_null()).cloned();
+            let mut alert = Map::new();
+            let mut put = |key: &str, value: Option<Value>| { if let Some(value) = value { alert.insert(key.to_owned(), value); } };
+            put("asset", Some(json!(asset)));
+            put("sound", field("sound"));
+            put("duration", Some(field("duration").unwrap_or(json!(15))));
+            put("color", field("color"));
+            put("icon", field("icon"));
+            put("message", Some(field("message").unwrap_or(json!(""))));
+            put("event-uuid", data.get("eventUuid").cloned());
+            put("interaction_uuid", data.get("interactionUuid").cloned());
+            put("speak", Some(json!(false)));
+            for key in ["video", "wled", "volume", "image", "channel"] { put(key, field(key)); }
+            for key in ["start_macros", "idle_macros", "end_macros"] { put(key, Some(field(key).unwrap_or(json!([])))); }
+            let mut variables = data.clone();
+            variables.insert("asset".into(), json!(asset));
+            put("variables", Some(Value::Object(variables)));
+            crate::overlay::alerts::add(alert);
+            log::regular(&format!("command {command_name} triggered asset: {asset}"));
+        }
+        if let Some(macro_name) = macro_name { macros::trigger(&macro_name, data).await; }
+    };
     if bypass_queue {
-        macros::trigger(&macro_name, data).await;
+        run(data, None).await;
         return;
     }
+    let estimated_duration = match (&asset_config_duration, has_macro) {
+        (Some(duration), false) => *duration,
+        _ => 0.0,
+    };
     interactions::enqueue(interactions::Options {
         uuid: Some(event_uuid),
         name: format!("Command: !{name}"),
         source: Source::Command,
-        estimated_duration: 0.0,
+        estimated_duration,
         execute: move |interaction: interactions::queue::Interaction| async move {
-            data.insert("interactionUuid".into(), Value::String(interaction.uuid));
-            macros::trigger(&macro_name, data).await;
+            run(data, Some(interaction.uuid)).await;
             Ok(())
         },
     });

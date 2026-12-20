@@ -142,7 +142,7 @@ pub fn register_apis() -> Result<(), String> {
         let uuid = ["uuid", "eventUuid", "event-uuid"].iter().find_map(|key| text(&data, key)).unwrap_or_default();
         let uuid = uuid.trim();
         if uuid.is_empty() { return api_error("missing uuid"); }
-        // PORT-LINK(overlay): removeAlertByEventUuid(uuid) before cancelling.
+        crate::overlay::alerts::remove_by_event_uuid(uuid);
         json!({"removed": cancel(uuid)})
     }))?;
 
@@ -153,23 +153,37 @@ pub fn register_apis() -> Result<(), String> {
         if !macro_name.is_empty() && crate::macros::store::get_or_load(&macro_name).await.is_none() {
             return api_error("macro not found");
         }
-        // PORT-LINK(overlay): `asset` needs getAssetConfig + addAlert (and the asset duration as
-        // estimated_duration). Until alerts exist an asset interaction would hold the queue forever,
-        // because its alert never starts.
-        if !asset.is_empty() { return api_error("asset interactions are not available yet"); }
+        let asset_config = if asset.is_empty() { None } else { crate::overlay::assets::get(&asset).await };
+        if !asset.is_empty() && asset_config.is_none() { return api_error("asset not found"); }
 
         let variables = match data.get("variables") { Some(Value::Object(map)) => map.clone(), _ => Map::new() };
-        let name = text(&data, "name").unwrap_or_else(|| format!("API Macro: {macro_name}"));
+        let name = text(&data, "name").unwrap_or_else(|| match (macro_name.is_empty(), asset.is_empty()) {
+            (false, false) => format!("API: {macro_name} + {asset}"),
+            (false, true) => format!("API Macro: {macro_name}"),
+            _ => format!("API Asset: {asset}"),
+        });
+        let estimated_duration = match &asset_config {
+            Some(config) if macro_name.is_empty() => Some(config.get("duration").filter(|d| !d.is_null()).map_or(15.0, crate::macros::js::to_number)).filter(|d| d.is_finite()).unwrap_or(0.0),
+            _ => 0.0,
+        };
         let interaction = enqueue(Options {
             uuid: None,
             name,
             source: Source::Api,
-            estimated_duration: 0.0,
+            estimated_duration,
             execute: move |current: Interaction| async move {
                 let mut variables = variables;
                 variables.insert("eventUuid".into(), Value::String(current.uuid.clone()));
-                variables.insert("interactionUuid".into(), Value::String(current.uuid));
-                crate::macros::trigger(&macro_name, variables).await;
+                variables.insert("interactionUuid".into(), Value::String(current.uuid.clone()));
+                if let Some(Value::Object(config)) = asset_config {
+                    let mut alert = config;
+                    alert.insert("asset".into(), Value::String(asset));
+                    alert.insert("variables".into(), Value::Object(variables.clone()));
+                    alert.insert("interaction_uuid".into(), Value::String(current.uuid.clone()));
+                    alert.insert("event-uuid".into(), Value::String(current.uuid));
+                    crate::overlay::alerts::add(alert);
+                }
+                if !macro_name.is_empty() { crate::macros::trigger(&macro_name, variables).await; }
                 Ok(())
             },
         });

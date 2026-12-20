@@ -21,7 +21,7 @@ mod hype_train;
 mod notice;
 mod points;
 mod polls;
-use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros};
+use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros, overlay};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, sync::{Mutex, OnceLock}, time::Duration};
 use tokio::sync::{mpsc, oneshot};
@@ -393,50 +393,93 @@ pub async fn text_is_empty_after_filters(config_name: &str, text: &str) -> bool 
 }
 
 /// Runs the macro configured for an event as an interaction.
+/// TS `coerceEventBoolean`.
+fn coerce_event_boolean(value: &Value) -> bool {
+    match value {
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64() == Some(1.0),
+        Value::String(text) => matches!(text.trim().to_lowercase().as_str(), "true" | "1" | "yes" | "on"),
+        _ => false,
+    }
+}
+
+/// TS `resolveEventBooleanOption`: the macro decides when it has the option, else the asset.
+fn event_option(macro_config: Option<&Value>, asset_config: Option<&Value>, option: &str) -> bool {
+    [macro_config, asset_config].into_iter().flatten().find_map(|config| config.get(option)).is_some_and(coerce_event_boolean)
+}
+
 pub async fn trigger_configured_event(config_name: &str, mut variables: Map<String, Value>, interaction_name: Option<String>) {
     let name = normalize_config_name(config_name);
     if name.is_empty() { return; }
     let config = macros::store::get_or_load(&name).await;
     let has_macro = config.as_ref().and_then(|config| config["tasks"].as_array()).is_some_and(|tasks| !tasks.is_empty());
-    // PORT-LINK(overlay): an asset config (`assets_configs/<name>.yaml`) shows an alert;
-    // events configured only through an asset are skipped until alerts are ported.
-    if !has_macro {
-        log::regular(&format!("configured event {name} has no macro; skipping"));
+    let has_asset = overlay::assets::has_content(&name).await;
+    if !has_macro && !has_asset {
+        log::regular(&format!("configured event {name} has no macro or asset; skipping"));
         return;
     }
-    let option = |name: &str| config.as_ref().and_then(|config| config.get(name)).is_some_and(truthy);
-    let (bypass_queue, strip_emotes, strip_urls) = (option("bypass_interaction_queue"), option("strip_emotes"), option("strip_urls"));
+    let asset = if has_asset { overlay::assets::get(&name).await } else { None };
+    let (bypass_queue, strip_emotes, strip_urls) = (
+        event_option(config.as_ref(), asset.as_ref(), "bypass_interaction_queue"),
+        event_option(config.as_ref(), asset.as_ref(), "strip_emotes"),
+        event_option(config.as_ref(), asset.as_ref(), "strip_urls"),
+    );
     if strip_emotes || strip_urls {
-        // PORT-LINK(overlay): asset configs can carry these options too (TS: macro first, then asset).
         variables = sanitize_text(&Value::Object(variables), strip_emotes, strip_urls, 0).as_object().cloned().unwrap_or_default();
     }
 
     let event_uuid = variables.get("eventUuid").filter(|uuid| !uuid.is_null()).map(macros::template::to_js_string)
         .unwrap_or_else(|| format!("{name}_{}", uuid::Uuid::new_v4()));
     variables.insert("eventUuid".into(), Value::String(event_uuid.clone()));
+    let uuid = event_uuid.clone();
+    let default_interaction_name = format!("Event: {}", name.strip_prefix("event_").unwrap_or(&name).replace('_', " "));
+    let estimated_duration = asset.as_ref().and_then(|asset| asset.get("duration")).map(macros::js::to_number).filter(|d| d.is_finite()).unwrap_or(0.0);
 
-    // TS `execute`: user objects are only looked up when the macro tasks reference them.
-    let tasks = config.as_ref().map(|config| config["tasks"].clone()).unwrap_or_default();
+    // TS `execute`: user objects are only looked up when the macro tasks or the asset reference them.
+    let tasks = if has_macro { config.as_ref().map(|config| config["tasks"].clone()).unwrap_or_default() } else { Value::Null };
+    let execute = move |mut variables: Map<String, Value>, interaction: Option<String>| async move {
+        if let Some(interaction) = &interaction { variables.insert("interactionUuid".into(), Value::String(interaction.clone())); }
+        users::attach_user_variables(&mut variables, &[asset.clone().unwrap_or(Value::Null), tasks]).await;
+        if has_macro { macros::trigger(&name, variables.clone()).await; }
+        if let Some(asset) = asset.filter(|_| has_asset) {
+            match alert_from_asset(&name, &asset, variables, interaction, &event_uuid) {
+                Ok(alert) => { overlay::alerts::add(alert); }
+                Err(error) => log::warn(&format!("alert of {name} failed: {error:#}")),
+            }
+        }
+    };
     if bypass_queue {
-        users::attach_user_variables(&mut variables, &[tasks]).await;
-        macros::trigger(&name, variables).await;
+        execute(variables, None).await;
         return;
     }
-    let interaction_name = interaction_name.unwrap_or_else(|| {
-        format!("Event: {}", name.strip_prefix("event_").unwrap_or(&name).replace('_', " "))
-    });
+    let interaction_name = interaction_name.unwrap_or(default_interaction_name);
     interactions::enqueue(interactions::Options {
-        uuid: Some(event_uuid),
+        uuid: Some(uuid),
         name: interaction_name,
         source: Source::Event,
-        estimated_duration: 0.0,
+        estimated_duration: if has_asset && !has_macro { estimated_duration } else { 0.0 },
         execute: move |interaction: interactions::queue::Interaction| async move {
-            variables.insert("interactionUuid".into(), Value::String(interaction.uuid));
-            users::attach_user_variables(&mut variables, &[tasks]).await;
-            macros::trigger(&name, variables).await;
+            execute(variables, Some(interaction.uuid)).await;
             Ok(())
         },
     });
+}
+
+/// The alert an event asset shows: the asset's fields with the event's variables filled in (TS
+/// interpolates the JSON text of the fields).
+pub fn alert_from_asset(name: &str, asset: &Value, variables: Map<String, Value>, interaction: Option<String>, event_uuid: &str) -> anyhow::Result<Map<String, Value>> {
+    let mut fields = Map::new();
+    for key in ["sound", "duration", "color", "icon", "message", "video", "lamp_color", "volume", "image", "channel", "wled"] {
+        if let Some(value) = asset.get(key) { fields.insert(key.into(), value.clone()); }
+    }
+    for key in ["start_macros", "idle_macros", "end_macros"] { fields.insert(key.into(), asset.get(key).cloned().unwrap_or_else(|| json!([]))); }
+    let filled = macros::template::fill(&serde_json::to_string(&Value::Object(fields))?, &Value::Object(variables.clone()));
+    let mut alert: Map<String, Value> = serde_json::from_str(&filled)?;
+    alert.insert("asset".into(), json!(name));
+    alert.insert("variables".into(), Value::Object(variables));
+    if let Some(interaction) = interaction { alert.insert("interaction_uuid".into(), json!(interaction)); }
+    alert.insert("event-uuid".into(), json!(event_uuid));
+    Ok(alert)
 }
 
 // --- events ------------------------------------------------------------------------
@@ -696,5 +739,31 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert!(hits[0].0.as_deref().is_some_and(|uuid| uuid.starts_with("event_twitch_probe_bypass_")));
         assert_eq!(hits[0].1, None, "bypassed events have no interaction");
+    }
+}
+
+#[cfg(test)]
+mod asset_tests {
+    use super::*;
+
+    #[test]
+    fn event_assets_become_alerts_with_the_event_variables_filled_in() {
+        let asset = json!({"name": "raid", "file": "raid.yaml", "message": "${user} is here", "duration": 8, "sound": "a.mp3", "wled": {}, "end_macros": ["bye"]});
+        let variables = json!({"user": "Bob", "eventUuid": "e1"}).as_object().unwrap().clone();
+        let alert = alert_from_asset("event_raid", &asset, variables, Some("i1".into()), "e1").unwrap();
+        assert_eq!((alert["message"].clone(), alert["duration"].clone(), alert["asset"].clone(), alert["event-uuid"].clone(), alert["interaction_uuid"].clone()),
+            (json!("Bob is here"), json!(8), json!("event_raid"), json!("e1"), json!("i1")));
+        assert_eq!((alert["start_macros"].clone(), alert["end_macros"].clone()), (json!([]), json!(["bye"])));
+        assert!(alert.get("file").is_none() && alert.get("name").is_none(), "only the alert fields are taken over");
+        assert_eq!(alert["variables"]["user"], "Bob");
+    }
+
+    #[test]
+    fn the_macro_decides_an_option_before_the_asset() {
+        let (with, without) = (json!({"strip_urls": "off"}), json!({}));
+        assert!(!event_option(Some(&with), Some(&json!({"strip_urls": true})), "strip_urls"));
+        assert!(event_option(Some(&without), Some(&json!({"strip_urls": "Yes"})), "strip_urls"));
+        assert!(event_option(None, Some(&json!({"bypass_interaction_queue": 1})), "bypass_interaction_queue"));
+        assert!(!event_option(None, None, "strip_emotes"));
     }
 }

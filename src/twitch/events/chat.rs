@@ -110,7 +110,8 @@ pub(super) fn message_delete(event: &'static Event, payload: Value, event_uuid: 
             log::regular(&format!("message deleted, cancel linked interaction/event: {linked}"));
             interactions::cancel(&linked);
             macros::cancel_event(&linked);
-            // PORT-LINK(overlay): removeAlertByEventUuid(linked), interruptSpeechByEventUuid(linked) (AlertHelper, TTShelper).
+            crate::overlay::alerts::remove_by_event_uuid(&linked);
+            // PORT-LINK(tts): interruptSpeechByEventUuid(linked).
             message_links::unlink_message(message_id);
         }
         // Fired even when the deleted message was not linked to a Streambot message event.

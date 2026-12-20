@@ -1,7 +1,6 @@
 //! Channel point redemptions and reward edits (TS event_sub/ChannelPointsEvent.ts, ChannelPointEditEvent.ts).
 //! A redemption is handled when a config file in `channel_points/` carries the reward's title; the viewer's
 //! points are refunded (the redemption is CANCELED, with a whisper) whenever it cannot run.
-//! PORT-LINK(overlay): the `asset` of a point (an alert) is not shown yet.
 use super::*;
 use crate::{locale::translate, twitch::{access, channel_points, shield, channel_points::api::update_status}};
 use std::{collections::HashMap, sync::LazyLock, time::Instant};
@@ -145,7 +144,11 @@ async fn run_configured(event: &'static Event, redemption: &Redemption<'_>, even
         redemption.deny_configured("file channel point asset and macro are missing").await;
         return Ok(());
     }
-    if !asset.is_empty() { log::warn(&format!("channel point {}: the alert of asset {asset} waits for the overlay port", redemption.title())); }
+    let asset_config = if asset.is_empty() { None } else { crate::overlay::assets::get(asset).await };
+    if !asset.is_empty() && asset_config.is_none() {
+        redemption.deny_configured(&format!("file channel point asset was not found: {asset}")).await;
+        return Ok(());
+    }
 
     let auto_accept = point["auto_accept"] == json!(true);
     if !auto_accept { *hold = Some(Slot::hold(event.name, redemption.broadcaster)); }
@@ -164,12 +167,21 @@ async fn run_configured(event: &'static Event, redemption: &Redemption<'_>, even
         return Ok(());
     }
 
-    let macro_name = macro_name.to_owned();
+    let (macro_name, asset_name, uuid) = (macro_name.to_owned(), asset.to_owned(), event_uuid.to_owned());
     let run = move |interaction_uuid: Option<String>| {
         let mut variables = variables;
         async move {
-            if let Some(uuid) = interaction_uuid { variables.insert("interactionUuid".into(), Value::String(uuid)); }
-            // PORT-LINK(overlay): the alert of the asset is queued here.
+            if let Some(uuid) = &interaction_uuid { variables.insert("interactionUuid".into(), Value::String(uuid.clone())); }
+            // Only an asset that shows or plays something is an alert.
+            if let Some(Value::Object(config)) = asset_config.filter(|config| ["video", "sound", "image", "message"].iter().any(|key| config.get(*key).is_some_and(crate::macros::js::truthy))) {
+                crate::twitch::users::attach_user_variables(&mut variables, &[Value::Object(config.clone())]).await;
+                let mut alert = config;
+                alert.insert("asset".into(), Value::String(asset_name));
+                alert.insert("variables".into(), Value::Object(variables.clone()));
+                if let Some(uuid) = interaction_uuid { alert.insert("interaction_uuid".into(), Value::String(uuid)); }
+                alert.insert("event-uuid".into(), Value::String(uuid));
+                crate::overlay::alerts::add(alert);
+            }
             if !macro_name.is_empty() { macros::trigger(&macro_name, variables).await; }
         }
     };
