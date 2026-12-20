@@ -302,6 +302,7 @@ pub async fn has_content(name: &str) -> bool {
 /// `notify_assets_update` (TS `emitAssetConfigUpdate`).
 pub async fn emit_update() {
     registry::notify("notify_assets_update", json!({"assets": all().await, "wled": wled_configs()}));
+    crate::system::storage::emit_update();
 }
 
 // ---- files ----------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 //! Linux system metrics compatible with the former SystemInfoHelper component payload.
 //! Collection runs via spawn_blocking; it never blocks the async REST/WS worker threads.
 pub mod power;
+pub mod storage;
 
 use std::{fs, process::Command, sync::{Mutex, OnceLock}, time::{Duration, Instant}};
 use serde_json::{json, Value};

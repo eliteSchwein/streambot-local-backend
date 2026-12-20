@@ -30,7 +30,6 @@ fn channel_update_object(payload: &Value, old_game: u64) -> Value {
 /// TS `ChannelUpdateEvent.handle`: only a change of category runs the event.
 pub(super) fn channel_update(event: &'static Event, payload: Value, event_uuid: String) -> BoxFuture<'static, anyhow::Result<()>> {
     Box::pin(async move {
-        crate::website::spawn_update_ads();
         let client = super::super::client();
         if let Some(client) = &client {
             super::data::update_stream(client).await?;

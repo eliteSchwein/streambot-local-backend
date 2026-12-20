@@ -14,7 +14,6 @@ pub fn init() {
     files::emit_update();
     alerts::init();
     control::init();
-    crate::website::spawn_update_ads();
 }
 
 pub fn register_tasks() {

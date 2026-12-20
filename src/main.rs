@@ -105,6 +105,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::assets::emit_update().await;
     reload::register("assets", || Box::pin(overlay::assets::load()));
 
+    system::storage::emit_update();
+
     state::set_stage("updating_obs_filters");
     sources::update().await;
 
