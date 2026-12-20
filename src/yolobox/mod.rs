@@ -5,6 +5,7 @@
 pub mod api;
 pub mod macro_task;
 pub mod network;
+pub mod preview;
 
 use crate::{config, integrations, internal::{log, runtime}, macros::{context, js}, server::registry, twitch::events::trigger_configured_event};
 use futures_util::{SinkExt, StreamExt};
@@ -51,6 +52,7 @@ struct Client {
 
 static CLIENT: LazyLock<Mutex<Client>> = LazyLock::new(Default::default);
 /// `integrations.yolobox.enabled`, for the template data (which must not read files).
+static STARTED: AtomicBool = AtomicBool::new(false);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn client() -> MutexGuard<'static, Client> { CLIENT.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -60,7 +62,16 @@ pub fn get_data() -> Value { Value::Object(client().data.clone()) }
 pub fn get_ip() -> String { client().device.clone() }
 
 /// Boot: the panels get an empty state, and macros get `yolobox` in their template data.
+/// The dashboard section of the cloud snapshot (TS `getRemoteDashboardSnapshot`): `ip` and `data` are
+/// `null` until `init()`, as TS before the client exists.
+pub fn dashboard() -> Value {
+    let started = STARTED.load(Ordering::Relaxed);
+    json!({"connection": crate::connection::all().get("yolobox").cloned().unwrap_or(Value::Null),
+        "ip": if started { json!(get_ip()) } else { Value::Null }, "data": if started { get_data() } else { Value::Null }})
+}
+
 pub fn init() {
+    STARTED.store(true, Ordering::Relaxed);
     registry::notify("notify_yolobox_update", json!({}));
     context::register("yolobox", |_| {
         let client = client();

@@ -111,7 +111,7 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
 - `connection.rs` is TS ConnectionHelper (`notify_connection_update`); Twitch and cloud report into it.
-- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` goes to the webcam module. The dashboard snapshot leaves out `rotating_scene` and `yolobox` until those exist (PORT-LINK markers).
+- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` goes to the webcam module. The cloud dashboard snapshot has every TS section.
 
 ## Audio (`src/audio/`)
 - `mod.rs`: state (`streambot-audio.json`, `streambot-audio-presets.json` next to the settings), volume math, `set_volume`, link volumes, per-link control, outputs, linking, presets, startup (`init`), notifies `notify_audio_update|outputs_update|presets_update`.
@@ -251,4 +251,10 @@ Tests never scan the real network: under `cfg(test)` no interface is enumerated 
 - `toggle` reads `Boolean(enabled ?? enable)`, so the text `"false"` switches it on.
 - **Probably a TS bug, kept:** a `set_audio_volume`, `set_audio` or `set_audio_delay` task without `volume` / `delayTime` sends 0, not the current value (`Number("")` is 0 and finite, so the fallback never applies). Muting by leaving the volume out is easy to hit by accident.
 - Without a connected device a macro task only logs `send yolobox command: ...`; the order is dropped without a warning.
+
+### Yolobox preview and the cloud (found late: `yolobox/preview` lives in TS `clients/webserver`)
+
+- `POST /api/yolobox/preview` (`yolobox/preview.rs`) proxies `http://<device>:8080/<target>` with status and the headers content-type, content-length, cache-control, etag and last-modified. Errors as TS: 400 `Target is required` / `Invalid target`, 504 after 8 s without an answer, 502 otherwise (also without a device). Only the wait for the first headers is limited, like TS.
+- The cloud dashboard has the `yolobox` section (`{connection, ip, data}`; `ip` and `data` are `null` until the client exists). `yolobox.preview` is answered as in TS (`{content_type, etag?, last_modified?, base64}`).
+- Deviation: the cloud actions `yolobox.toggle` and `yolobox.execute` run the panel APIs, so their answers are the APIs' (`{status, enabled}` / `{status: "okay"}`), not TS's `{enabled, data}` / the device data. The same holds for the other sections: the cloud calls the panel APIs.
 

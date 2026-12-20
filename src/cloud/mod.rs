@@ -469,7 +469,6 @@ async fn forward_updates() {
 fn registry_section(method: &str) -> Option<Value> { registry::get().snapshot(method) }
 
 /// TS `getRemoteDashboardSnapshot`. A section that does not exist yet is left out.
-/// PORT-LINK(yolobox): `yolobox` follows with its slice.
 fn dashboard_snapshot() -> Value {
     let mut dashboard = Map::new();
     dashboard.insert("version".into(), json!(DASHBOARD_VERSION));
@@ -483,6 +482,7 @@ fn dashboard_snapshot() -> Value {
     put("macros", Some(Value::Object(macros::store::cloud_macros())));
     put("channel_points", registry_section("notify_channel_point_update"));
     put("rotating_scene", Some(crate::rotating_scene::dashboard()));
+    put("yolobox", Some(crate::yolobox::dashboard()));
     put("audio", Some(json!({"data": crate::audio::data(), "outputs": crate::audio::outputs(), "presets": crate::audio::presets()})));
     put("obs", Some(remote_obs_state()));
     put("connections", Some(connection::all()));
@@ -548,6 +548,8 @@ async fn handle_api_request(request_id: String, method: String, params: Value, b
     let by = if by.is_empty() { String::new() } else { format!(" by {by}") };
     log::regular(&format!("cloud API request: {method}{by}"));
     let result = match apis::websocket(&method) {
+        // Not an API of the panels: TS answers it in the dashboard actions.
+        _ if method == "yolobox_preview" => crate::yolobox::preview::remote(&params).await,
         None => Err(format!("unknown websocket API method: {method}")),
         Some(api) => {
             let result = api.handle(params).await;
