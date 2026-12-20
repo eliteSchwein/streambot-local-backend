@@ -226,13 +226,15 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     };
     if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
     sub_months::init().await;
-    runtime::spawn(super::channel_points::sync());
     permissions::register(client).await;
     channel::remember_current_game();
+    let monetized = affiliate_or_partner(client);
+    // Rewards only exist for affiliates and partners (TS registers the channel points event with the monetization events).
+    if monetized { runtime::spawn(super::channel_points::sync()); }
     let (events, mut received) = mpsc::unbounded_channel();
     let dispatching = async { while let Some(notification) = received.recv().await { dispatch(notification); } };
     tokio::select! {
-        _ = eventsub::run(client, subscriptions(&broadcaster, &client.control_user_id, affiliate_or_partner(client)), events) => {}
+        _ = eventsub::run(client, subscriptions(&broadcaster, &client.control_user_id, monetized), events) => {}
         _ = dispatching => {}
         _ = stop => {}
     }

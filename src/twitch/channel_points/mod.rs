@@ -33,6 +33,11 @@ fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|error| e
 
 pub fn active() -> Vec<Value> { state().active.clone() }
 
+/// The panel payload `{active, all}` (TS `getChannelPointUpdatePayload`).
+/// PORT-LINK(overlay): template variable editor and the cloud dashboard read it.
+#[allow(dead_code)]
+pub fn update_payload() -> Value { let state = state(); json!({"active": state.active, "all": state.all}) }
+
 /// TS `getGameMacro`
 #[allow(dead_code)]
 pub fn game_macro(reward_name: &str) -> Option<String> { state().macros.get(reward_name).and_then(Value::as_str).map(str::to_owned) }
@@ -72,8 +77,7 @@ pub async fn is_present(name: &str) -> bool {
 
 /// TS `emitChannelPointConfigUpdate`
 fn notify_update() {
-    let state = state();
-    registry::notify("notify_channel_point_update", json!({"active": state.active, "all": state.all}));
+    registry::notify("notify_channel_point_update", update_payload());
 }
 
 // --- Twitch rewards (Helix channel_points/custom_rewards) -----------------------------------------

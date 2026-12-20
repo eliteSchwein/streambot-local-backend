@@ -85,8 +85,10 @@ impl<'a> Redemption<'a> {
 }
 
 /// TS `ChannelPointsEvent.handle`
-pub(super) fn redemption(event: &'static Event, payload: Value, event_uuid: String) -> BoxFuture<'static, anyhow::Result<()>> {
+pub(super) fn redemption(event: &'static Event, payload: Value, _event_uuid: String) -> BoxFuture<'static, anyhow::Result<()>> {
     Box::pin(async move {
+        // TS made its own plain uuid here, not the `ChannelPointsEvent_` one of the base event.
+        let event_uuid = uuid::Uuid::new_v4().to_string();
         let redemption = Redemption::new(&payload);
         if !first_time(text(&payload, "id"), Instant::now()) {
             log::warn(&format!("ignore duplicate channel point redemption {} ({}) from {}", text(&payload, "id"), redemption.title(), redemption.user));

@@ -53,6 +53,8 @@ impl Api for UploadApi {
 }
 
 pub fn register_apis() -> Result<(), String> {
+    // New panels get the (still empty) state until the first update (TS `getChannelPointUpdatePayload`).
+    super::notify_update();
     register(FnApi::post("channel_points/list", "channel_points_list", |_| async move { match super::list().await { Ok(list) => list, Err(error) => api_error(format!("{error:#}")) } }))?;
     register(FnApi::post("channel_points/read", "channel_points_read", |data| async move { okay(super::read(&path_of(&data)).await) }))?;
     register(FnApi::post("channel_points/edit", "channel_points_edit", |data| async move {
