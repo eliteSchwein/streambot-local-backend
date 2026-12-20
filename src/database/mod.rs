@@ -105,7 +105,8 @@ pub fn error_message(error: &anyhow::Error) -> String {
     if let Some(error) = error.downcast_ref::<tokio_postgres::Error>() {
         return error.as_db_error().map_or_else(|| error.to_string(), |db| db.message().to_owned());
     }
-    error.to_string()
+    // The whole chain, e.g. `... error connecting to server: Connection refused (os error 111)`.
+    format!("{error:#}")
 }
 
 /// A unique constraint was violated (`23505`).
