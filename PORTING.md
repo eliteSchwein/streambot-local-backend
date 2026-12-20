@@ -59,7 +59,7 @@ Ported (`src/twitch/`, `src/interactions/`, `src/macros/`, `src/locale/`, `src/t
 - chat commands (`commands/`): easy-bot matching and cooldowns over EventSub `channel.chat.message` (no IRC), file commands (`~/.config/streambot/commands`) with runtime overrides, built-ins info/setgame/toggleerror/followage/subtime, `commands` overview.
 Verified with a mock EventSub server and unit tests; **not verified against live Twitch** (stored tokens are expired).
 
-Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour), `database` (`awardEventRewards`, command costs, currency commands), `music` (MusicCommand), `giveaway` (GiveawayEnterCommand).
+Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour), `music` (MusicCommand), `giveaway` (GiveawayEnterCommand).
 Also: command panel APIs (`commands/list|read|edit|delete|move|toggle|exists|upload`), the `shield` API and the `command` macro channel.
 Channel points are ported (`twitch/channel_points/`: config files, panel APIs `channel_points/*`, `channel_point` macro channel, redemption + reward-update events with refunds/whispers, startup sync). User list (`user_list.rs`, `notify_twitch_user_list`, 30 s reconcile; currency payouts will read `user_list::payload()`) is ported. Not ported yet: `RandomClipsMediaApi` and the random-clip macro methods (PORT-LINK overlay), simulation fields (EventHelper), 
 The registry keeps one snapshot per `registry::state_key`: per method, except `notify_obs_scene_update_named` / `notify_obs_audio_update_named`, which are kept per OBS connection like in TS.
@@ -76,7 +76,7 @@ Deviations from TS (deliberate): gift bombs are correlated by `community_gift_id
 
 Ported channels (`src/macros/`, `src/overlay/`, `src/system/power.rs`, `src/twitch/`): `macro`, `websocket`, `function` (random, random_color, dump_variables, sleep, strip_emojis, strip_urls, send_message, send_dm, reply, announce), `variable` (get, set, local_set with JS expression semantics), `format` (date, duration, case, truncate, replace, pad, number; Intl output built in for `en`/`de`, other locales format like `en`), `api_request`, `file`, `webhook`, `color_converter`, `effect`, `animation`, `overlay_variable`, `timer`, `system`, `twitch`, `channel_point`, `command`. Macro file APIs: `macro/{list,read,edit,delete,move,exists,create_folder,metadata,upload}`; the generic `config::managed::Folder` is meant for the other file based domains (auto macros, rotating scenes, overlay, assets).
 
-Not ported yet: channels `audio`, `media`, `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `auto_macro`, `theme`, `ollama`, `currency`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro` (register them with `macros::tasks::register_function`); `macro/template_variables`, `macro/toggle_auto`; `rest` (TS never registered it).
+Not ported yet: see the inventory below (`auto_macro`, `theme` and `currency` are ported); `function` methods are registered with `macros::tasks::register_function`; `rest` (TS never registered it).
 
 Deviations: `format` for locales other than `de`/`en`; `JSON.stringify`-like number output (`js::number`); the `system` macro and `system/halt` never run in tests; `dump_variables` writes four-space JSON like TS.
 
@@ -86,34 +86,39 @@ Ported: all six APIs, the `obs` macro channel (any request, `reload_browser_sour
 obs-websocket is spoken directly (`obs/protocol.rs`, tokio-tungstenite) instead of through `obws`, so requests/replies pass through like in `obs-websocket-js`.
 Open: `updateSourceFilters()` and the rotating-scene stop on a program scene change wait for the sources and rotating-scene ports (PORT-LINK).
 
+## Overlay, settings, category library, database (ported in the full migration)
+
+- **Settings/config** (`config/api.rs`): `settings/get|save|touch_wallpaper|language`, `config/update` (writes the `.env`; the new value is only used after a restart), `integrations/steam/api-key`; initial `notify_settings_update`/`notify_config_update` at startup.
+- **Overlay** (`overlay/`): files, assets (config files), alert queue and asset alerts, theme (`theme.rs`: game info, manual colour, `theme` macro channel, `theme/edit_color`, `gameinfo`/`theme` template roots), `toggle_element` (implements the intended `data.state`, TS called `data.state()` and always threw), test mode, `effect/get`.
+- **Category library** (`category/`): one file per category in `category_library/`, legacy `categories.json` migrated; cover/Steam wallpaper/theme colour (ffmpeg) downloads; website import; `notify_category_*`, replay of `notify_media_update`; `notify_category_active` always carries the full payload.
+- **Sources** (`sources.rs`): the OBS filters/transforms of the active category are applied/saved/added (`sources/add|refresh|save`); called after OBS (re)connects, a category change and at boot.
+- **Website** (`website.rs`): `getGames`/ads (`ads`), `web_request` (keeps the TS bug: only the last attribute is sent).
+- **Event index** (`events/`, `entries.json`): data extracted from the TS event classes (49 static + 44 Twitch entries, TS registration order), `events/list|simulate`, `notify_events_update`.
+- **Auto macros** (`macros/auto.rs`): files in `auto_macros/`, 50 ms scheduler, `notify_auto_macros_update` (at most every 250 ms), `auto_macro` macro channel, `macro/toggle_auto`.
+- **Macro editor** (`macros/editor.rs`): `macro/template_variables`; every path is listed (TS skipped an object it had already visited).
+- **Database** (`database/`): Postgres through `tokio-postgres` + `deadpool-postgres` (no TLS), same migrations/`schema_migrations`/advisory lock as TS, retried in the background (2/5/10/30/60 s), status in the integrations view, `integrations/postgres/reconnect`; users (batched `notify_users_changed`, first-message greeting assets, `users/*`), money systems (`currencies/*`, `users/balance`, rewards for chat/watch time/Twitch events, 60 s watch-time timer, command costs, `!currency` commands, `currency` macro channel, `event_user_*`/`event_currency_*`), JSON export/restore (`backup.rs`, format shared with TS). Rows become JSON by column type (BIGINT as number, timestamps like `Date.toJSON()`).
+  The macro currency-event loop guard is a `task_local!`: it only holds for work awaited inside the macro task (that is where TS used `AsyncLocalStorage` too).
+- The Postgres defaults (socket `/var/run/postgresql`, user = OS user) mean a fresh install connects to a local database by itself.
+
 ## Wire-surface inventory (TS `api/**` endpoints not yet in Rust)
 
-53 of 213 TS API classes have their REST path and WS method as string literals in `src/` (approximate: a name matching an unrelated literal counts as done). Missing, grouped by TS `api/` folder:
+Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
-- **Alert** (1): `alert/remove`
-- **Assets** (11): `assets/delete`, `assets/edit`, `assets/exists`, `assets/list`, `assets/read`, `assets/media/compress`, `assets/media/create_folder`, `assets/media/delete`, `assets/media/delete-compressed`, `assets/media/list`, `assets/media/move`
-- **AutoMacro** (6): `auto_macro/delete`, `auto_macro/edit`, `auto_macro/exists`, `auto_macro/list`, `auto_macro/move`, `auto_macro/read`
-- **CategoryLibrary** (7): `category-library/activate`, `category-library/delete`, `category-library/get`, `category-library/import-website`, `category-library/list`, `category-library/refresh`, `category-library/save`
-- **Cloud** (7): `cloud/reconnect`, `cloud/registration/claim`, `cloud/registration/start`, `cloud/registration/verify`, `cloud/remove`, `cloud/status`, `cloud/toggle`
-- **Common** (11): `audio/presets/apply`, `audio/presets/delete`, `link_sink`, `audio/presets/save`, `set_link_volume`, `audio/output/mute`, `set_audio_output_volume`, `set_per_link_control`, `set_volume`, `config/update`, `web_request`
-- **Currencies** (4): `currencies/delete`, `currencies/list`, `currencies/save`, `currencies/top`
-- **Database** (1): `integrations/postgres/reconnect`
-- **Effect** (1): `effect/get`
-- **Events** (2): `events/list`, `events/simulate`
-- **Games** (3): `games/all`, `games/current`, `games/set`
-- **Giveaway** (3): `giveaway/remove_user`, `giveaway/start`, `giveaway/stop`
-- **Macros** (2): `macro/template_variables`, `macro/toggle_auto`
-- **Music** (19): `music/back`, `music/delete`, `music/loop`, `music/loop_file`, `music/next`, `music/pause`, `music/play`, `music/play_song`, `music/playlist/delete`, `music/playlist`, `music/show`, `music/shuffle`, `music/songrequest/toggle`, `music/status`, `music/toggle_pause`, `music/volume`, `music/volume_relative`, `music/song-requests/remove`, `music/song-requests`
-- **Neopixel** (3): `neopixel/color`, `neopixel/add`, `neopixel/remove`
-- **Ollama** (7): `ollama/changemodel`, `ollama/contextsize`, `ollama/direct`, `ollama/external`, `ollama/restart`, `ollama/toggle`, `ollama/vulkan/install`
-- **Overlay** (21): `ads`, `overlay/custom-style/download-compiled`, `overlay/custom-style/download`, `theme/edit_color`, `overlay/fonts/download`, `overlay/fonts/delete`, `overlay/fonts`, `overlay/create_folder`, `overlay/custom-style/delete`, `overlay/custom-style/exists`, `overlay/custom-style`, `overlay/custom-style/list`, `overlay/custom-style/save`, `overlay/delete`, `overlay/edit`, `overlay/list`, `overlay/move`, `overlay/read`, `overlay/play_sound`, `toggle_element`, `overlay/test_mode`
-- **Recovery** (2): `recovery/compress_assets`, `recovery/remove_event`
-- **RotatingScene** (10): `rotating_scene/delete`, `rotating_scene/edit`, `rotating_scene/exists`, `rotating_scene/list`, `rotating_scene/move`, `rotating_scene/read`, `rotating_scene/runtime`, `rotating_scene/start`, `rotating_scene/status`, `rotating_scene/stop`
-- **Settings** (3): `settings/get`, `settings/save`, `settings/touch_wallpaper`
-- **Sources** (3): `sources/add`, `sources/refresh`, `sources/save`
-- **Steam** (1): `integrations/steam/api-key`
-- **System** (10): `settings/language`, `system/restore/apply`, `system/restore/cancel`, `system/restore/state`, `speedtest`, `system/storage`, `system/update/all`, `system/update`, `system/update/refresh`, `system/update/state`
-- **Users** (6): `users/balance`, `users/delete`, `users/get`, `users/list`, `users/reset-greetings`, `users/update`
-- **Webcam** (6): `webcam/camera/add`, `webcam/camera/remove`, `webcam/camera/update`, `webcam`, `webcam/blur/install`, `webcam/blur/remove`
-- **Wled** (2): `wled/add`, `wled/remove`
-- **Yolobox** (2): `yolobox/execute`, `yolobox/toggle`
+- **Assets media** (6): `assets/media/list|delete|move|create_folder|compress|delete-compressed` (needs the ffmpeg compression pipeline and the asset watcher)
+- **Common** (8): `audio/presets/apply|delete|save`, `audio/output/mute`, `link_sink`, `set_link_volume`, `set_audio_output_volume`, `set_per_link_control`, `set_volume`
+- **Cloud** (7): `cloud/reconnect|remove|status|toggle`, `cloud/registration/claim|start|verify`
+- **Games** (3): `games/all|current|set`
+- **Giveaway** (3): `giveaway/remove_user|start|stop`
+- **Music** (19): `music/*` (play, pause, next, back, loop, loop_file, shuffle, volume, volume_relative, status, show, playlist, playlist/delete, play_song, delete, toggle_pause, song-requests, song-requests/remove, songrequest/toggle)
+- **Neopixel** (3): `neopixel/add|color|remove`
+- **Ollama** (7): `ollama/changemodel|contextsize|direct|external|restart|toggle|vulkan/install`
+- **Overlay** (9): `overlay/custom-style` (+ `delete|download|download-compiled|exists|list|save`), `overlay/fonts` (+ `delete|download`), `overlay/play_sound`, and `/custom.css`, `/fonts.css`
+- **Recovery** (2): `recovery/compress_assets|remove_event`
+- **RotatingScene** (10): `rotating_scene/*`
+- **System** (8): `speedtest`, `status`, `system/storage`, `system/update[/all|/refresh|/state]`, `system/restore/apply|cancel|state`
+- **Webcam** (6): `webcam`, `webcam/camera/add|remove|update`, `webcam/blur/install|remove`
+- **Wled** (2): `wled/add|remove`
+- **Yolobox** (2): `yolobox/execute|toggle`
+
+Macro channels not ported: `audio`, `media`, `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro`.
+Initial-state notifies not yet published: `audio_*`, `connection_update`, `css_update`, `dynamic_data`, `giveaway`, `music`, `ollama`, `playlist`, `rotating_scene`, `service_reload`, `song_request`, `source_update` (only after the first update), `speedtest`, `storage`, `update_manager`, `virtual_audio_cables`, `visible_element`, `voice_list`, `webcam`, `yolobox`.
