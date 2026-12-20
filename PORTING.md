@@ -117,8 +117,8 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro`.
-Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveaway`, `music`, `ollama`, `playlist`, `rotating_scene`, `service_reload`, `song_request`, `source_update` (only after the first update), `speedtest`, `storage`, `update_manager`, `visible_element`, `voice_list`, `webcam`, `yolobox`.
+Macro channels not ported: `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `song_request`, `song_request_toggle`, `toggle_auto_macro`.
+Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveaway`, `music`, `ollama`, `playlist`, `rotating_scene`, `service_reload`, `song_request`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `webcam`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
@@ -154,3 +154,9 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveawa
 - The asset watcher (`init_watcher`) removes orphaned compressed copies, auto-compresses new files when `asset_tune.auto_compress_upload` is on and announces the library (bursts of events are handled once, 400 ms).
 - Deviations: TS `getGpu()` is an empty function, so its encoder probe throws and every TS compression fails; Rust reads the GPU vendors from `/sys/class/drm` instead. Deleting or moving the assets root itself is refused (TS would wipe the folder for `/`). Uploads stream to `compressed_assets/.uploads` (same file system, not the small `/tmp`) and are renamed into place. Names are no longer mangled to latin1.
 - Not ported here: `overlay/play_sound` (goes with the TTS/music player slice).
+
+## TTS (`src/tts/`)
+- Piper install/purge (the bundled `scripts/install_tts.sh`), voice download from the `rhasspy/piper-voices` repository (paged tree, early stop), pruning of unconfigured voices, `fetch_voices` (hourly, `notify_voice_list_update`), `function: speak`, alert speech (`speakFinished`), and `interrupt_by_event_uuid` (deleted chat messages stop their speech).
+- The settings hook mirrors TS `applyTtsSettingsChange`: only the `enabled` toggle installs/purges, changed voices are hot-applied.
+- Deviations: Piper and the player (`pw-play`) are started directly and piped together instead of through `bash -c` + base64 (no quoting, and an interrupt kills both processes); voice downloads are written to `*.part` and renamed; HTTP calls time out after 120 s.
+- Not smoke-tested: speaking and installing (they use the speakers / download the runtime). The tests run the pipeline with `cat`/`sh` stand-ins.

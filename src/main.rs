@@ -16,6 +16,7 @@ mod connection;
 mod cloud;
 mod audio;
 mod media;
+mod tts;
 mod update;
 mod database;
 mod website;
@@ -123,10 +124,15 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     state::set_stage("reading_assets_folder");
     overlay::assets::load().await;
     overlay::assets::emit_update().await;
+    state::set_stage("starting_watchers");
     media::init_watcher();
     reload::register("assets", || Box::pin(overlay::assets::load()));
 
     system::storage::emit_update();
+
+    state::set_stage("loading_tts_voices");
+    tts::init();
+    tts::fetch_voices().await;
 
     state::set_stage("updating_obs_filters");
     sources::update().await;

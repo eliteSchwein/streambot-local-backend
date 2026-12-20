@@ -2,7 +2,6 @@
 //! other. A second ticker starts the first alert (start macros, then idle macros in the
 //! background), counts its duration down for the overlay, and ends it (end macros, speech).
 //! PORT-LINK(wled): `setLedColor`.
-//! PORT-LINK(tts): `speak` — an alert that speaks is treated as finished speaking at once.
 //! PORT-LINK(cooldown): `removeEventFromQuery` (nothing in TS fills that list).
 use super::assets;
 use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, TaskFuture, Variables}}, interactions, internal::{log, runtime},
@@ -212,10 +211,18 @@ async fn finish_lifecycle(id: u64) -> Option<Map<String, Value>> {
     Some(data)
 }
 
+/// TS `startAlertSpeech`: the alert's speech runs on its own; `speakFinished` follows when it ended.
 fn start_speech(id: u64) {
-    update(id, |alert| {
-        // PORT-LINK(tts): speak(speak_message ?? message, event-uuid, locale, voice) and set speakFinished afterwards.
-        alert.data.insert("speakFinished".into(), json!(true));
+    let Some(alert) = snapshot(id) else { return };
+    let text = |key: &str| alert.get(key).filter(|v| !v.is_null()).map(js::to_string);
+    let message = alert.get("speak_message").filter(|v| !v.is_null()).or_else(|| alert.get("message")).filter(|v| js::truthy(v)).map(js::to_string);
+    let finish = move |finished: bool| { update(id, |alert| alert.data.insert("speakFinished".into(), json!(finished))); };
+    let (true, Some(message)) = (flag(&alert, "speak"), message) else { finish(true); return };
+    finish(false);
+    let (uuid, locale, voice) = (text("event-uuid"), text("locale").unwrap_or_default(), text("voice").unwrap_or_default());
+    runtime::spawn(async move {
+        crate::tts::speak(&message, uuid.as_deref(), &locale, &voice).await;
+        finish(true);
     });
 }
 

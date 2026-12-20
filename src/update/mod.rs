@@ -362,7 +362,7 @@ async fn check_piper(name: &str) -> Result<Map<String, Value>, String> {
 }
 
 /// TS `getOllamaInstallScript` / `getPiperInstallScript`: the working directory, next to the binary, or the source tree.
-fn install_script(file: &str) -> Result<PathBuf, String> {
+pub(crate) fn install_script(file: &str) -> Result<PathBuf, String> {
     let mut candidates = vec![std::env::current_dir().unwrap_or_default().join("scripts").join(file)];
     if let Ok(exe) = std::env::current_exe() {
         for ancestor in exe.ancestors().skip(1).take(4) { candidates.push(ancestor.join("scripts").join(file)); }
