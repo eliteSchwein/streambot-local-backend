@@ -1,6 +1,7 @@
 pub mod access;
 pub mod auth;
 pub mod channel_points;
+pub mod clip_media;
 pub mod clips;
 pub mod client;
 pub mod commands;

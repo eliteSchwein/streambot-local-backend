@@ -251,6 +251,7 @@ pub async fn run(config: ServerConfig) -> std::io::Result<()> {
         .route("/auth/twitch/callback", get(twitch_auth_callback))
         .merge(crate::system::backup::routes())
         .merge(crate::yolobox::preview::routes())
+        .merge(crate::twitch::clip_media::routes())
         .merge(crate::media::routes())
         .merge(crate::music::api::routes())
         .merge(static_router())
