@@ -238,12 +238,14 @@ mod tests {
         socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_timer","notify_connection","notify_bogus"],"id":1}"#)).await.unwrap();
         let warning = next(&mut socket).await;
         assert_eq!((warning["method"].clone(), warning["params"]["endpoints"].clone()), (json!("notify_warn"), json!(["notify_bogus"])));
-        let reply = next(&mut socket).await;
-        assert_eq!(reply["result"]["endpoints"].as_array().map(|list| list.len()), Some(2));
-        let connections = loop {
+        // Snapshots of the registered endpoints, the reply and the connection list arrive in any order.
+        let (mut reply, mut connections) = (None, None);
+        while reply.is_none() || connections.is_none() {
             let message = next(&mut socket).await;
-            if message["method"] == "notify_connection" { break message; }
-        };
+            if message.get("result").is_some() { reply = Some(message); } else if message["method"] == "notify_connection" { connections = Some(message); }
+        }
+        assert_eq!(reply.unwrap()["result"]["endpoints"].as_array().map(|list| list.len()), Some(2));
+        let connections = connections.unwrap();
         assert!(connections.get("params").is_some());
     }
 }
