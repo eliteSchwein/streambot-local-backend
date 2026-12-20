@@ -8,6 +8,7 @@ mod system;
 mod locale;
 mod text;
 mod macros;
+mod overlay;
 mod interactions;
 mod variables;
 
@@ -42,6 +43,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
 
     state::set_stage("initializing_macros");
     macros::init().await;
+    overlay::register_tasks();
 
     state::set_stage("loading_web_content");
     let mut servers = server::init(config)?;
