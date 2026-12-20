@@ -113,7 +113,7 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Overlay** (9): `overlay/custom-style` (+ `delete|download|download-compiled|exists|list|save`), `overlay/fonts` (+ `delete|download`), `overlay/play_sound`, and `/custom.css`, `/fonts.css`
 - **Recovery** (2): `recovery/compress_assets|remove_event`
 - **RotatingScene** (10): `rotating_scene/*`
-- **System** (8): `speedtest`, `status`, `system/update[/all|/refresh|/state]`
+- **System** (8): `speedtest`, `status`
 - **Webcam** (6): `webcam`, `webcam/camera/add|remove|update`, `webcam/blur/install|remove`
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
@@ -140,3 +140,11 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveawa
 - `GET /api/system/backup` (tar.zst of the config folder + `streambot-backup.json` + the database export, streamed in chunks, work folder removed afterwards), `GET /api/system/log/download` and `/api/system/log` (journalctl, scopes combined/system/user/backend), `POST /api/system/restore` (multipart `file`, streamed to a temp file, 20 GB limit like TS), `system/restore/apply|cancel|state` (WS `restore_apply|restore_cancel|restore_state`), notifies `notify_restore_ready|complete|cancelled`.
 - Needs the `tar`, `zstd` (and `unzip` for zip) tools like TS. Restore keys are validated against the extracted tree and may never leave the config folder.
 - `server/rest.rs` merges `system::backup::routes()`: the place for routes that are not plain JSON APIs.
+
+## Update manager (`src/update/`)
+- `system/update` (GET: `action=check|all` or `name`), `system/update/all` (POST), `system/update/refresh`, `system/update/state` (WS `update|update_all|update_refresh|update_state`), notifies `notify_update_manager` (throttled to 250 ms during progress) and `notify_service_reload` (after overlay/admin updates).
+- Managers: the TS defaults (backend, touch, overlay, admin, ollama, piper) merged with `[update_manager <name>]` sections, plus the `system` apt entry. The check runs at startup and every 24 h; the backend always updates last in update-all.
+- Every tool (git, apt, sudo, curl, npm, systemctl, bash install scripts) goes through `update/runner.rs`; the tests replace it, so no test ever starts one. `scripts/install_ollama.sh` and `scripts/install_tts.sh` are copied from the TS repo and found next to the binary or in the working directory.
+- Not smoke-tested: starting the backend runs `sudo -n apt-get update`, `git fetch/clone` and `curl` for real.
+- PORT-LINK(ollama): `restartOllama()` after an ollama update.
+- `config/value.rs` is the shared conf value parser (the audio one moved there).

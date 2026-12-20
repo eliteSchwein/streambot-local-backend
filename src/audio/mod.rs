@@ -170,22 +170,11 @@ fn default_config() -> Map<String, Value> {
     [("alert", entry(0.8)), ("tts", entry(0.12)), ("music", entry(0.25))].into_iter().map(|(name, value)| (name.to_owned(), value)).collect()
 }
 
-/// js-conf-parser `parseValue`: numbers, booleans and `{...}` objects are typed.
-fn parse_config_value(raw: &str) -> Value {
-    let raw = raw.trim();
-    if raw.is_empty() { return Value::Null; }
-    let number = js::to_number(&Value::String(raw.to_owned()));
-    if !number.is_nan() { return js::number(number); }
-    match raw { "true" => return json!(true), "false" => return json!(false), _ => {} }
-    if raw.starts_with('{') && raw.contains('}') { if let Ok(value) = serde_json::from_str(raw) { return value; } }
-    Value::String(raw.replace('\'', ""))
-}
-
 /// TS `getAudioConfigWithDefaults`: the `[audio <name>]` sections over the defaults.
 fn config_with_defaults() -> Map<String, Value> {
     let mut merged = Map::new();
     let configured: Vec<(String, Map<String, Value>)> = crate::config::try_get().map(|config| config.sections_with_prefix("audio")
-        .map(|(name, values)| (name.to_owned(), values.iter().map(|(key, value)| (key.clone(), parse_config_value(value))).collect())).collect()).unwrap_or_default();
+        .map(|(name, values)| (name.to_owned(), values.iter().map(|(key, value)| (key.clone(), crate::config::value::parse(value))).collect())).collect()).unwrap_or_default();
     for (name, mut base) in default_config().into_iter().map(|(name, value)| (name, value.as_object().cloned().unwrap_or_default())) {
         if let Some((_, extra)) = configured.iter().find(|(key, _)| *key == name) { base.extend(extra.clone()); }
         merged.insert(name, Value::Object(base));
@@ -921,9 +910,7 @@ mod tests {
     }
 
     #[test]
-    fn config_values_are_typed_like_the_conf_parser() {
-        assert_eq!((parse_config_value("0.8"), parse_config_value("true"), parse_config_value("'x'"), parse_config_value("")), (json!(0.8), json!(true), json!("x"), Value::Null));
-        assert_eq!(parse_config_value("{\"a\": 1}"), json!({"a": 1}));
+    fn the_defaults_fill_the_configured_interfaces() {
         assert_eq!(config_with_defaults()["music"]["default_volume"], json!(0.25));
     }
 

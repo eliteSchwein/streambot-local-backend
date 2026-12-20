@@ -15,6 +15,7 @@ mod sources;
 mod connection;
 mod cloud;
 mod audio;
+mod update;
 mod database;
 mod website;
 mod interactions;
@@ -114,6 +115,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     // The cable sinks must exist before the audio routing is restored.
     audio::cable_runtime::init().await;
     audio::init().await;
+
+    update::init();
 
     state::set_stage("reading_assets_folder");
     overlay::assets::load().await;

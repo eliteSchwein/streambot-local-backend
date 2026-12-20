@@ -3,6 +3,7 @@ pub mod integrations;
 pub mod api;
 pub mod managed;
 pub mod settings;
+pub mod value;
 pub mod watcher;
 
 use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}, sync::OnceLock};
