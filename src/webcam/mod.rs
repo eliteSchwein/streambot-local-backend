@@ -178,6 +178,8 @@ pub(crate) struct Runtime {
     pub devices: Vec<Device>,
     pub audio_sources: Vec<AudioSource>,
     pub encoders: Vec<Encoder>,
+    /// The startup probe has finished: until then no pipeline can pick an encoder.
+    pub encoders_probed: bool,
     pub accelerators: Accelerators,
     pub blur_install: Option<String>,
     pub blur_install_error: String,
@@ -512,7 +514,7 @@ pub async fn init() {
     // About a dozen ffmpeg runs of up to 20 s each: the panels get the encoders when they are known.
     runtime::spawn(async {
         let found = encoders::available(&ffmpeg()).await;
-        runtime_state().encoders = found;
+        { let mut state = runtime_state(); state.encoders = found; state.encoders_probed = true; }
         sync_streams();
     });
     let monitor = Arc::new(hotplug::Monitor::new());

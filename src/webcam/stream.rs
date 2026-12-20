@@ -144,6 +144,7 @@ pub fn reconcile(state: &mut Runtime, cameras: &[Camera], blur_installed: bool, 
     let mut effects = Vec::new();
     let accelerators = super::assign_accelerators(cameras, &state.accelerators);
     let cloud_open = state.cloud_open;
+    let encoders_probed = state.encoders_probed;
 
     let removed: Vec<String> = state.streams.keys().filter(|id| !cameras.iter().any(|camera| &camera.id == *id)).cloned().collect();
     for id in removed {
@@ -188,6 +189,11 @@ pub fn reconcile(state: &mut Runtime, cameras: &[Camera], blur_installed: bool, 
             if stream.requested { continue; }
         }
 
+        // The encoders are probed in the background after startup; the cameras start when they are known.
+        if !encoders_probed {
+            if stream.pipeline.is_none() { set_state(stream, StreamState::Starting, ""); }
+            continue;
+        }
         let wanted = signature(camera, &accelerator, stream.credentials.as_ref());
         if stream.pipeline.is_some() && stream.signature != wanted {
             stream.restart_attempt = 0;
@@ -564,7 +570,7 @@ mod tests {
 
     fn device(path: &str) -> Device { Device { path: path.into(), node: "/dev/video0".into(), stable: "by-id", name: "Cam".into(), formats: Vec::new() } }
     fn camera(id: &str, enabled: bool) -> Camera { Camera { enabled, ..Camera::defaults(id.into(), id.into(), "/dev/v4l/by-id/cam".into()) } }
-    fn runtime_with(devices: &[&str], cloud_open: bool) -> Runtime { Runtime { devices: devices.iter().map(|path| device(path)).collect(), cloud_open, ..Runtime::default() } }
+    fn runtime_with(devices: &[&str], cloud_open: bool) -> Runtime { Runtime { encoders_probed: true, devices: devices.iter().map(|path| device(path)).collect(), cloud_open, ..Runtime::default() } }
     fn credentials() -> Credentials { Credentials { publish_url: "srt://cloud?streamid=publish:secret".into(), viewer_url: "https://view".into(), rtsp_url: String::new(), publish_rtsp_url: String::new() } }
 
     #[test]
@@ -616,6 +622,16 @@ mod tests {
         assert_ne!(state.streams["a"].signature, signature_before);
         assert!(matches!(fourth.as_slice(), [Effect::Spawn { .. }]));
         assert!(state.streams["a"].credentials.is_none());
+    }
+
+    #[test]
+    fn nothing_starts_before_the_encoder_probe_is_done() {
+        let mut state = runtime_with(&["/dev/v4l/by-id/cam"], false);
+        state.encoders_probed = false;
+        let effects = reconcile(&mut state, &[camera("a", true)], true, &mut |_| true);
+        assert!(effects.is_empty() && state.streams["a"].state == StreamState::Starting);
+        state.encoders_probed = true;
+        assert!(matches!(reconcile(&mut state, &[camera("a", true)], true, &mut |_| true).as_slice(), [Effect::Spawn { .. }]));
     }
 
     #[test]
