@@ -6,6 +6,7 @@ mod server;
 mod twitch;
 mod system;
 mod locale;
+mod text;
 mod macros;
 mod interactions;
 mod variables;

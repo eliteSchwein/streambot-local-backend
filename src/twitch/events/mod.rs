@@ -13,6 +13,9 @@
 //! Not ported: simulation fields/event index (EventHelper) and
 //! `waitUntil(!isEventQueried)`: that wait only ends when an alert finishes.
 use super::{client::TwitchClient, data, permissions, sub_months, users, eventsub::{self, Notification, Subscription}};
+use futures_util::future::BoxFuture;
+
+mod chat;
 use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, sync::{Mutex, OnceLock}, time::Duration};
@@ -31,8 +34,8 @@ struct Event {
     limit: usize,
     /// Seconds a handled event keeps its slot (TS `eventCooldown`).
     cooldown: u64,
-    /// Needs the control user as `moderator_user_id` in its condition.
-    moderator: bool,
+    /// What the subscription condition needs besides the broadcaster.
+    condition: Condition,
     /// Twitch payload field -> Twurple property, copied as is.
     fields: &'static [Fields],
     /// Twitch payload field -> Twurple property, for timestamps (Twurple hands out `Date`s,
@@ -47,6 +50,23 @@ struct Event {
     refresh_stream: bool,
     /// TS registers these only for affiliate/partner channels (Client.registerEvents).
     monetization: bool,
+    /// TS `shouldHandleEvent`: checked before a slot and uuid are used up.
+    should_handle: Option<fn(Value) -> BoxFuture<'static, bool>>,
+    /// Replaces the generic `handle` (TS `handle()` overrides): `(event, payload, event uuid)`.
+    handler: Option<fn(&'static Event, Value, String) -> BoxFuture<'static, anyhow::Result<()>>>,
+}
+
+/// The `condition` of an EventSub subscription.
+#[derive(Clone, Copy, PartialEq)]
+enum Condition {
+    /// `{broadcaster_user_id}`
+    Broadcaster,
+    /// `{broadcaster_user_id, moderator_user_id}`: the control user as moderator.
+    Moderator,
+    /// `{broadcaster_user_id, user_id}`: chat events, as the primary channel's own user.
+    ChatUser,
+    /// `{user_id}`
+    OwnUser,
 }
 
 const BROADCASTER: Fields = &[("broadcaster_user_id", "broadcasterId"), ("broadcaster_user_login", "broadcasterName"), ("broadcaster_user_name", "broadcasterDisplayName")];
@@ -58,11 +78,11 @@ fn text<'a>(event: &'a Value, key: &str) -> &'a str { event[key].as_str().unwrap
 /// Defaults of TS `BaseEvent`: `eventLimit = 25`, `eventCooldown = 5`.
 const fn event(name: &'static str, config_name: &'static str, kind: &'static str, fields: &'static [Fields],
                dates: Fields, log: fn(&Value) -> String) -> Event {
-    Event { name, config_name, kind, version: "1", limit: 25, cooldown: 5, moderator: false, fields, dates, log, effect: None, refresh_stream: false, monetization: false }
+    Event { name, config_name, kind, version: "1", limit: 25, cooldown: 5, condition: Condition::Broadcaster, fields, dates, log, effect: None, refresh_stream: false, monetization: false, should_handle: None, handler: None }
 }
 
 const EVENTS: &[Event] = &[
-    Event { version: "2", moderator: true, ..event("Follow", "event_twitch_follow", "channel.follow",
+    Event { version: "2", condition: Condition::Moderator, ..event("Follow", "event_twitch_follow", "channel.follow",
         &[USER, BROADCASTER], &[], |e| format!("follow from {}", text(e, "user_name"))) },
     Event { refresh_stream: true, ..event("StreamOnline", "event_twitch_stream_online", "stream.online",
         &[BROADCASTER, &[("id", "id"), ("type", "type")]], &[("started_at", "startDate")], |_| "stream online".into()) },
@@ -81,6 +101,10 @@ const EVENTS: &[Event] = &[
         &[BROADCASTER, USER], &[], |_| "vip added".into()) },
     Event { effect: Some(permissions::remove_vip_permission), ..event("ChannelVipRemove", "event_twitch_vip_remove", "channel.vip.remove",
         &[BROADCASTER, USER], &[], |_| "vip removed".into()) },
+    Event { limit: 50, cooldown: 0, condition: Condition::ChatUser, should_handle: Some(chat::message_should_handle), handler: Some(chat::message),
+        ..event("Message", chat::MESSAGE_CONFIG, "channel.chat.message", &[], &[], |_| String::new()) },
+    Event { limit: 50, cooldown: 0, condition: Condition::ChatUser, handler: Some(chat::message_delete),
+        ..event("MessageDelete", "event_twitch_message_delete", "channel.chat.message_delete", &[], &[], |_| String::new()) },
     Event { monetization: true, ..event("ChannelAdBreakBegin", "event_twitch_ad_break_begin", "channel.ad_break.begin",
         &[BROADCASTER, &[("requester_user_id", "requesterId"), ("requester_user_login", "requesterName"),
             ("requester_user_name", "requesterDisplayName"), ("duration_seconds", "durationSeconds"), ("is_automatic", "isAutomatic")]],
@@ -94,10 +118,12 @@ pub fn subscriptions(broadcaster_id: &str, moderator_id: &str, affiliate_or_part
     EVENTS.iter().filter(|event| affiliate_or_partner || !event.monetization).map(|event| Subscription {
         kind: event.kind,
         version: event.version,
-        condition: if event.moderator {
-            json!({"broadcaster_user_id": broadcaster_id, "moderator_user_id": moderator_id})
-        } else {
-            json!({"broadcaster_user_id": broadcaster_id})
+        condition: match event.condition {
+            Condition::Broadcaster => json!({"broadcaster_user_id": broadcaster_id}),
+            Condition::Moderator => json!({"broadcaster_user_id": broadcaster_id, "moderator_user_id": moderator_id}),
+            // TS passes the primary channel's id as the user (Twurple uses that user's token).
+            Condition::ChatUser => json!({"broadcaster_user_id": broadcaster_id, "user_id": broadcaster_id}),
+            Condition::OwnUser => json!({"user_id": broadcaster_id}),
         },
     }).collect()
 }
@@ -170,6 +196,9 @@ impl Drop for Slot {
 
 /// TS `BaseEvent.handleEvent`: limit check, event uuid, run, hold the slot for the cooldown.
 async fn handle_event(event: &'static Event, payload: Value) {
+    if let Some(should_handle) = event.should_handle {
+        if !should_handle(payload.clone()).await { return; }
+    }
     // PORT-LINK(overlay): TS also holds the slot until the alert is done (`waitUntil(!isEventQueried)`, 10 min max).
     let channel = payload["broadcaster_user_login"].as_str().unwrap_or_default().to_owned();
     let Some(_slot) = Slot::acquire(event.name, &channel, event.limit) else { return };
@@ -219,6 +248,45 @@ pub fn macro_variables(event: Value, event_uuid: &str) -> Map<String, Value> {
     variables
 }
 
+/// Keys whose string values are chat text (TS `EVENT_TEXT_KEYS`).
+const TEXT_KEYS: &[&str] = &["message", "messageText", "input", "text", "content", "userInput", "rewardInput", "query"];
+
+/// TS `sanitizeConfiguredEventText`: strips emotes/URLs from the text-like values of the event
+/// variables, down to depth 5. Event payloads carry no IRC emote offsets, so only the emoji and
+/// look-alike filters apply (as in TS, where the context has no `msg`).
+fn sanitize_text(value: &Value, strip_emotes: bool, strip_urls: bool, depth: usize) -> Value {
+    if depth > 5 { return value.clone(); }
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(|item| sanitize_text(item, strip_emotes, strip_urls, depth + 1)).collect()),
+        Value::Object(fields) => Value::Object(fields.iter().map(|(key, current)| {
+            let cleaned = match current {
+                Value::String(text) if TEXT_KEYS.contains(&key.as_str()) => {
+                    let mut text = text.clone();
+                    if strip_emotes { text = crate::text::strip_emotes(&text, &[]); }
+                    if strip_urls { text = crate::text::strip_urls_and_normalize_whitespace(&text); }
+                    Value::String(text)
+                }
+                Value::Object(_) | Value::Array(_) => sanitize_text(current, strip_emotes, strip_urls, depth + 1),
+                other => other.clone(),
+            };
+            (key.clone(), cleaned)
+        }).collect()),
+        other => other.clone(),
+    }
+}
+
+/// TS `shouldSkipMessageLikeConfiguredEventBeforeQuery`: whether the configured filters leave
+/// nothing of a chat message.
+pub async fn text_is_empty_after_filters(config_name: &str, text: &str) -> bool {
+    let name = normalize_config_name(config_name);
+    let config = if name.is_empty() { None } else { macros::store::get_or_load(&name).await };
+    let option = |option: &str| config.as_ref().and_then(|config| config.get(option)).is_some_and(truthy);
+    let mut filtered = text.to_owned();
+    if option("strip_emotes") { filtered = crate::text::strip_emotes(&filtered, &[]); }
+    if option("strip_urls") { filtered = crate::text::strip_urls_and_normalize_whitespace(&filtered); }
+    filtered.trim().is_empty()
+}
+
 /// Runs the macro configured for an event as an interaction.
 pub async fn trigger_configured_event(config_name: &str, mut variables: Map<String, Value>, interaction_name: Option<String>) {
     let name = normalize_config_name(config_name);
@@ -231,8 +299,12 @@ pub async fn trigger_configured_event(config_name: &str, mut variables: Map<Stri
         log::regular(&format!("configured event {name} has no macro; skipping"));
         return;
     }
-    // PORT-LINK(overlay): strip_emotes / strip_urls need EmojiHelper (they rewrite message-like fields).
-    let bypass_queue = config.as_ref().and_then(|config| config.get("bypass_interaction_queue")).is_some_and(truthy);
+    let option = |name: &str| config.as_ref().and_then(|config| config.get(name)).is_some_and(truthy);
+    let (bypass_queue, strip_emotes, strip_urls) = (option("bypass_interaction_queue"), option("strip_emotes"), option("strip_urls"));
+    if strip_emotes || strip_urls {
+        // PORT-LINK(overlay): asset configs can carry these options too (TS: macro first, then asset).
+        variables = sanitize_text(&Value::Object(variables), strip_emotes, strip_urls, 0).as_object().cloned().unwrap_or_default();
+    }
 
     let event_uuid = variables.get("eventUuid").filter(|uuid| !uuid.is_null()).map(macros::template::to_js_string)
         .unwrap_or_else(|| format!("{name}_{}", uuid::Uuid::new_v4()));
@@ -282,6 +354,7 @@ fn event_object(event: &Event, payload: &Value) -> Value {
 
 /// The TS `handle()` shared by the ported events.
 async fn handle(event: &'static Event, payload: Value, event_uuid: String) -> anyhow::Result<()> {
+    if let Some(handler) = event.handler { return handler(event, payload, event_uuid).await; }
     log::regular(&(event.log)(&payload));
     if event.refresh_stream {
         if let Some(client) = super::client() {
@@ -311,6 +384,17 @@ mod tests {
         assert_eq!(normalize_config_name("event/twitch:follow!!"), "event_twitch_follow");
         assert_eq!(normalize_config_name("__a.b-c__"), "a.b-c");
         assert_eq!(normalize_config_name("   "), "");
+    }
+
+    #[test]
+    fn text_filters_only_touch_text_keys_and_nest() {
+        let value = json!({"messageText": "hi KEKW https://a.com/x", "userName": "KEKW", "event": {"message": "yo 😀", "count": 3}, "list": [{"input": "<3 ok"}]});
+        let cleaned = sanitize_text(&value, true, true, 0);
+        assert_eq!(cleaned["messageText"], "hi");
+        assert_eq!(cleaned["userName"], "KEKW", "only text-like keys are filtered");
+        assert_eq!((&cleaned["event"]["message"], &cleaned["event"]["count"]), (&json!("yo"), &json!(3)));
+        assert_eq!(cleaned["list"][0]["input"], "ok");
+        assert_eq!(sanitize_text(&value, false, false, 0), value);
     }
 
     #[test]
