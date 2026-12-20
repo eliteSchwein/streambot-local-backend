@@ -1,4 +1,5 @@
 //! Macro system: loading, interpolation, conditions and execution.
+pub mod api_request;
 pub mod condition;
 pub mod context;
 pub mod engine;

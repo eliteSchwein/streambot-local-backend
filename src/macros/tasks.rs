@@ -1,8 +1,8 @@
 //! Domain-independent macro task channels.
 //! Domain channels (obs, twitch, music, ...) are registered by their modules.
-use super::engine;
+use super::{engine, js};
 use crate::{abstracts::macro_task::{MacroTask, TaskFuture, Variables}, config::file::config_root, internal::log, server::registry};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::Duration;
 
 /// `channel: macro` runs the macro named by `method` with a copy of the variables.
@@ -107,10 +107,99 @@ impl MacroTask for FunctionMacroTask {
     }
 }
 
+/// Path below the assets folder (TS `normalizeAssetReadPath`): no leading slash, `..` is refused.
+fn asset_path(input: &str) -> anyhow::Result<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in input.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => { parts.pop(); }
+            other => parts.push(other),
+        }
+    }
+    if parts.contains(&"..") { anyhow::bail!("invalid asset path"); }
+    Ok(parts.join("/"))
+}
+
+/// `channel: file` (TS FileMacroTask): `read_folder` lists the files of a folder in `assets`.
+pub struct FileMacroTask;
+impl MacroTask for FileMacroTask {
+    fn channel(&self) -> &'static str { "file" }
+    fn handle<'a>(&'a self, method: &'a str, data: Value, variables: &'a Variables) -> TaskFuture<'a> {
+        Box::pin(async move {
+            log::regular(&format!("trigger file: {method}"));
+            if method != "read_folder" { log::warn(&format!("invalid file method: {method}")); return Ok(()); }
+            let given = data.get("path").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default();
+            let relative = asset_path(&given)?;
+            let key = data.get("key").filter(|v| !v.is_null()).map_or("files".to_owned(), js::to_string);
+            let extension = data.get("fileExtension").filter(|v| !v.is_null()).or_else(|| data.get("file_extension")).map(js::to_string).unwrap_or_default().trim().to_lowercase();
+            let extension = if extension.is_empty() || extension.starts_with('.') { extension } else { format!(".{extension}") };
+            let directory = config_root().join("assets").join(&relative);
+            match tokio::fs::metadata(&directory).await {
+                Err(_) => { log::warn(&format!("file read_folder asset path not found: {given}")); variables.set(key, json!([])); return Ok(()); }
+                Ok(meta) if !meta.is_dir() => { log::warn(&format!("file read_folder asset path is not a directory: {given}")); variables.set(key, json!([])); return Ok(()); }
+                Ok(_) => {}
+            }
+            let mut files = Vec::new();
+            let mut entries = tokio::fs::read_dir(&directory).await?;
+            while let Some(entry) = entries.next_entry().await? {
+                if !entry.file_type().await?.is_file() { continue; }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let ext = std::path::Path::new(&name).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+                if !extension.is_empty() && format!(".{ext}").to_lowercase() != extension { continue; }
+                let path = if relative.is_empty() { name.clone() } else { format!("{relative}/{name}") };
+                files.push((name, path, ext));
+            }
+            // `localeCompare`: case-insensitive first, lowercase before uppercase on ties
+            files.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()).then_with(|| b.0.cmp(&a.0)));
+            log::regular(&format!("file read_folder {key}={} file(s)", files.len()));
+            variables.set(key, Value::Array(files.into_iter().map(|(name, path, extension)| json!({"name": name, "path": path, "extension": extension})).collect()));
+            Ok(())
+        })
+    }
+}
+
+/// `channel: webhook` (TS WebhookMacroTask): sends `content` to `url` with the method of the task.
+pub struct WebhookMacroTask;
+impl MacroTask for WebhookMacroTask {
+    fn channel(&self) -> &'static str { "webhook" }
+    fn handle<'a>(&'a self, method: &'a str, data: Value, _variables: &'a Variables) -> TaskFuture<'a> {
+        Box::pin(async move {
+            log::regular("send webhook");
+            let Some(url) = data.get("url").filter(|url| js::truthy(url)).map(js::to_string) else { log::warn("webhook requires url"); return Ok(()); };
+            let method = if method.is_empty() { "POST".to_owned() } else { method.to_uppercase() };
+            let mut request = reqwest::Client::new().request(method.parse()?, url).header("Content-Type", "application/json");
+            if let Some(Value::Object(headers)) = data.get("headers") {
+                for (name, value) in headers { request = request.header(name, js::to_string(value)); }
+            }
+            let content = data.get("content").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default();
+            request.body(content).send().await?;
+            Ok(())
+        })
+    }
+}
+
 pub fn register() {
     engine::register_task(MacroMacroTask);
     engine::register_task(WebsocketMacroTask);
     engine::register_task(FunctionMacroTask);
     engine::register_task(super::variable::VariableMacroTask);
     engine::register_task(super::format::FormatMacroTask);
+    engine::register_task(super::api_request::ApiRequestMacroTask);
+    engine::register_task(FileMacroTask);
+    engine::register_task(WebhookMacroTask);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asset_paths() {
+        assert_eq!(asset_path("/sounds//a/./b").unwrap(), "sounds/a/b");
+        assert_eq!(asset_path("a/../b").unwrap(), "b");
+        assert_eq!(asset_path(".").unwrap(), "");
+        assert!(asset_path("../etc").is_err());
+        assert!(asset_path("a/../../etc").is_err());
+    }
 }
