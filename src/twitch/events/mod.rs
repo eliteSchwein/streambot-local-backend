@@ -461,6 +461,8 @@ pub async fn trigger_configured_event(config_name: &str, mut variables: Map<Stri
     let has_asset = overlay::assets::has_content(&name).await;
     if !has_macro && !has_asset {
         log::regular(&format!("configured event {name} has no macro or asset; skipping"));
+        // Nothing will queue an alert, so the event has nothing to wait for (TS waited 10 minutes for it).
+        if let Some(uuid) = variables.get("eventUuid").and_then(Value::as_str) { release(uuid); }
         return;
     }
     let asset = if has_asset { overlay::assets::get(&name).await } else { None };

@@ -471,6 +471,17 @@ mod tests {
         assert!(!crate::twitch::events::is_queried(uuid), "the normal end of an alert goes through remove()");
     }
 
+    #[tokio::test]
+    async fn a_macro_alert_carries_the_event_uuid_of_its_variables() {
+        let uuid = "macro-hold-test";
+        crate::twitch::events::hold_for_test(uuid);
+        let variables = Variables::new(json!({"eventUuid": uuid}).as_object().unwrap().clone());
+        DummyAlertMacroTask.handle("show", json!({"message": "hi", "duration": 60}), &variables).await.unwrap();
+        let id = queue().alerts.iter().find(|alert| event_uuid(&alert.data).as_deref() == Some(uuid)).map(|alert| alert.id).expect("queued with the event's uuid");
+        assert!(finish_lifecycle(id).await.is_some());
+        assert!(!crate::twitch::events::is_queried(uuid));
+    }
+
     #[test]
     fn macro_lists_accept_lists_json_and_names() {
         assert_eq!(macro_list(&json!(["a", "", "b"])), ["a", "b"]);
