@@ -186,9 +186,20 @@ async fn forget(folder: &Folder, path: &Path) {
     }
 }
 
-pub fn list(input: &str) -> Result<Value> { Ok(Value::Array(Folder(directory()).list(input)?)) }
+/// File system work off the async threads (PORTING.md rule 4).
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work).await.map_err(|error| anyhow!("file task failed: {error}"))?
+}
 
-pub fn read(input: &str) -> Result<Value> { Folder(directory()).read(input) }
+pub async fn list(input: &str) -> Result<Value> {
+    let input = input.to_owned();
+    blocking(move || Ok(Value::Array(Folder(directory()).list(&input)?))).await
+}
+
+pub async fn read(input: &str) -> Result<Value> {
+    let input = input.to_owned();
+    blocking(move || Folder(directory()).read(&input)).await
+}
 
 async fn save(folder: &Folder, path: &Path, config: &Value) -> Result<()> {
     let relative = cache_path(&folder.relative(path));
@@ -199,11 +210,16 @@ async fn save(folder: &Folder, path: &Path, config: &Value) -> Result<()> {
 pub async fn edit(input: &str, content: &str) -> Result<Value> {
     changing(async {
         let folder = Folder(directory());
-        let path = folder.resolve_editable(input)?;
-        if !is_command_file(&path) { bail!("command file must be .yaml, .yml or .json"); }
-        if path.is_file() && content.trim().is_empty() { bail!("refusing to overwrite existing command with empty content"); }
-        let normalized = normalize_for_save(&path, &parse_content(&path, content)?)?;
-        if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
+        let (input, content) = (input.to_owned(), content.to_owned());
+        let (path, normalized) = blocking(move || {
+            let folder = Folder(directory());
+            let path = folder.resolve_editable(&input)?;
+            if !is_command_file(&path) { bail!("command file must be .yaml, .yml or .json"); }
+            if path.is_file() && content.trim().is_empty() { bail!("refusing to overwrite existing command with empty content"); }
+            let normalized = normalize_for_save(&path, &parse_content(&path, &content)?)?;
+            if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
+            Ok((path, normalized))
+        }).await?;
         save(&folder, &path, &normalized).await?;
         reload().await;
         Ok(json!({"path": folder.relative(&path)}))
@@ -213,10 +229,11 @@ pub async fn edit(input: &str, content: &str) -> Result<Value> {
 pub async fn delete(input: &str) -> Result<Value> {
     changing(async {
         let folder = Folder(directory());
-        let path = folder.resolve_existing(input)?;
+        let input = input.to_owned();
+        let path = blocking({ let input = input.clone(); move || Folder(directory()).resolve_existing(&input) }).await?;
         let relative = folder.relative(&path);
         forget(&folder, &path).await;
-        if path.is_dir() { fs::remove_dir_all(&path)?; } else { fs::remove_file(&path)?; }
+        blocking(move || if path.is_dir() { Ok(fs::remove_dir_all(&path)?) } else { Ok(fs::remove_file(&path)?) }).await?;
         reload().await;
         Ok(json!({"path": relative}))
     }).await
@@ -225,12 +242,17 @@ pub async fn delete(input: &str) -> Result<Value> {
 pub async fn move_path(source: &str, target: &str) -> Result<Value> {
     changing(async {
         let folder = Folder(directory());
-        let (from, to) = (folder.resolve(source)?, folder.resolve(target)?);
-        if !from.exists() { bail!("source command path not found"); }
-        if to.exists() { bail!("target command path already exists"); }
-        if let Some(parent) = to.parent() { fs::create_dir_all(parent)?; }
+        let (source_input, target_input) = (source.to_owned(), target.to_owned());
+        let (from, to) = blocking(move || {
+            let folder = Folder(directory());
+            let (from, to) = (folder.resolve(&source_input)?, folder.resolve(&target_input)?);
+            if !from.exists() { bail!("source command path not found"); }
+            if to.exists() { bail!("target command path already exists"); }
+            if let Some(parent) = to.parent() { fs::create_dir_all(parent)?; }
+            Ok((from, to))
+        }).await?;
         forget(&folder, &from).await;
-        fs::rename(&from, &to).context("move failed")?;
+        blocking(move || fs::rename(&from, &to).context("move failed")).await?;
         reload().await;
         Ok(json!({"source": normalize_path(source)?, "target": normalize_path(target)?}))
     }).await
@@ -240,8 +262,8 @@ pub async fn move_path(source: &str, target: &str) -> Result<Value> {
 pub async fn upload(files: Vec<(String, Vec<u8>)>, target_path: &str) -> Result<Value> {
     changing(async {
         let folder = Folder(directory());
-        let target = folder.resolve(target_path)?;
-        fs::create_dir_all(&target)?;
+        let target_input = target_path.to_owned();
+        let target = blocking(move || { let target = Folder(directory()).resolve(&target_input)?; fs::create_dir_all(&target)?; Ok(target) }).await?;
         let mut added = Vec::new();
         for (original, bytes) in files {
             let original_path = Path::new(&original);

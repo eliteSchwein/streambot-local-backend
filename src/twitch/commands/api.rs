@@ -45,12 +45,12 @@ impl Api for UploadApi {
 pub fn register_apis() -> Result<(), String> {
     register(FnApi::post("commands/list", "commands_list", |data| async move {
         let path = data.get("path").filter(|value| !value.is_null()).map(to_js_string).unwrap_or_default();
-        match files::list(&path) {
+        match files::list(&path).await {
             Ok(files) => json!({"files": files, "commands": config::configured_commands()}),
             Err(error) => api_error(error),
         }
     }))?;
-    register(FnApi::post("commands/read", "commands_read", |data| async move { okay(files::read(&path_of(&data))) }))?;
+    register(FnApi::post("commands/read", "commands_read", |data| async move { okay(files::read(&path_of(&data)).await) }))?;
     register(FnApi::post("commands/edit", "commands_edit", |data| async move {
         let content = data.get("content").filter(|value| !value.is_null()).map(to_js_string).unwrap_or_default();
         okay(files::edit(&path_of(&data), &content).await)

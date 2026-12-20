@@ -152,6 +152,8 @@ pub async fn load_from_files() {
     let mut loaded: Vec<(String, Value)> = Vec::new();
     for path in paths {
         let relative = path.strip_prefix(FOLDER).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        // The cache may hold an older copy (the file was edited by hand): TS always read the disk.
+        if let Err(error) = manager.invalidate(&path).await { log::warn(&format!("command cache invalidation failed for {}: {error}", path.display())); }
         let config = match manager.read_config(&path).await {
             Ok(Value::Null) => json!({}),
             Ok(config @ Value::Object(_)) => config,

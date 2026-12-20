@@ -154,7 +154,6 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
     sub_months::init().await;
     permissions::register(client).await;
-    super::commands::init().await;
     let (events, mut received) = mpsc::unbounded_channel();
     let dispatching = async { while let Some(notification) = received.recv().await { dispatch(notification); } };
     tokio::select! {

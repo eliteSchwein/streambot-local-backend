@@ -48,6 +48,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
 
     state::set_stage("initializing_interactions");
     interactions::init();
+    twitch::commands::init().await;
 
     state::set_stage("loading_system_components");
     let system_updater = system::init().await?;
