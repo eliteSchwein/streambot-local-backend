@@ -18,6 +18,7 @@ pub fn register_all() -> Result<(), String> {
     crate::overlay::register_apis()?;
     crate::category::register_apis()?;
     crate::events::register_apis()?;
+    crate::sources::register_apis()?;
     crate::obs::api::register_apis()?;
     crate::config::api::register_apis()?;
     Ok(())

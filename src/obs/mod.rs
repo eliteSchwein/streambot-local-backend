@@ -122,8 +122,13 @@ pub fn scene_data(name: &str) -> Vec<Value> {
     }
 }
 
-/// PORT-LINK(sources): used by the source filter update once the database sources are ported.
-#[allow(dead_code)]
+/// TS `getConnectionNames`.
+pub fn connection_names() -> Vec<String> { state().connections.iter().map(|c| c.name.clone()).collect() }
+
+/// TS `getConnectedConnectionNames`.
+pub fn connected_names() -> Vec<String> { state().connections.iter().filter(|c| c.connected && c.socket.is_some()).map(|c| c.name.clone()).collect() }
+
+/// TS `getSceneItemByUuid`.
 pub fn item_by_uuid(uuid: &str, connection: &str, canvas_uuid: Option<&str>) -> Option<Value> {
     scenes::item_by_uuid(&scene_data(connection), uuid, canvas_uuid)
 }
@@ -182,9 +187,8 @@ fn publish_defaults() {
     registry::notify("notify_obs_audio_update", json!({}));
 }
 
-/// PORT-LINK(sources): `updateSourceFilters()` applies the configured source transforms and
-/// filters once the database sources are ported.
-fn update_source_filters_safe() {}
+/// TS `updateSourceFiltersSafe`: applies the category's source filters, errors are only logged.
+fn update_source_filters_safe() { runtime::spawn(crate::sources::update()); }
 
 async fn disconnect() {
     let (sockets, names) = {

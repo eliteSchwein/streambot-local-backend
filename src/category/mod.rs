@@ -2,7 +2,6 @@
 //! category (`category_library/<id>.json`) with cover, wallpaper, theme color, custom CSS, media
 //! slots, OBS filters, channel point selectors and macros that run when the category becomes
 //! (in)active. The active category drives the theme, the overlay media and the channel points.
-//! PORT-LINK(sources): `updateSourceFilters()` after a category was applied.
 //! Deviation: `notify_category_active` always carries the full payload (what TS sends to a fresh
 //! client), so the snapshot a new client receives equals what the others have.
 mod api;
@@ -335,6 +334,18 @@ pub fn active_entry() -> Option<Value> {
     Some(active)
 }
 
+/// TS `setActiveCategoryObsFilters`: replaces the OBS filters of the active category.
+pub fn set_active_obs_filters(filters: &Value) -> Result<Value> {
+    let mut library = library();
+    let id = active_in(&library).map(|entry| entry["category_id"].as_str().unwrap_or_default().to_owned()).ok_or_else(|| anyhow!("no active category"))?;
+    let entry = library.categories.get_mut(&id).ok_or_else(|| anyhow!("no active category"))?;
+    entry["obs_filters"] = if filters.is_object() { filters.clone() } else { json!({}) };
+    entry["updated_at"] = json!(now());
+    let saved = entry["obs_filters"].clone();
+    write_library(&library);
+    Ok(saved)
+}
+
 /// TS `getCategoryEntry`.
 pub fn entry(id: &str) -> Option<Value> { library().categories.get(id).cloned() }
 
@@ -345,6 +356,13 @@ fn filter_source(categories: &Categories, entry: Option<&Value>) -> Option<Value
     let entry = entry?;
     if has_filters(entry) { return Some(entry.clone()); }
     categories.values().find(|item| js::truthy(&item["use_as_media_fallback"]) && has_filters(item)).cloned()
+}
+
+/// The active category and the entry its OBS filters come from (TS `getActiveCategoryEntry` + `findObsFilterSource`).
+pub fn active_filter_source() -> Option<(Value, Option<Value>)> {
+    let active = active_entry()?;
+    let source = filter_source(&library().categories, Some(&active));
+    Some((active, source))
 }
 
 fn filter_payload(categories: &Categories, active: Option<&Value>) -> Value {
@@ -542,7 +560,7 @@ async fn apply_active(entry: &Value) {
         }
     }
     if js::truthy(&settings["apply_obs_filters"]) {
-        // PORT-LINK(sources): updateSourceFilters()
+        crate::sources::update().await;
     }
     if js::truthy(&settings["apply_channel_points"]) {
         if let Err(error) = channel_points::update().await { log::warn(&format!("category library channel point apply failed for {}: {error:#}", js::to_string(&entry["name"]))); }
