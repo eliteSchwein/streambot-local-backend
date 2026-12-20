@@ -1,12 +1,18 @@
 //! Ollama and the other AI providers (TS OllamaHelper): the integration settings, the panel's
 //! `notify_ollama_update`, and the `ollama/*` APIs. The managed Ollama process, model downloads and the
 //! chat requests are in the sibling modules.
+pub mod client;
 pub mod config;
 pub mod models;
+pub mod service;
+pub mod tools;
 
-use crate::{abstracts::api::FnApi, internal::runtime, macros::js, server::{apis::register, registry}};
+use crate::{abstracts::api::FnApi, internal::{log, runtime}, macros::js, server::{apis::register, registry}, update::{self, progress::{run_install_script, scale_percent, Progress}}};
+use client::{Api, NON_CHAT_TIMEOUT};
+use reqwest::Method;
 use serde_json::{json, Map, Value};
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use service::{Layout, SERVICE_NAME};
+use std::{sync::{atomic::{AtomicBool, Ordering::SeqCst}, Arc, LazyLock, Mutex, MutexGuard}, time::{Duration, Instant}};
 
 /// What the panels show; nothing of it is stored.
 #[derive(Default)]
@@ -26,15 +32,15 @@ struct State {
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 
 /// Short, synchronous access only; never held across an await.
-fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
+pub(crate) fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
 
-pub fn root() -> std::path::PathBuf { std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/streambot/ollama") }
-fn binary() -> std::path::PathBuf { root().join("bin/ollama") }
-pub fn is_installed() -> bool { binary().exists() }
+pub fn root() -> std::path::PathBuf { Layout::real().root() }
+pub fn is_installed() -> bool { Layout::real().is_installed() }
 
 fn provider_of(section: &Value) -> &'static str { if section.get("external_provider").and_then(Value::as_str) == Some("openai") { "openai" } else { "ollama" } }
 fn is_external(section: &Value) -> bool { section.get("external").is_some_and(js::truthy) }
 fn is_enabled(section: &Value) -> bool { section.get("enabled").is_some_and(js::truthy) }
+pub(crate) fn is_external_ollama(section: &Value) -> bool { is_external(section) && provider_of(section) == "ollama" }
 fn is_external_openai(section: &Value) -> bool { is_external(section) && provider_of(section) == "openai" }
 
 fn provider_config(section: &Value, key: &str) -> Value {
@@ -95,18 +101,357 @@ pub async fn update() -> Value {
 /// `notify_ollama_update` (TS `emitOllamaUpdate`).
 pub fn emit_update() { runtime::spawn(async { registry::notify("notify_ollama_update", update().await); }); }
 
-/// Brings the process in line with the settings (TS `syncOllamaIntegration`).
-/// PORT-LINK(ollama-process): install, start, model download and preload follow with the process module.
-pub async fn sync(_force_install: bool) -> Value {
-    if !is_enabled(&config::get().await) { state().external_models.clear(); }
+// --- progress ---------------------------------------------------------------------------------------------
+
+const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(250);
+static EMIT_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Progress changes very often (curl, the pull stream): at most one update per interval.
+fn emit_throttled() {
+    if EMIT_PENDING.swap(true, SeqCst) { return; }
+    runtime::spawn(async { tokio::time::sleep(PROGRESS_EMIT_INTERVAL).await; EMIT_PENDING.store(false, SeqCst); emit_update(); });
+}
+
+/// `{stage, percent?, completed?, total?, unit?, model?, message?}`; unset fields are left out like `undefined` in TS.
+fn progress(stage: &str, fields: &[(&str, Value)]) -> Value {
+    let mut map = Map::new();
+    map.insert("stage".into(), json!(stage));
+    for (key, value) in fields { if !value.is_null() { map.insert((*key).into(), value.clone()); } }
+    Value::Object(map)
+}
+
+fn set_progress(value: Option<Value>) {
+    let some = value.is_some();
+    state().progress = value;
+    if some { emit_throttled(); } else { emit_update(); }
+}
+
+fn set_error(message: &str) { state().error = message.to_owned(); }
+
+// --- install and process ------------------------------------------------------------------------------------
+
+static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Start/stop run one at a time; a start that finds another start running waits for it.
+static TRANSITION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn log_child_output(prefix: &str, line: &str, warn: bool) {
+    let line = line.trim();
+    if line.is_empty() { return; }
+    if warn { log::notice(&format!("{prefix}: {line}")); } else { log::regular(&format!("{prefix}: {line}")); }
+}
+
+pub async fn install(force: bool) -> Result<(), String> {
+    if !force && is_installed() { return Ok(()); }
+    let Ok(_running) = INSTALLING.try_lock() else { let _ = INSTALLING.lock().await; return Ok(()) };
+    { let mut state = state(); state.installing = true; state.error.clear(); }
     emit_update();
+    let result = async {
+        let script = update::install_script("install_ollama.sh")?;
+        log::regular(&format!("install ollama from {}", script.display()));
+        run_install_script(&script.to_string_lossy(), 100.0, Arc::new(|step: Progress| set_progress(Some(progress(step.stage, &[("percent", json!(step.percent)), ("message", json!(step.message))]))))).await?;
+        if !is_installed() { return Err("ollama installer finished but bin/ollama is missing".to_owned()); }
+        log::success("ollama installation is ready");
+        Ok(())
+    }.await;
+    if let Err(message) = &result { set_error(message); }
+    state().installing = false;
+    set_progress(None);
+    result
+}
+
+async fn wait_for_ollama(timeout: Duration) -> Result<(), String> {
+    let started = Instant::now();
+    while started.elapsed() < timeout {
+        let ready = match Api::ollama(&config::get().await) { Ok(api) => api.get("/api/tags", Some(Duration::from_millis(1500))).await.is_ok(), Err(_) => false };
+        if ready { return Ok(()); }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Err("ollama server did not become ready".into())
+}
+
+async fn start_internal() {
+    let section = config::get().await;
+    if !is_enabled(&section) { return; }
+    if is_external(&section) {
+        remove_internal().await;
+        if is_external_openai(&section) { refresh_external_openai().await; return; }
+        refresh_external_ollama().await;
+        preload_model().await;
+        return;
+    }
+    if let Err(message) = install(false).await { log::warn(&format!("ollama installation failed: {message}")); return; }
+    // PORT-LINK(ollama-vulkan): ensureVulkanBackend() (rebuild after an update, status refresh) with the vulkan module.
+    state().error.clear();
+    let started = async {
+        service::install_service(&Layout::real()).await?;
+        wait_for_ollama(Duration::from_secs(30)).await
+    }.await;
+    match started {
+        Ok(()) => {
+            state().running = true;
+            log::success(&format!("ollama service {SERVICE_NAME} is running"));
+            emit_update();
+            preload_model().await;
+        }
+        Err(message) => {
+            { let mut state = state(); state.running = false; state.error = message.clone(); }
+            log::warn(&format!("ollama startup failed: {message} (see \"journalctl --user -u {SERVICE_NAME}\")"));
+            emit_update();
+        }
+    }
+}
+
+pub async fn start() {
+    let Ok(_transition) = TRANSITION.try_lock() else { let _ = TRANSITION.lock().await; return };
+    start_internal().await;
+}
+
+async fn stop_internal() {
+    let section = config::get().await;
+    if is_external(&section) {
+        if is_external_ollama(&section) { unload_external_model().await; }
+        state().running = false;
+        emit_update();
+        return;
+    }
+    let layout = Layout::real();
+    if layout.is_service_installed() {
+        if let Err(message) = tools::systemctl_user(&["stop", SERVICE_NAME]).await { log::warn(&format!("failed to stop ollama service: {message}")); }
+    }
+    state().running = false;
+    emit_update();
+}
+
+pub async fn stop() {
+    let _transition = TRANSITION.lock().await;
+    stop_internal().await;
+}
+
+/// App shutdown: the managed Ollama is a standalone service and keeps running (usable over SSH); only an external model is unloaded.
+pub async fn shutdown() {
+    let _transition = TRANSITION.lock().await;
+    if is_external_ollama(&config::get().await) { unload_external_model().await; }
+}
+
+/// External provider: the managed service and the local models are not needed (the runtime is kept for a later switch back).
+async fn remove_internal() {
+    let layout = Layout::real();
+    if service::uninstall_service(&layout).await { state().running = false; }
+    if let Err(message) = service::delete_models(&layout) { set_error(&message); log::warn(&format!("failed to delete local ollama models: {message}")); }
+}
+
+/// Disabling removes the whole Ollama directory (TS `purgeOllama`).
+pub async fn purge() -> Result<Value, String> {
+    stop().await;
+    let layout = Layout::real();
+    service::uninstall_service(&layout).await;
+    // An installer that is still running must finish first, or it recreates the files.
+    let _installer = INSTALLING.lock().await;
+    let root = layout.root();
+    if root.exists() {
+        if let Err(error) = std::fs::remove_dir_all(&root) {
+            set_error(&error.to_string());
+            emit_update();
+            return Err(error.to_string());
+        }
+        log::success(&format!("ollama purged from {}", root.display()));
+    }
+    { let mut state = state(); state.running = false; state.installing = false; state.changing_model = false; state.error.clear(); }
+    emit_update();
+    Ok(update().await)
+}
+
+pub async fn restart() -> Result<Value, String> {
+    let section = config::get().await;
+    if !is_enabled(&section) { return Err("ollama integration is disabled".into()); }
+    if is_external(&section) {
+        remove_internal().await;
+        if is_external_openai(&section) { refresh_external_openai().await; return Ok(update().await); }
+        refresh_external_ollama().await;
+        preload_model().await;
+        return Ok(update().await);
+    }
+    stop().await;
+    start().await;
+    Ok(update().await)
+}
+
+/// Brings the process in line with the settings (TS `syncOllamaIntegration`). The managed install and the model
+/// download run to the end here, like in TS (the boot stage `starting_ollama` waits for them).
+pub async fn sync(force_install: bool) -> Value {
+    let section = config::get().await;
+    if !is_enabled(&section) {
+        if let Err(message) = purge().await { log::warn(&format!("ollama purge failed: {message}")); }
+        state().external_models.clear();
+        return update().await;
+    }
+    if is_external(&section) {
+        remove_internal().await;
+        if is_external_openai(&section) { refresh_external_openai().await; return update().await; }
+        refresh_external_ollama().await;
+        preload_model().await;
+        return update().await;
+    }
+    let was_installed = is_installed();
+    state().external_models.clear();
+    if let Err(message) = install(force_install || !was_installed).await { log::warn(&format!("ollama installation failed: {message}")); return update().await; }
+    start().await;
+    // The remembered internal model has to exist even when the runtime was installed before: the external mode
+    // deletes the model files but keeps the runtime.
+    if let Err(message) = pull_configured_model().await { log::warn(&format!("ollama model download failed: {message}")); }
+    preload_model().await;
     update().await
 }
 
-/// TS `stopOllama`. PORT-LINK(ollama-process)
-async fn stop() {}
+// --- requests --------------------------------------------------------------------------------------------------
 
-/// Startup (TS boot stage `starting_ollama`).
+/// Adds `options.num_ctx` unless it is 0 or the request has one.
+pub fn with_context_size(mut body: Value, context_size: u64) -> Value {
+    let has_own = models::normalize_context_size(body.pointer("/options/num_ctx").unwrap_or(&Value::Null)) > 0;
+    if context_size == 0 || has_own { return body; }
+    let Some(map) = body.as_object_mut() else { return body };
+    let options = map.entry("options").or_insert_with(|| json!({}));
+    if !options.is_object() { *options = json!({}); }
+    options["num_ctx"] = json!(context_size);
+    body
+}
+
+async fn effective_context(model: &str) -> u64 {
+    let section = config::get().await;
+    effective_context_size(&section, if is_external(&section) { 0 } else { models::read_tiers().map_or(0, |tiers| models::context_size_of(&models::recommendations(&tiers, models::ram_mib()), model)) })
+}
+
+/// Loads the model with the context size of the chat requests, otherwise Ollama reloads it on the first real request.
+async fn preload_model() {
+    let section = config::get().await;
+    if is_external_openai(&section) { return; }
+    let model = config::text(&section, "model");
+    if model.is_empty() { return; }
+    let external = is_external_ollama(&section);
+    if external {
+        let known = state().external_models.clone();
+        if !known.is_empty() && !known.contains(&model) { log::warn(&format!("configured external ollama model is not available: {model}")); return; }
+    }
+    let kind = if external { "external" } else { "internal" };
+    log::regular(&format!("preload {kind} ollama model {model}"));
+    let body = with_context_size(json!({"model": model, "prompt": "", "stream": false, "keep_alive": -1}), effective_context(&model).await);
+    let result = match Api::ollama(&section) { Ok(api) => api.post("/api/generate", &body, Some(if external { NON_CHAT_TIMEOUT } else { Duration::ZERO })).await, Err(message) => Err(message) };
+    match result {
+        Ok(_) => { { let mut state = state(); state.running = true; state.error.clear(); } log::success(&format!("{kind} ollama model {model} is loaded")); }
+        Err(message) => {
+            { let mut state = state(); state.error = message.clone(); if external { state.running = false; } }
+            // Preloading is an optimization: a failure must not end the startup, the next real request may work.
+            log::notice(&format!("ollama preload skipped for {kind} model {model}: {message}"));
+        }
+    }
+    emit_update();
+}
+
+fn names(list: &Value, keys: &[&str]) -> Vec<String> {
+    list.as_array().into_iter().flatten().filter_map(|entry| keys.iter().find_map(|key| entry.get(*key).filter(|v| !v.is_null())).map(|v| js::to_string(v).trim().to_owned())).filter(|name| !name.is_empty()).collect()
+}
+
+async fn refresh_external_ollama() {
+    let section = config::get().await;
+    if !is_external_ollama(&section) { return; }
+    let result = match Api::ollama(&section) { Ok(api) => api.get("/api/tags", Some(Duration::from_secs(5))).await, Err(message) => Err(message) };
+    match result {
+        Ok(response) => { let mut state = state(); state.external_models = names(response.get("models").unwrap_or(&Value::Null), &["name", "model"]); state.running = true; state.error.clear(); }
+        Err(message) => {
+            { let mut state = state(); state.external_models.clear(); state.running = false; state.error = message.clone(); }
+            log::warn(&format!("external ollama is not reachable: {message}"));
+        }
+    }
+    emit_update();
+}
+
+/// `/v1/models` of the URL as configured: a base URL that already ends with `/v1` is not doubled.
+fn openai_path(section: &Value, path: &str) -> String {
+    let base = config::text(section.get("external_openai").unwrap_or(&Value::Null), "url").trim_end_matches('/').to_owned();
+    let path = if path.starts_with('/') { path.to_owned() } else { format!("/{path}") };
+    if base.to_lowercase().ends_with("/v1") && path.to_lowercase().starts_with("/v1") { path[3..].to_owned() } else { path }
+}
+
+async fn refresh_external_openai() {
+    let section = config::get().await;
+    if !is_external_openai(&section) { return; }
+    let result = match Api::openai(&section) { Ok(api) => api.get(&openai_path(&section, "/v1/models"), Some(Duration::from_secs(5))).await, Err(message) => Err(message) };
+    match result {
+        Ok(response) => { let mut state = state(); state.external_models = names(response.get("data").unwrap_or(&Value::Null), &["id", "name"]); state.running = true; state.error.clear(); }
+        Err(message) => {
+            { let mut state = state(); state.external_models.clear(); state.running = false; state.error = message.clone(); }
+            log::warn(&format!("OpenAI-compatible API is not reachable: {message}"));
+        }
+    }
+    emit_update();
+}
+
+async fn unload_external_model() {
+    let section = config::get().await;
+    if !is_external_ollama(&section) { return; }
+    let model = config::text(&section, "model");
+    if model.is_empty() { return; }
+    log::regular(&format!("unload external ollama model {model}"));
+    let result = match Api::ollama(&section) { Ok(api) => api.post("/api/generate", &json!({"model": model, "keep_alive": 0}), Some(NON_CHAT_TIMEOUT)).await, Err(message) => Err(message) };
+    match result {
+        Ok(_) => log::success(&format!("external ollama model {model} is unloaded")),
+        Err(message) => log::warn(&format!("failed to unload external ollama model {model}: {message}")),
+    }
+}
+
+async fn installed_model_names(api: &Api) -> Result<Vec<String>, String> {
+    Ok(names(api.get("/api/tags", None).await?.get("models").unwrap_or(&Value::Null), &["name", "model"]))
+}
+
+/// `/api/pull` streams one JSON object per line; every layer has its own byte counts.
+async fn pull_model(model: &str, from: f64, to: f64) -> Result<(), String> {
+    set_progress(Some(progress("preparing", &[("percent", json!(from)), ("model", json!(model))])));
+    let api = Api::ollama(&config::get().await)?;
+    let mut layers: Vec<(String, f64, f64)> = Vec::new();
+    let mut pull_error = String::new();
+    let model_name = model.to_owned();
+    let mut handle = |line: &str| {
+        if line.trim().is_empty() { return; }
+        let Ok(entry) = serde_json::from_str::<Value>(line) else { return };
+        if let Some(error) = entry.get("error").filter(|v| js::truthy(v)) { pull_error = js::to_string(error); return; }
+        let status = entry.get("status").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default();
+        let digest = entry.get("digest").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default();
+        let layer_total = entry.get("total").map_or(f64::NAN, js::to_number);
+        if !digest.is_empty() && layer_total.is_finite() && layer_total > 0.0 {
+            let completed = entry.get("completed").map(js::to_number).filter(|n| n.is_finite() && *n != 0.0).unwrap_or(0.0).min(layer_total);
+            match layers.iter_mut().find(|(known, _, _)| *known == digest) { Some(layer) => { layer.1 = layer_total; layer.2 = completed; } None => layers.push((digest, layer_total, completed)) }
+            let (total, done) = layers.iter().fold((0.0, 0.0), |(total, done), layer| (total + layer.1, done + layer.2));
+            set_progress(Some(progress("downloading", &[("percent", json!(scale_percent(done / total * 100.0, from, to))), ("completed", js::number(done)), ("total", js::number(total)), ("unit", json!("bytes")), ("model", json!(model_name)), ("message", json!(status))])));
+            return;
+        }
+        let lower = status.to_lowercase();
+        if lower.starts_with("pulling manifest") { set_progress(Some(progress("preparing", &[("percent", json!(from)), ("model", json!(model_name)), ("message", json!(status))]))); return; }
+        if ["verifying", "writing", "removing", "success"].iter().any(|prefix| lower.starts_with(prefix)) { set_progress(Some(progress("verifying", &[("percent", json!(to)), ("model", json!(model_name)), ("message", json!(status))]))); }
+    };
+    api.stream_lines("/api/pull", &json!({"model": model, "stream": true}), &mut handle).await?;
+    if pull_error.is_empty() { Ok(()) } else { Err(pull_error) }
+}
+
+async fn pull_configured_model() -> Result<(), String> {
+    let section = config::get().await;
+    if is_external(&section) { return Ok(()); }
+    let model = config::text(&section, "model");
+    if model.is_empty() { return Ok(()); }
+    if installed_model_names(&Api::ollama(&section)?).await?.contains(&model) { log::regular(&format!("ollama model {model} is already installed")); return Ok(()); }
+    { let mut state = state(); state.changing_model = true; state.error.clear(); }
+    emit_update();
+    log::regular(&format!("download configured ollama model {model}"));
+    let result = pull_model(&model, 0.0, 100.0).await;
+    match &result { Ok(()) => log::success(&format!("ollama model {model} is ready")), Err(message) => set_error(message) }
+    state().changing_model = false;
+    set_progress(None);
+    result
+}
+
+
+// --- actions -------------------------------------------------------------------------------------------------------
+
+/// Startup (TS boot stage `starting_ollama`) and settings reload.
 pub async fn init() {
     config::ensure_default().await;
     sync(false).await;
@@ -135,15 +480,19 @@ pub async fn change_context_size(value: &Value) -> Result<Value, String> {
     if !automatic && !(size.fract() == 0.0 && size >= models::MIN_CONTEXT_SIZE as f64 && size <= models::MAX_CONTEXT_SIZE as f64) {
         return Err(format!("context size must be an integer between {} and {}, or 0 for automatic", models::MIN_CONTEXT_SIZE, models::MAX_CONTEXT_SIZE));
     }
+    let previous = effective_context(&config::text(&config::get().await, "model")).await;
     config::set_context_size(size).await?;
-    // PORT-LINK(ollama-process): the model is reloaded with the new num_ctx when the effective size changed.
+    // The model is reloaded with the new num_ctx, so the next request is fast.
+    let section = config::get().await;
+    if is_enabled(&section) && state().running && effective_context(&config::text(&section, "model")).await != previous { preload_model().await; }
     emit_update();
     Ok(update().await)
 }
 
 pub fn register_apis() -> Result<(), String> {
     let field = |data: &Value, key: &str| data.get(key).cloned().unwrap_or(Value::Null);
-    register(FnApi::post("ollama/toggle", "ollama_toggle", |data| async move { answer(toggle(js::truthy(&data.get("enabled").cloned().unwrap_or(Value::Null))).await, "failed to toggle ollama") }))?;
+    register(FnApi::post("ollama/toggle", "ollama_toggle", |data| async move { answer(toggle(data.get("enabled").is_some_and(js::truthy)).await, "failed to toggle ollama") }))?;
+    register(FnApi::post("ollama/restart", "ollama_restart", |_| async { answer(restart().await, "failed to restart ollama") }))?;
     register(FnApi::post("ollama/external", "ollama_external", |data| async move {
         let request = config::External {
             external: data.get("external").is_some_and(js::truthy),
@@ -204,5 +553,95 @@ mod tests {
         assert_eq!(effective_context_size(&json!({"context_size": 0}), 4096), 4096);
         assert_eq!(effective_context_size(&json!({"external": true, "external_provider": "openai", "context_size": 2048}), 0), 0);
         assert_eq!(effective_context_size(&json!({"external": true, "context_size": 1024}), 0), 1024);
+    }
+
+    #[test]
+    fn the_tests_never_work_on_the_real_install() {
+        assert!(root().starts_with(std::env::temp_dir()), "{}", root().display());
+    }
+
+    #[test]
+    fn the_context_size_is_added_unless_the_request_has_one() {
+        assert_eq!(with_context_size(json!({"model": "m"}), 4096), json!({"model": "m", "options": {"num_ctx": 4096}}));
+        assert_eq!(with_context_size(json!({"model": "m", "options": {"num_ctx": 100, "temperature": 1}}), 4096), json!({"model": "m", "options": {"num_ctx": 100, "temperature": 1}}));
+        assert_eq!(with_context_size(json!({"options": {"temperature": 1}}), 4096), json!({"options": {"temperature": 1, "num_ctx": 4096}}));
+        assert_eq!(with_context_size(json!({"model": "m"}), 0), json!({"model": "m"}));
+    }
+
+    #[test]
+    fn an_openai_base_url_with_v1_is_not_doubled() {
+        let with_v1 = json!({"external_openai": {"url": "https://api.example/v1/"}});
+        let without = json!({"external_openai": {"url": "https://api.example"}});
+        assert_eq!((openai_path(&with_v1, "/v1/models"), openai_path(&without, "/v1/models"), openai_path(&with_v1, "v1/chat/completions")), ("/models".to_owned(), "/v1/models".to_owned(), "/chat/completions".to_owned()));
+    }
+
+    struct Sandbox { path: std::path::PathBuf }
+    impl Sandbox {
+        fn new(section: Value) -> Self {
+            let path = std::env::temp_dir().join(format!("streambot-ollama-doc-{}.json", uuid::Uuid::new_v4()));
+            std::fs::write(&path, json!({"ollama": section}).to_string()).unwrap();
+            *crate::config::integrations::TEST_PATH.lock().unwrap() = Some(path.clone());
+            *state() = State::default();
+            Self { path }
+        }
+    }
+    impl Drop for Sandbox { fn drop(&mut self) { *crate::config::integrations::TEST_PATH.lock().unwrap() = None; *client::LOCAL_OVERRIDE.lock().unwrap() = None; *state() = State::default(); let _ = std::fs::remove_file(&self.path); } }
+
+    #[tokio::test]
+    async fn an_external_ollama_is_listed_preloaded_and_its_key_stays_out_of_errors() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let server = client::fake::serve(vec![(200, "application/json", json!({"models": [{"name": "llama3"}, {"model": "gemma3:1b"}, {}]}).to_string()), (200, "application/json", "{}".into())]).await;
+        let _sandbox = Sandbox::new(json!({"enabled": true, "external": true, "external_provider": "ollama", "model": "llama3", "external_ollama": {"url": format!("{}/", server.url), "api_key": "sk-secret", "model": "llama3"}}));
+        sync(false).await;
+        {
+            let state = state();
+            assert_eq!((state.external_models.clone(), state.running, state.error.clone()), (vec!["llama3".to_owned(), "gemma3:1b".to_owned()], true, String::new()));
+        }
+        let requests = server.requests.lock().unwrap().clone();
+        assert!(requests[0].starts_with("GET /api/tags") && requests[0].to_lowercase().contains("authorization: bearer sk-secret"), "{}", requests[0]);
+        assert!(requests[1].starts_with("POST /api/generate") && requests[1].contains("\"keep_alive\":-1") && requests[1].contains("\"model\":\"llama3\""), "{}", requests[1]);
+        // The panel only learns that a key exists.
+        assert!(!update().await.to_string().contains("sk-secret"));
+    }
+
+    #[tokio::test]
+    async fn errors_use_the_servers_message_and_never_the_key() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let server = client::fake::serve(vec![(401, "application/json", json!({"error": "invalid api key"}).to_string()), (500, "text/plain", "boom".into())]).await;
+        let _sandbox = Sandbox::new(json!({"enabled": true, "external": true, "external_provider": "ollama", "external_ollama": {"url": server.url, "api_key": "sk-secret"}}));
+        refresh_external_ollama().await;
+        assert_eq!(state().error, "invalid api key");
+        let api = Api::ollama(&config::get().await).unwrap();
+        assert_eq!(api.get("/api/tags", None).await.unwrap_err(), "Request failed with status code 500");
+        // A dead port: the text names the URL but not the key.
+        let dead = Api::ollama(&json!({"external": true, "external_provider": "ollama", "external_ollama": {"url": "http://user:pw@127.0.0.1:9/x", "api_key": "sk-secret"}})).unwrap();
+        let error = dead.get("/api/tags?token=abc", Some(Duration::from_secs(2))).await.unwrap_err();
+        assert!(!error.contains("sk-secret") && !error.contains("pw@") && !error.contains("abc"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_pull_reports_the_bytes_of_all_layers_and_fails_with_the_servers_error() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let lines = [json!({"status": "pulling manifest"}), json!({"status": "pulling a", "digest": "a", "total": 100, "completed": 50}), json!({"status": "pulling b", "digest": "b", "total": 300, "completed": 150}),
+            json!({"status": "pulling a", "digest": "a", "total": 100, "completed": 100}), json!({"status": "verifying sha256 digest"})];
+        let body = lines.iter().map(|line| line.to_string()).collect::<Vec<_>>().join("\n");
+        let server = client::fake::serve(vec![(200, "application/x-ndjson", body), (200, "application/x-ndjson", json!({"error": "pull model manifest: file does not exist"}).to_string())]).await;
+        let _sandbox = Sandbox::new(json!({"enabled": true}));
+        *client::LOCAL_OVERRIDE.lock().unwrap() = Some(server.url.clone());
+        pull_model("gemma3:1b", 5.0, 95.0).await.unwrap();
+        let shown = state().progress.clone().unwrap();
+        assert_eq!((shown["stage"].clone(), shown["message"].clone()), (json!("verifying"), json!("verifying sha256 digest")));
+        assert_eq!(pull_model("nope", 0.0, 100.0).await.unwrap_err(), "pull model manifest: file does not exist");
+    }
+
+    #[tokio::test]
+    async fn waiting_for_the_server_succeeds_once_it_answers_and_gives_up_after_the_timeout() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let server = client::fake::serve(vec![(200, "application/json", "{\"models\": []}".into())]).await;
+        let _sandbox = Sandbox::new(json!({"enabled": true}));
+        *client::LOCAL_OVERRIDE.lock().unwrap() = Some(server.url.clone());
+        wait_for_ollama(Duration::from_secs(5)).await.unwrap();
+        *client::LOCAL_OVERRIDE.lock().unwrap() = Some("http://127.0.0.1:9".into());
+        assert_eq!(wait_for_ollama(Duration::from_millis(600)).await.unwrap_err(), "ollama server did not become ready");
     }
 }

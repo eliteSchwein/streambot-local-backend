@@ -72,6 +72,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     database::currencies::init();
     internal::runtime::spawn(database::connect());
     reload::register("cloud", || Box::pin(async { if let Err(error) = cloud::connect(true).await { log::warn(&format!("cloud integration reload failed: {error:#}")); } }));
+    reload::register("ollama", || Box::pin(ollama::init()));
     reload::register("postgres", || Box::pin(async { internal::runtime::spawn(database::connect()); }));
 
     state::set_stage("connecting_cloud");
@@ -201,6 +202,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     system_updater.abort();
     // The camera pipelines own child processes: stop them before the runtime goes away.
     webcam::shutdown().await;
+    ollama::shutdown().await;
     twitch.shutdown().await?;
     servers.shutdown().await?;
     state::set_stage("stopped");

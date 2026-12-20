@@ -389,7 +389,8 @@ async fn update_ollama(name: &str) -> Result<(), String> {
     log::notice(&format!("updating ollama using {}", script.display()));
     run_install_script(&script.to_string_lossy(), 90.0, progress_callback(name)).await?;
     set_stage(name, "restarting", Some(90.0), None);
-    // PORT-LINK(ollama): restartOllama() once the ollama helper is ported (the update itself succeeded).
+    // The update itself succeeded: a failing restart is only a warning.
+    if let Err(message) = crate::ollama::restart().await { log::warn(&format!("ollama updated but restart failed: {message}")); }
     Ok(())
 }
 
