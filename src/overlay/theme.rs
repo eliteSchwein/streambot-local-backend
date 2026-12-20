@@ -33,6 +33,36 @@ pub fn game_info() -> Value {
     with_color(&game.data, &game.manual, &default)
 }
 
+/// The `gameinfo` and `theme` roots of the template context (TS `getTemplateVariables`).
+fn template_theme() -> (Value, Value) {
+    let manual = game().manual.trim().to_owned();
+    let info = game_info()["data"].clone();
+    let category_color = category::active_entry().and_then(|entry| entry["theme_color"].as_str().map(|color| color.trim().to_owned())).unwrap_or_default();
+    let text = |value: &Value| if value.is_null() { String::new() } else { js::to_string(value) };
+    let color = {
+        let raw = text(&info["theme"]["color"]);
+        let raw = if raw.is_empty() { text(&info["color"]) } else { raw };
+        let raw = raw.trim().to_owned();
+        if raw.is_empty() { String::new() } else { format!("#{}", raw.trim_start_matches('#')) }
+    };
+    let hash = |hex: &str| if hex.is_empty() { String::new() } else { format!("#{}", hex.trim_start_matches('#')) };
+    let source = if !manual.is_empty() { "manual" } else if !category_color.is_empty() { "category" } else { "default" };
+    let style = text(&info["theme"]["style"]);
+    let theme = json!({
+        "color": color, "color_hex": color.trim_start_matches('#'), "style": style, "css": style, "source": source,
+        "manual": hash(&manual), "manual_hex": manual.trim_start_matches('#'), "manual_active": !manual.is_empty(),
+        "category": hash(&category_color), "category_hex": category_color.trim_start_matches('#'), "category_active": !category_color.is_empty(),
+        "game_id": if info["game_id"].is_null() { json!(0) } else { info["game_id"].clone() },
+        "game_name": if info["game_name"].is_null() { json!("") } else { info["game_name"].clone() },
+    });
+    (info, theme)
+}
+
+pub fn register_context() {
+    macros::context::register("gameinfo", |_| template_theme().0);
+    macros::context::register("theme", |_| template_theme().1);
+}
+
 /// TS `getCurrentGameId`: the category the theme was last built for.
 pub fn current_game_id() -> u64 { game().id }
 

@@ -1,7 +1,7 @@
 //! The alert queue (TS AlertHelper, `api/Alert/*`, AlertMacroTask): alerts are shown one after the
 //! other. A second ticker starts the first alert (start macros, then idle macros in the
 //! background), counts its duration down for the overlay, and ends it (end macros, speech).
-//! PORT-LINK(game): `setManualColor`/`pushGameInfo`. PORT-LINK(wled): `setLedColor`.
+//! PORT-LINK(wled): `setLedColor`.
 //! PORT-LINK(tts): `speak` — an alert that speaks is treated as finished speaking at once.
 //! PORT-LINK(cooldown): `removeEventFromQuery` (nothing in TS fills that list).
 use super::assets;
@@ -207,7 +207,7 @@ async fn finish_lifecycle(id: u64) -> Option<Map<String, Value>> {
     if let Some(idle) = update(id, |alert| alert.idle.take()).flatten() { let _ = idle.await; }
     if let Some(removed) = remove(Some(id), None, false).into_iter().next() { data = removed; }
     if queue().alerts.is_empty() {
-        // PORT-LINK(game): setManualColor(); pushGameInfo();
+        super::theme::show_color(None);
     }
     Some(data)
 }
@@ -261,7 +261,8 @@ async fn tick() {
         });
         let Some(uuid) = started else { return };
         if let Some(uuid) = uuid { let mut queue = queue(); if !queue.active.contains(&uuid) { queue.active.push(uuid); } }
-        // PORT-LINK(game): setManualColor(color); pushGameInfo(). PORT-LINK(wled): setLedColor(wled).
+        if let Some(color) = data.get("color").filter(|color| js::truthy(color)) { super::theme::show_color(Some(&js::to_string(color))); }
+        // PORT-LINK(wled): setLedColor(wled).
         start_lifecycle(id).await;
         let Some(data) = snapshot(id).filter(|data| flag(data, "active") && !flag(data, "ending")) else { return };
         let seconds = number(&data, "duration").max(0.0);

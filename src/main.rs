@@ -83,6 +83,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::theme::fetch().await;
     overlay::theme::push();
     category::register_replay();
+    overlay::theme::register_context();
 
     state::set_stage("starting_schedulers");
     overlay::init();

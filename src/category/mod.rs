@@ -664,8 +664,47 @@ pub async fn init(client: Option<&TwitchClient>) {
     publish().await;
 }
 
-/// Registers what a fresh client gets replayed.
-pub fn register_replay() { registry::register_replay("notify_media_update", media_replay); }
+/// TS `getResolvedActiveCategoryTemplateEntry`: the active entry with the effective wallpaper, media and selectors.
+fn resolved_active(categories: &Categories, settings: &Value, active: Option<&Value>) -> Value {
+    let Some(entry) = active else { return Value::Null };
+    let media = template_media(categories, settings, Some(entry));
+    let background = &media["background"];
+    let mut resolved = entry.clone();
+    let is_image = background["type"] == "image";
+    resolved["wallpaper_path"] = [&background["path"], &entry["wallpaper_path"], &entry["steam_wallpaper_path"]].into_iter().find(|v| js::truthy(v)).cloned().unwrap_or_else(|| json!(""));
+    resolved["wallpaper_base64"] = if is_image { background.get("base64").cloned().unwrap_or_else(|| json!("")) } else { json!("") };
+    resolved["wallpaper_data_url"] = if is_image { background.get("data_url").cloned().unwrap_or_else(|| json!("")) } else { json!("") };
+    resolved["media"] = media;
+    resolved["effective_obs_filters"] = filter_payload(categories, Some(entry));
+    resolved["active_channel_points"] = channel_point_state(Some(entry));
+    resolved
+}
+
+/// The `category` and `category_library` roots of the template context.
+fn template_context() -> (Value, Value) {
+    let settings = library_settings();
+    let (categories, active) = { let library = library(); (library.categories.clone(), active_in(&library)) };
+    let resolved = resolved_active(&categories, &settings, active.as_ref());
+    let fallback = categories.values().find(|item| js::truthy(&item["use_as_media_fallback"]));
+    let library_context = json!({
+        "enabled": settings["enabled"],
+        "active_category_id": resolved["category_id"],
+        "active_category": resolved,
+        "active": resolved,
+        "media": if resolved.is_null() { template_media(&categories, &settings, None) } else { resolved["media"].clone() },
+        "fallback_category_id": fallback.map_or(Value::Null, |item| item["category_id"].clone()),
+        "fallback_category_name": fallback.map_or(Value::Null, |item| item["name"].clone()),
+    });
+    (library_context, resolved)
+}
+
+/// Registers what a fresh client gets replayed and the template roots.
+
+pub fn register_replay() {
+    registry::register_replay("notify_media_update", media_replay);
+    macros::context::register("category_library", |_| template_context().0);
+    macros::context::register("category", |_| template_context().1);
+}
 
 #[cfg(test)]
 mod tests {

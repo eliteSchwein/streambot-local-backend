@@ -25,7 +25,7 @@ async fn switch(state: &AtomicBool, client: Option<&TwitchClient>, on: bool) -> 
     if state.swap(on, Ordering::SeqCst) == on { return Ok(()); }
     log::notice(if on { "Shield Mode is active!" } else { "Shield Mode is inactive!" });
     if let Some(client) = client { client.update_shield_mode(on).await?; }
-    // PORT-LINK(overlay): setManualColor('FF1744') / setManualColor() and pushGameInfo() (GameHelper).
+    crate::overlay::theme::show_color(on.then_some("FF1744"));
     crate::server::registry::notify("notify_shield_mode", json!({"action": if on { "enable" } else { "disable" }}));
     let macro_name = if on { "shield_on" } else { "shield_off" };
     if macros::store::is_present(macro_name) { macros::trigger(macro_name, Default::default()).await; }
