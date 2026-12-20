@@ -1,6 +1,6 @@
 //! Domain-independent macro task channels.
 //! Domain channels (obs, twitch, music, ...) are registered by their modules.
-use super::{engine, js};
+use super::{engine, js, template};
 use crate::{abstracts::macro_task::{MacroTask, TaskFuture, Variables}, config::file::config_root, internal::log, server::registry};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -57,6 +57,40 @@ pub fn register_function(method: &'static str, handler: impl for<'a> Fn(Value, &
         .insert(method, std::sync::Arc::new(handler));
 }
 
+/// `data[a] ?? data[b] ?? ...` as text.
+fn text_of(data: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| data.get(key).filter(|value| !value.is_null())).map(js::to_string)
+}
+
+/// The Twitch chat functions of `channel: function`: `send_message`, `send_dm`, `reply`, `announce`.
+async fn chat_function(method: &str, data: &Value, variables: &Variables) {
+    let content = data.get("content").filter(|content| js::truthy(content)).map(js::to_string);
+    let user = data.get("user").filter(|user| js::truthy(user)).map(js::to_string);
+    let vars = variables.to_value();
+    let filled = |text: &str| template::fill(text, &vars);
+    if method == "send_dm" && user.is_none() { log::warn("send_dm requires user"); return; }
+    let Some(content) = content else { log::warn(&format!("{method} requires content")); return; };
+    let message_id = match method {
+        "reply" => {
+            let from_event = |path: &str| template::lookup(&vars, path).filter(|value| !value.is_null());
+            let found = text_of(data, &["message_id", "messageId"]).or_else(|| ["messageId", "event.messageId", "event.message.id"].iter().find_map(|path| from_event(path)).map(|v| js::to_string(&v)));
+            match found.filter(|id| !id.is_empty()) { Some(id) => Some(id), None => { log::warn("reply requires message_id"); return; } }
+        }
+        _ => None,
+    };
+    let Some(client) = crate::twitch::client() else { log::warn(&format!("{method} skipped: twitch client is not available")); return; };
+    let account = text_of(data, &["account"]);
+    match method {
+        "send_message" => { client.send_message(&filled(&content), None, Some(text_of(data, &["account", "auth"]).as_deref().unwrap_or("message"))).await; }
+        "send_dm" => { client.send_dm(&filled(&user.unwrap_or_default()), &filled(&content), account.as_deref()).await; }
+        "reply" => {
+            let channel = text_of(data, &["channel_id", "channelId"]).or_else(|| template::lookup(&vars, "event.broadcasterId").filter(|v| !v.is_null()).map(|v| js::to_string(&v)));
+            client.reply(&filled(&content), &message_id.unwrap_or_default(), channel.as_deref()).await;
+        }
+        _ => { client.announce(&filled(&content), text_of(data, &["color"]).as_deref().unwrap_or("primary"), account.as_deref()).await; }
+    }
+}
+
 /// `channel: function` (TS FunctionMacroTask).
 pub struct FunctionMacroTask;
 impl MacroTask for FunctionMacroTask {
@@ -85,7 +119,10 @@ impl MacroTask for FunctionMacroTask {
                     let directory = config_root().join("assets");
                     tokio::fs::create_dir_all(&directory).await?;
                     let path = directory.join("dumped_variables.json");
-                    let mut content = serde_json::to_string_pretty(&variables.to_value())?;
+                    // four-space indent, like JSON.stringify(variables, null, 4)
+                    let mut bytes = Vec::new();
+                    serde::Serialize::serialize(&variables.to_value(), &mut serde_json::Serializer::with_formatter(&mut bytes, serde_json::ser::PrettyFormatter::with_indent(b"    ")))?;
+                    let mut content = String::from_utf8(bytes)?;
                     content.push('\n');
                     tokio::fs::write(&path, content).await?;
                     log::regular(&format!("dumped macro variables to {}", path.display()));
@@ -94,6 +131,15 @@ impl MacroTask for FunctionMacroTask {
                     let millis = data.get("time").and_then(number).unwrap_or(0.0);
                     if millis > 0.0 { tokio::time::sleep(Duration::from_millis(millis as u64)).await; }
                 }
+                "strip_emojis" | "strip_urls" => {
+                    let Some(content) = data.get("content").filter(|content| !content.is_null()) else { log::warn(&format!("{method} requires content")); return Ok(()); };
+                    let Some(key) = data.get("key").filter(|key| js::truthy(key)).map(js::to_string) else { log::warn(&format!("{method} requires key")); return Ok(()); };
+                    let filled = template::fill(&js::to_string(content), &variables.to_value());
+                    let stripped = if method == "strip_emojis" { crate::text::strip_emotes(&filled, &[]) } else { crate::text::strip_urls_and_normalize_whitespace(&filled) };
+                    log::regular(&format!("{method} {key}"));
+                    variables.set(key, Value::String(stripped));
+                }
+                "send_message" | "send_dm" | "reply" | "announce" => chat_function(method, &data, variables).await,
                 other => {
                     let handler = FUNCTIONS.get().and_then(|functions| functions.read().unwrap_or_else(|e| e.into_inner()).get(other).cloned());
                     match handler {
@@ -194,6 +240,18 @@ pub fn register() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn strip_functions_fill_templates_and_store_the_result() {
+        let variables = Variables::default();
+        variables.set("name", json!("Bob"));
+        FunctionMacroTask.handle("strip_urls", json!({"content": "hi ${name} see https://example.com/x now", "key": "clean"}), &variables).await.unwrap();
+        assert_eq!(variables.get("clean"), Some(json!("hi Bob see now")));
+        FunctionMacroTask.handle("strip_emojis", json!({"content": "nice 🎉 LUL stream", "key": "plain"}), &variables).await.unwrap();
+        assert_eq!(variables.get("plain"), Some(json!("nice stream")));
+        FunctionMacroTask.handle("strip_urls", json!({"key": "missing"}), &variables).await.unwrap();
+        assert_eq!(variables.get("missing"), None);
+    }
 
     #[test]
     fn asset_paths() {
