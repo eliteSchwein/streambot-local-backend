@@ -61,6 +61,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     system::power::register_task();
     obs::register_task();
     reload::register("macros", || Box::pin(macros::store::load()));
+    reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
     reload::register("obs", || Box::pin(obs::connect()));
     reload::register("obs browsers", || Box::pin(obs::reload_default_browsers()));
 
