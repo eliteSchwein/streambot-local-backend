@@ -30,6 +30,7 @@ pub fn register_all() -> Result<(), String> {
     crate::media::register_apis()?;
     crate::music::api::register_apis()?;
     crate::music::song_request::register_apis()?;
+    crate::webcam::register_apis()?;
     crate::giveaway::register_apis()?;
     Ok(())
 }

@@ -49,6 +49,7 @@ pub const STATEFUL: &[&str] = &[
     "notify_reload_update",
     "notify_update_manager",
     "notify_ollama_update",
+    "notify_webcam_update",
     "notify_events_update",
     "notify_dynamic_data_update",
     "notify_speedtest_update",

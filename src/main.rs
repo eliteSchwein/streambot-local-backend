@@ -21,6 +21,7 @@ mod music;
 mod giveaway;
 mod tts;
 mod update;
+mod webcam;
 mod database;
 mod website;
 mod interactions;
@@ -128,6 +129,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     audio::init().await;
 
     update::init();
+    internal::runtime::spawn(webcam::init());
 
     state::set_stage("reading_assets_folder");
     overlay::assets::load().await;

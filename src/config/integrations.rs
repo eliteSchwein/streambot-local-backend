@@ -10,7 +10,15 @@ use tokio::sync::Mutex;
 
 static LOCK: Mutex<()> = Mutex::const_new(());
 
-pub fn path() -> PathBuf { config_root().join("integrations.json") }
+/// The tests point this at a temp file: the real document holds the owner's secrets.
+#[cfg(test)]
+pub static TEST_PATH: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+pub fn path() -> PathBuf {
+    #[cfg(test)]
+    if let Some(path) = TEST_PATH.lock().unwrap_or_else(|e| e.into_inner()).clone() { return path; }
+    config_root().join("integrations.json")
+}
 
 async fn read_unlocked() -> anyhow::Result<Value> {
     match tokio::fs::read_to_string(path()).await {
