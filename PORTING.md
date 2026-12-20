@@ -104,12 +104,11 @@ Open: `updateSourceFilters()` waits for the sources port (PORT-LINK).
 
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
-- **Neopixel** (3): `neopixel/add|color|remove`
 - **Recovery** (1): `recovery/remove_event`
 - **Uploads** (2, found late: they live in TS `clients/webserver/api`): `auto_macro/upload`, `overlays/upload`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
+Macro channels not ported: `yolobox`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
 Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `storage`, `visible_element`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
@@ -222,4 +221,14 @@ TS quirks kept on purpose (owner's call):
 - A control that only has `color` (what a plain string `wled` on an asset becomes: `{default: {color}}`) is not turned into R/G/B, so the lamp goes black. Probably not intended in TS either.
 
 Deviation: lamp requests have a 10 s connect and 30 s overall timeout (TS only had undici's 10 s connect limit), so an offline lamp cannot hold up the alert queue.
+
+## LEDs: NeoPixel (`src/led/neopixel.rs`)
+
+Ported: `neopixel/add|color|remove` (WS `neopixel_add`, `color_neopixel`, `neopixel_remove`), the `neopixel` macro channel (`color`), the boot stage `starting_neopixel`, a `reload` hook (TS runs `initNeopixels` on reload) and the 15 s heartbeat (the heartbeat LED goes green from its index to the end of the strip for 25 ms, then black).
+
+The strips are driven by the root daemon over `/run/stream-overlord-neopixel/neopixel.sock` (one JSON line per request, same protocol as TS). Rust does **not** use the `smart-leds`/`spidev`/`ws2812-spi` dependencies: they would fight the daemon for the GPIO (they are still unused; removing them is the owner's call). Failures are only logged at debug level, so a machine without the daemon (like this one) stays quiet.
+
+TS behaviour kept: reading the strips writes the default `tablet_leds` (gpio 17, amount 2, heartbeat 1) back to `integrations.json` when it is missing, so removing it does not stick; the colour is only checked, the original text goes to the daemon; the API reads `index` with `parseInt` only when it is truthy, the macro channel passes it as it is.
+
+**Packaging flag:** `scripts/install_neopixel.sh` (TS repo) expects the daemon script at `~/stream-overlord/backend/helper/neopixel_cli.py`. That checkout will not exist once the backend ships through apt, so the daemon script (and the venv/service install) needs a new home in the package. Not changed here.
 

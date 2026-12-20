@@ -95,6 +95,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     macros::register_task(ollama::macro_task::OllamaMacroTask);
     rotating_scene::register_task();
     led::wled::register_task();
+    led::neopixel::register_task();
     music::init();
     reload::register("macros", || Box::pin(macros::store::load()));
     reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
@@ -131,6 +132,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     interactions::init();
     twitch::commands::init().await;
     giveaway::start_scheduler();
+    led::neopixel::start_heartbeat();
 
     state::set_stage("sending_default_wled_colors");
     log::regular("activate configured wled lamps");
@@ -153,6 +155,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     reload::register("assets", || Box::pin(overlay::assets::load()));
 
     system::storage::emit_update();
+
+    state::set_stage("starting_neopixel");
+    led::neopixel::init().await;
+    reload::register("neopixel", || Box::pin(led::neopixel::init()));
 
     state::set_stage("loading_tts_voices");
     tts::init();

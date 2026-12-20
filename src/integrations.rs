@@ -1,8 +1,8 @@
 //! The panel's view of `integrations.json` (TS IntegrationsHelper `getIntegrationsSafe`) without
 //! any secret, plus the runtime connection state that is never stored on disk.
-//! PORT-LINK(integrations): neopixel/ollama defaults are only filled in for the view; the TS
-//! helper also wrote them back to the file.
-use crate::{config::integrations, macros::js, server::registry};
+//! The view also fills in the neopixel/ollama defaults; the neopixel one is written back by
+//! `ensure_default_neopixel` when the strips are read, the ollama one by the ollama module.
+use crate::{config::integrations, internal::log, macros::js, server::registry};
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -218,6 +218,53 @@ pub async fn add_wled(name: &str, ip: &str) -> anyhow::Result<()> {
 pub async fn remove_wled(name: &str) -> anyhow::Result<()> {
     anyhow::ensure!(!name.is_empty(), "name is required");
     integrations::update(|document| document.get_mut("wled").and_then(Value::as_object_mut).is_some_and(|section| section.shift_remove(name).is_some())).await?;
+    emit_update().await;
+    Ok(())
+}
+
+const DEFAULT_NEOPIXEL: &str = "tablet_leds";
+
+/// TS `getNeopixelIntegrations` / `ensureDefaultNeopixelIntegration`: the strips, with the default
+/// `tablet_leds` (17 / 2 / heartbeat 1) written to the file when it is missing.
+pub async fn ensure_default_neopixel() -> Map<String, Value> {
+    let result = integrations::update(|document| {
+        let section = document.entry("neopixel").or_insert_with(|| json!({}));
+        if !section.is_object() { *section = json!({}); }
+        if section.get(DEFAULT_NEOPIXEL).is_some_and(|strip| js::truthy(strip)) { return false; }
+        section[DEFAULT_NEOPIXEL] = json!({"gpio": 17, "amount": 2, "heartbeat_index": 1});
+        true
+    }).await;
+    match result {
+        Ok(document) => document.get("neopixel").and_then(Value::as_object).cloned().unwrap_or_default(),
+        Err(error) => { log::warn(&format!("neopixel integrations are not readable: {error:#}")); Map::new() }
+    }
+}
+
+/// TS `addNeopixelIntegration` with `normalizeNeopixelIntegration`.
+pub async fn add_neopixel(name: &str, gpio: f64, amount: f64, heartbeat_index: Option<f64>) -> anyhow::Result<()> {
+    let integer = |value: f64| value.is_finite() && value.fract() == 0.0;
+    anyhow::ensure!(!name.is_empty(), "name is required");
+    anyhow::ensure!(integer(gpio) && gpio >= 0.0, "gpio is invalid");
+    anyhow::ensure!(integer(amount) && amount > 0.0, "amount is invalid");
+    let mut strip = json!({"gpio": js::number(gpio), "amount": js::number(amount)});
+    if let Some(beat) = heartbeat_index {
+        anyhow::ensure!(integer(beat) && beat >= 0.0 && beat < amount, "heartbeat_index is invalid");
+        strip["heartbeat_index"] = js::number(beat);
+    }
+    integrations::update(|document| {
+        let section = document.entry("neopixel").or_insert_with(|| json!({}));
+        if !section.is_object() { *section = json!({}); }
+        section[name] = strip;
+        true
+    }).await?;
+    emit_update().await;
+    Ok(())
+}
+
+/// TS `removeNeopixelIntegration`.
+pub async fn remove_neopixel(name: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(!name.is_empty(), "name is required");
+    integrations::update(|document| { document.get_mut("neopixel").and_then(Value::as_object_mut).map(|section| section.shift_remove(name)); true }).await?;
     emit_update().await;
     Ok(())
 }
