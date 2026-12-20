@@ -19,6 +19,7 @@ mod channel;
 mod chat;
 mod hype_train;
 mod notice;
+mod points;
 mod polls;
 use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros};
 use serde_json::{json, Map, Value};
@@ -174,6 +175,11 @@ const EVENTS: &[Event] = &[
         &[BROADCASTER, HYPE_TRAIN, &[("progress", "progress"), ("goal", "goal")]], &[("started_at", "startDate")], |_| String::new()) },
     Event { version: "2", handler: Some(hype_train::end), ..event("ChannelHypeTrainEnd", "event_twitch_hype_train_end", "channel.hype_train.end",
         &[BROADCASTER, HYPE_TRAIN], &[("started_at", "startDate"), ("ended_at", "endDate")], |_| String::new()) },
+    Event { monetization: true, handler: Some(points::redemption), extra: Some(points::redemption_reward),
+        ..event("ChannelPointsEvent", "", "channel.channel_points_custom_reward_redemption.add", &[BROADCASTER, USER, &[("id", "id"), ("user_input", "input"), ("status", "status")]], &[], |_| String::new()) },
+    Event { monetization: true, handler: Some(points::reward_update), extra: Some(points::reward_limits),
+        ..event("ChannelPointEditEvent", "event_twitch_channelpoint_edit", "channel.channel_points_custom_reward.update", &[BROADCASTER, &[("id", "id"), ("title", "title"), ("cost", "cost"), ("prompt", "prompt"),
+            ("is_enabled", "isEnabled"), ("is_paused", "isPaused"), ("is_in_stock", "isInStock"), ("background_color", "backgroundColor")]], &[], |_| String::new()) },
     Event { monetization: true, ..event("ChannelAdBreakBegin", "event_twitch_ad_break_begin", "channel.ad_break.begin",
         &[BROADCASTER, &[("requester_user_id", "requesterId"), ("requester_user_login", "requesterName"),
             ("requester_user_name", "requesterDisplayName"), ("duration_seconds", "durationSeconds"), ("is_automatic", "isAutomatic")]],
@@ -220,6 +226,7 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     };
     if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
     sub_months::init().await;
+    runtime::spawn(super::channel_points::sync());
     permissions::register(client).await;
     channel::remember_current_game();
     let (events, mut received) = mpsc::unbounded_channel();
@@ -263,6 +270,22 @@ impl Slot {
         }
         *count += 1;
         Some(Slot { name, channel: channel.to_owned() })
+    }
+}
+
+impl Slot {
+    /// Whether the channel has used up the slots of this event (TS `isEventFull`).
+    fn is_full(name: &'static str, channel: &str, limit: usize) -> bool {
+        let active = ACTIVE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        let count = active.get(&(name, channel.to_owned())).copied().unwrap_or(0);
+        if count >= limit { log::warn(&format!("event limit reached: {name} channel={channel} active={count} limit={limit}")); }
+        count >= limit
+    }
+
+    /// An extra slot that is not checked against the limit (TS `addEventToCooldown`).
+    fn hold(name: &'static str, channel: &str) -> Slot {
+        *ACTIVE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).entry((name, channel.to_owned())).or_default() += 1;
+        Slot { name, channel: channel.to_owned() }
     }
 }
 
@@ -572,7 +595,8 @@ mod tests {
                 // One kind may serve several events, told apart by their notice type.
                 assert!(other.kind != event.kind || (event.notice_type.is_some() && other.notice_type != event.notice_type), "{} and {} cannot be told apart", other.name, event.name);
                 // `sub` and `resub` are one TS event; every other name and macro is used once.
-                assert!((other.name == event.name) == (other.config_name == event.config_name), "{}", event.name);
+                // Events that pick their macro themselves have no config name.
+                assert!(other.config_name.is_empty() || event.config_name.is_empty() || (other.name == event.name) == (other.config_name == event.config_name), "{}", event.name);
             }
         }
     }

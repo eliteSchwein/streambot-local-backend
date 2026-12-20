@@ -1,5 +1,6 @@
 pub mod access;
 pub mod auth;
+pub mod channel_points;
 pub mod client;
 pub mod commands;
 pub mod community_gifts;
@@ -44,6 +45,8 @@ pub fn register_apis() -> Result<(), String> {
     commands::api::register_apis()?;
     shield::register_apis()?;
     macro_task::register_task();
+    channel_points::api::register_task();
+    channel_points::api::register_apis()?;
     moderation::register_apis()
 }
 
