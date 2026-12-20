@@ -182,11 +182,23 @@ async fn run(context: &Context, scope: &Scope, variables: &Variables, method: &s
         context.client.helix(method, path, &query, body).await
     };
     match method {
-        "enable_random_clip" | "disable_random_clip" => log::warn(&format!("twitch {method} waits for the overlay port")),
+        "disable_random_clip" => log::warn("twitch disable_random_clip waits for the overlay port"),
+        "enable_random_clip" => {
+            // PORT-LINK(overlay): the clip is chosen and played by the overlay. Until then no clip is found, and
+            // TS stored exactly this so macros that wait for `playback_ms` never meet an unresolved placeholder.
+            let mut game_id = scope.field("game_id");
+            if game_id.is_empty() && scope.get("same_category").is_some_and(|value| value == &json!(true) || value == &json!("true")) {
+                game_id = super::data::cached_category().and_then(|category| category["id"].as_str().map(str::to_owned)).unwrap_or_default();
+                if game_id == "0" { game_id.clear(); }
+                if game_id.is_empty() { log::warn("twitch enable_random_clip: same_category set, but no current category known"); }
+            }
+            log::warn("twitch enable_random_clip waits for the overlay port");
+            store_result(scope, variables, json!({"found": false, "playback_ms": 0, "game_id": game_id}));
+        }
         "clip" => clip(context, scope, variables).await?,
         "user_info" => {
             let raw = scope.get("user").map(|user| scope.resolve(user)).unwrap_or(Value::Null);
-            let query = if raw.is_object() { to_js_string(first(&raw, &["id", "name"]).unwrap_or(&Value::Null)).trim().to_owned() }
+            let query = if raw.is_object() { super::moderation::text(first(&raw, &["id", "name"])) }
                 else { let user = scope.field("user"); user.strip_prefix('@').unwrap_or(&user).to_owned() };
             if query.is_empty() { stop!("twitch user_info requires user"); }
             let info = super::users::get_user_object(&context.client, &query).await?;
@@ -304,8 +316,7 @@ async fn clip(context: &Context, scope: &Scope, variables: &Variables) -> Result
     let poll = scope.number(scope.get("poll_interval_ms"), Some(2000.0)).unwrap_or(2000.0).clamp(500.0, 5000.0);
     let deadline = Instant::now() + Duration::from_secs_f64(wait);
     let mut found: Option<Value> = None;
-    #[allow(unused_assignments)]
-    let mut last_error: Option<anyhow::Error> = None;
+    let mut last_error;
     loop {
         match context.client.helix(Method::GET, "clips", &[("id", &id)], None).await {
             Ok(answer) => { last_error = None; found = answer["data"].as_array().and_then(|clips| clips.first()).cloned(); }

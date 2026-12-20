@@ -61,7 +61,7 @@ Verified with a mock EventSub server and unit tests; **not verified against live
 
 Open `PORT-LINK`s (grep for them): `overlay` (alerts/assets for commands and events, slot held until the alert finished, shield colour), `database` (`awardEventRewards`, command costs, currency commands), `music` (MusicCommand), `giveaway` (GiveawayEnterCommand).
 Also: command panel APIs (`commands/list|read|edit|delete|move|toggle|exists|upload`), the `shield` API and the `command` macro channel.
-Not ported yet: channel points (own slice), `RandomClipsMediaApi` and the random-clip macro methods (PORT-LINK overlay), simulation fields (EventHelper), `TwitchUserListHelper`, `CommunitySubGiftHelper`.
+Not ported yet: channel points (own slice), `RandomClipsMediaApi` and the random-clip macro methods (PORT-LINK overlay), simulation fields (EventHelper), `TwitchUserListHelper`.
 Known gap: the registry keeps one snapshot per method; TS keys `notify_obs_scene_update_named` / `notify_obs_audio_update_named` per connection.
 
 ## Twitch migration checklist
