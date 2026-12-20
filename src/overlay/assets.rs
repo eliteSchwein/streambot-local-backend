@@ -20,6 +20,35 @@ static DURATIONS: LazyLock<Mutex<HashMap<PathBuf, (String, Option<u64>)>>> = Laz
 
 fn lock() -> std::sync::MutexGuard<'static, Map<String, Value>> { CONFIGS.lock().unwrap_or_else(|e| e.into_inner()) }
 
+// ---- asset files ----------------------------------------------------------------------------
+
+/// The folder of the media files (TS `assetRoot`).
+pub fn media_root() -> PathBuf { config_root().join("assets") }
+
+/// TS `resolveAssetPath`: a path inside the media folder, never outside of it.
+pub fn resolve(input: &str) -> Result<PathBuf> {
+    let root = media_root();
+    let mut resolved = root.clone();
+    for part in input.replace('\\', "/").split('/') {
+        match part {
+            "" | "." => {}
+            ".." => { if resolved == root { return Err(anyhow!("path must stay inside assets directory")); } resolved.pop(); }
+            other => resolved.push(other),
+        }
+    }
+    Ok(resolved)
+}
+
+fn has_extension(path: &str, extensions: &[&str]) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, extension)| extensions.iter().any(|candidate| extension.eq_ignore_ascii_case(candidate)))
+}
+
+/// TS `imageRegex`.
+pub fn is_image(path: &str) -> bool { has_extension(path, &["jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "svg"]) }
+
+/// TS `videoRegex`.
+pub fn is_video(path: &str) -> bool { has_extension(path, &["mp4", "webm"]) }
+
 // ---- WLED controls --------------------------------------------------------------------------
 
 fn channel(value: Option<&Value>) -> Option<Value> {
@@ -385,6 +414,13 @@ mod tests {
         assert_eq!(local_reference("compressed_assets\\y.opus", assets, compressed), Some((compressed.to_path_buf(), "y.opus".into())));
         assert_eq!(local_reference("y.mp3", assets, compressed), Some((assets.to_path_buf(), "y.mp3".into())));
         assert!(["https://x/y.mp3", "file:///y.mp3", "/api/x", "  ", "#a"].iter().all(|r| local_reference(r, assets, compressed).is_none()));
+    }
+
+    #[test]
+    fn media_paths_stay_inside_the_folder() {
+        assert!(resolve("../x").is_err() && resolve("a/../../x").is_err());
+        assert_eq!(resolve("a//b/./c.png").unwrap(), media_root().join("a/b/c.png"));
+        assert!(is_image("a/B.JPEG") && !is_image("a.mp4") && is_video("v.WEBM") && !is_video("a.mp3"));
     }
 
     #[test]

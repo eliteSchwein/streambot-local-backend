@@ -227,7 +227,9 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
     sub_months::init().await;
     permissions::register(client).await;
-    channel::remember_current_game();
+    crate::category::init(Some(client)).await;
+    crate::overlay::theme::fetch().await;
+    crate::overlay::theme::push();
     let monetized = affiliate_or_partner(client);
     // Rewards only exist for affiliates and partners (TS registers the channel points event with the monetization events).
     if monetized { runtime::spawn(super::channel_points::sync()); }

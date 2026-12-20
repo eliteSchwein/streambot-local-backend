@@ -9,6 +9,7 @@ mod locale;
 mod text;
 mod macros;
 mod overlay;
+mod category;
 mod interactions;
 mod variables;
 mod reload;
@@ -77,6 +78,11 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     // OBS is optional: failing to connect only means it is retried every 5 seconds.
     state::set_stage("connecting_obs");
     obs::connect().await;
+
+    state::set_stage("fetching_game_info");
+    overlay::theme::fetch().await;
+    overlay::theme::push();
+    category::register_replay();
 
     state::set_stage("starting_schedulers");
     overlay::init();

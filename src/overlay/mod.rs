@@ -5,6 +5,7 @@ pub mod assets;
 pub mod files;
 pub mod html;
 pub mod macro_tasks;
+pub mod theme;
 pub mod timer;
 
 pub fn init() {
@@ -17,11 +18,13 @@ pub fn register_tasks() {
     macro_tasks::register();
     timer::register_task();
     alerts::register_task();
+    theme::register_task();
 }
 
 pub fn register_apis() -> Result<(), String> {
     alerts::register_apis()?;
     assets::register_apis()?;
     files::register_apis()?;
+    theme::register_apis()?;
     timer::register_apis()
 }

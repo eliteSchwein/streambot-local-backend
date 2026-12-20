@@ -130,6 +130,9 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                                             for value in registry::get().snapshots_of(name) {
                                                 if !send_state(socket, name, value, &mut sent).await { return; }
                                             }
+                                            for value in registry::replays_of(name) {
+                                                if !send_json(socket, registry::notification(name, value, false)).await { return; }
+                                            }
                                         }
                                     }
                                 } else {

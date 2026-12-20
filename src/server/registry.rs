@@ -194,6 +194,18 @@ impl Registry {
 
 pub fn notify(method: &str, data: Value) { get().notify(method, data); }
 
+/// Messages a freshly registered client gets for a one-shot method (TS `initialSend` of values
+/// that are not kept as state, e.g. the category media).
+pub type Replay = fn() -> Vec<Value>;
+static REPLAYS: Mutex<Vec<(&'static str, Replay)>> = Mutex::new(Vec::new());
+
+pub fn register_replay(method: &'static str, replay: Replay) { REPLAYS.lock().unwrap_or_else(|e| e.into_inner()).push((method, replay)); }
+
+pub fn replays_of(method: &str) -> Vec<Value> {
+    let replays: Vec<Replay> = REPLAYS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(name, _)| *name == method).map(|(_, replay)| *replay).collect();
+    replays.into_iter().flat_map(|replay| replay()).collect()
+}
+
 /// Key of the state a notification updates (TS `getStateCacheKey`): the named OBS notifies carry
 /// independent states per connection, everything else has one state per method.
 pub fn state_key(method: &str, data: &Value) -> String {

@@ -2,17 +2,6 @@
 //! AnnouncementEvent.ts, ChannelSharedChatSession.ts, ChannelSharedChatSessionEnd.ts).
 use super::*;
 use crate::twitch::{commands::params::number_value, permissions};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// The category the channel is known to be in (TS GameHelper `currentGameId`); 0 when unknown.
-/// PORT-LINK(overlay): GameHelper owns this in TS and changes it when the theme is applied.
-static CURRENT_GAME: AtomicU64 = AtomicU64::new(0);
-
-/// Called once the channel data is loaded.
-pub(super) fn remember_current_game() {
-    let id = super::data::cached_category().and_then(|category| category["id"].as_str().and_then(parse_int)).unwrap_or(0);
-    CURRENT_GAME.store(id, Ordering::SeqCst);
-}
 
 /// JS `Number.parseInt(text)` for ids: the leading digits, `None` for NaN.
 fn parse_int(text: &str) -> Option<u64> {
@@ -47,7 +36,7 @@ pub(super) fn channel_update(event: &'static Event, payload: Value, event_uuid: 
             super::data::update_stream(client).await?;
             super::data::update_category(client).await?;
         }
-        let old_game = CURRENT_GAME.load(Ordering::SeqCst);
+        let old_game = crate::overlay::theme::current_game_id();
         let new_game = payload["category_id"].as_str().and_then(parse_int);
         if new_game == Some(old_game) { return Ok(()); }
         log::notice(&format!("game change ({old_game} -> {}) detected, load assets for {}", payload["category_id"].as_str().unwrap_or("undefined"), payload["category_name"].as_str().unwrap_or("undefined")));
@@ -59,9 +48,12 @@ pub(super) fn channel_update(event: &'static Event, payload: Value, event_uuid: 
                 Err(_) => log::notice(&format!("failed to load category image for {} ({id})", payload["category_name"].as_str().unwrap_or_default())),
             }
         }
-        // PORT-LINK(overlay): `syncTwitchCategory` (CategoryLibraryHelper) applies theme, media, channel points and OBS
-        // for the new category before the macro runs.
-        CURRENT_GAME.store(new_game.unwrap_or(0), Ordering::SeqCst);
+        // The library applies theme, media, channel points and OBS for the new category before the macro runs.
+        if let Some(client) = &client { crate::category::sync_twitch_category(client, &object).await; }
+        // TS only rebuilds the theme (and so the known category) while the library is on; always doing it keeps a
+        // category change from firing again with every later channel update.
+        crate::overlay::theme::fetch().await;
+        crate::overlay::theme::push();
         trigger_configured_event(event.config_name, macro_variables(object, &event_uuid), Some(interaction_name(event.config_name))).await;
         Ok(())
     })

@@ -216,8 +216,8 @@ pub async fn update() -> Result<()> {
     let channel = client.primary_channel_id().context("twitch is not connected")?.to_owned();
     fetch_rewards(&client, &channel).await?;
 
-    // PORT-LINK(category library): `getActiveCategoryEntry()` when `category_library.apply_channel_points` is on.
-    let game = Value::Null;
+    let library = crate::config::settings::section("category_library");
+    let game = if library["enabled"] == json!(true) && library["apply_channel_points"] == json!(true) { crate::category::active_entry().unwrap_or(Value::Null) } else { Value::Null };
     let configured_points = configured().await;
     log::regular(&summary("detected local channel point configs", configured_points.iter().map(|point| point["label"].as_str().unwrap_or_default())));
 
