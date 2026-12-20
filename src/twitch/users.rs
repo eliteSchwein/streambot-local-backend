@@ -226,6 +226,28 @@ pub async fn attach_user_variables(variables: &mut Map<String, Value>, sources: 
     }
 }
 
+/// TS `getExampleTwitchUserObject`: the example user of the template variable editor.
+pub fn example_user_object(overrides: Map<String, Value>) -> Value {
+    let mut user = json!({
+        "id": "987654321", "name": "testuser", "displayName": "TestUser", "description": "", "profilePictureUrl": "", "broadcasterType": "",
+        "creationDate": "2020-01-01T00:00:00.000Z", "gameName": "", "isBroadcaster": false, "isMod": false, "isVip": false, "isFollowing": true,
+        "followedAt": "2023-01-01T00:00:00.000Z", "followDays": 365, "isSubscriber": true, "subTier": 1, "subMonths": 6, "subIsGift": false,
+        "subGifterName": null, "accountAgeDays": 1000,
+    });
+    for (key, value) in overrides { user[key] = value; }
+    user
+}
+
+/// TS `addExampleTwitchUserVariables`: example `${user}` / `${gifter}` objects for every root the payload can provide.
+pub fn add_example_user_variables(payload: &mut Map<String, Value>) {
+    for (root, fields) in USER_ROOTS {
+        if payload.contains_key(*root) { continue; }
+        let Some(found) = find_user_id(payload, fields) else { continue };
+        let overrides: Map<String, Value> = fallback_user(&found).as_object().cloned().unwrap_or_default().into_iter().filter(|(_, value)| crate::macros::js::truthy(value)).collect();
+        payload.insert((*root).to_owned(), example_user_object(overrides));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

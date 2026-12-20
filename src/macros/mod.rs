@@ -4,6 +4,7 @@ pub mod auto;
 pub mod color;
 pub mod condition;
 pub mod context;
+pub mod editor;
 pub mod engine;
 pub mod files;
 pub mod format;
@@ -27,6 +28,7 @@ pub async fn init() {
 pub fn register_apis() -> Result<(), String> {
     files::register_apis()?;
     auto::register_apis()?;
+    editor::register_apis()?;
     register(FnApi::post("macro", "trigger_macro", |data| async move {
         let Some(name) = data.get("macro").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned) else {
             return api_error("missing macro");

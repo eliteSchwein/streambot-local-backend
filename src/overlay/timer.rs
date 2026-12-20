@@ -1,7 +1,7 @@
 //! Overlay timers (TS TimerHelper, TimerApi, TimerMacroTask). Every second the active timers tick
 //! and `notify_timer` tells the overlay; a finished timer can trigger a macro.
-//! Not ported yet (added with their only users): timer callbacks, `activate`/`deactivate`,
-//! `set_time` (RotateSceneHelper) and `list` (TemplateVariableEditorHelper).
+//! Not ported yet (added with their only users): timer callbacks, `activate`/`deactivate` and
+//! `set_time` (RotateSceneHelper).
 use crate::macros::js;
 use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, TaskFuture, Variables}}, internal::{log, runtime}, macros, server::{apis::register, registry}};
 use serde_json::{json, Map, Value};
@@ -65,6 +65,11 @@ fn tick(timers: &mut [Timer]) -> (Vec<Value>, Vec<(String, Value)>) {
         }
     }
     (notes, finished)
+}
+
+/// TS `getTimers`: the timers as the editor and the overlay see them (without an action).
+pub fn list() -> Vec<Value> {
+    timers().iter().map(|timer| { let mut payload = timer.payload("update"); if let Some(object) = payload.as_object_mut() { object.shift_remove("action"); } payload }).collect()
 }
 
 /// Starts the one-second ticker.

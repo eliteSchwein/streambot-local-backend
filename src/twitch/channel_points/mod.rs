@@ -34,8 +34,7 @@ fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|error| e
 pub fn active() -> Vec<Value> { state().active.clone() }
 
 /// The panel payload `{active, all}` (TS `getChannelPointUpdatePayload`).
-/// PORT-LINK(overlay): template variable editor and the cloud dashboard read it.
-#[allow(dead_code)]
+/// PORT-LINK(cloud): the cloud dashboard reads it too.
 pub fn update_payload() -> Value { let state = state(); json!({"active": state.active, "all": state.all}) }
 
 /// TS `getGameMacro`

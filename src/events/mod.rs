@@ -78,14 +78,11 @@ pub fn register_twitch_entries(monetized: bool) {
 /// TS `getEventEntries`: `{channel: [entry]}`.
 fn entries() -> Value { Value::Object(state().channels.iter().map(|(channel, list)| (channel.clone(), Value::Array(list.clone()))).collect()) }
 
-fn entry(config_name: &str) -> Option<Value> {
+/// TS `getEventEntry`.
+pub fn entry(config_name: &str) -> Option<Value> {
     let name = normalize_config_name(config_name);
     state().channels.iter().flat_map(|(_, list)| list.iter()).find(|item| item["configName"] == json!(name)).cloned()
 }
-
-/// TS `getEventEntry` for the template variable editor.
-#[allow(dead_code)]
-pub fn simulation_fields(config_name: &str) -> Option<Value> { entry(config_name).map(|entry| entry["simulationFields"].clone()) }
 
 /// TS `notifyEventsUpdate`.
 fn notify_update(index: &Map<String, Value>) { registry::notify("notify_events_update", json!({"events": index})); }
