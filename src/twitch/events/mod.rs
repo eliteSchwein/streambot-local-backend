@@ -236,6 +236,7 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     tokio::select! {
         _ = eventsub::run(client, subscriptions(&broadcaster, &client.control_user_id, monetized), events) => {}
         _ = dispatching => {}
+        _ = super::user_list::keep_fresh() => {}
         _ = stop => {}
     }
 }

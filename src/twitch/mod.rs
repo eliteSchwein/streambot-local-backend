@@ -14,6 +14,7 @@ pub mod moderation;
 pub mod permissions;
 pub mod shield;
 pub mod sub_months;
+pub mod user_list;
 pub mod users;
 
 use std::sync::{Arc, RwLock};
@@ -53,6 +54,7 @@ pub fn register_apis() -> Result<(), String> {
 pub fn init(config: &crate::config::Config) -> io::Result<TwitchService> {
     data::init();
     shield::init();
+    user_list::init();
     let twitch_config = config.twitch.clone();
     let cloud_config = config.cloud.clone();
     let (stop, stop_rx) = oneshot::channel();

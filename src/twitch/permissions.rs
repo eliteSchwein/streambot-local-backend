@@ -35,12 +35,13 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 
 /// TS `setModeratorUpdateNotifier`: called whenever the moderator or VIP lists change
 /// (the cloud sync and the user list roles hang off it).
-#[allow(dead_code)] // PORT-LINK(cloud): CloudClient.syncModerators; PORT-LINK(database): refreshTwitchUserListRoles
+#[allow(dead_code)] // PORT-LINK(cloud): CloudClient.syncModerators (the user list roles follow on their own)
 pub fn set_update_notifier(callback: Option<Notifier>) {
     *NOTIFIER.lock().unwrap_or_else(|e| e.into_inner()) = callback;
 }
 
 fn notify_update() {
+    super::user_list::refresh_roles();
     if let Some(callback) = NOTIFIER.lock().unwrap_or_else(|e| e.into_inner()).as_ref() { callback(); }
 }
 
