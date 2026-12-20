@@ -606,7 +606,7 @@ mod tests {
     }
 
     /// The document and the global runtime are shared: the tests that use them run one after the other.
-    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    use crate::config::integrations::TEST_SERIAL as SERIAL;
 
     struct Sandbox(PathBuf);
     impl Sandbox {

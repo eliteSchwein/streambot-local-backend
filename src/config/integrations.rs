@@ -10,6 +10,9 @@ use tokio::sync::Mutex;
 
 static LOCK: Mutex<()> = Mutex::const_new(());
 
+/// Tests that replace the document path run one after the other.
+#[cfg(test)]
+pub static TEST_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// The tests point this at a temp file: the real document holds the owner's secrets.
 #[cfg(test)]
 pub static TEST_PATH: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);

@@ -20,6 +20,7 @@ mod media;
 mod music;
 mod giveaway;
 mod tts;
+mod ollama;
 mod update;
 mod webcam;
 mod database;
@@ -93,6 +94,9 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
     reload::register("obs", || Box::pin(obs::connect()));
     reload::register("obs browsers", || Box::pin(obs::reload_default_browsers()));
+
+    state::set_stage("starting_ollama");
+    ollama::init().await;
 
     state::set_stage("loading_system_components");
     let system_updater = system::init().await?;

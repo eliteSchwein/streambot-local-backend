@@ -372,13 +372,16 @@ async fn check_piper(name: &str) -> Result<Map<String, Value>, String> {
 }
 
 /// TS `getOllamaInstallScript` / `getPiperInstallScript`: the working directory, next to the binary, or the source tree.
-pub(crate) fn install_script(file: &str) -> Result<PathBuf, String> {
-    let mut candidates = vec![std::env::current_dir().unwrap_or_default().join("scripts").join(file)];
+pub(crate) fn install_script(file: &str) -> Result<PathBuf, String> { bundled("scripts", file) }
+
+/// A file shipped with the backend (`scripts/…`, `meta/…`): next to the working directory, next to the binary, or in the source tree.
+pub(crate) fn bundled(folder: &str, file: &str) -> Result<PathBuf, String> {
+    let mut candidates = vec![std::env::current_dir().unwrap_or_default().join(folder).join(file)];
     if let Ok(exe) = std::env::current_exe() {
-        for ancestor in exe.ancestors().skip(1).take(4) { candidates.push(ancestor.join("scripts").join(file)); }
+        for ancestor in exe.ancestors().skip(1).take(4) { candidates.push(ancestor.join(folder).join(file)); }
     }
-    candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join(file));
-    candidates.into_iter().find(|candidate| candidate.exists()).ok_or_else(|| format!("could not find scripts/{file}"))
+    candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(folder).join(file));
+    candidates.into_iter().find(|candidate| candidate.exists()).ok_or_else(|| format!("could not find {folder}/{file}"))
 }
 
 async fn update_ollama(name: &str) -> Result<(), String> {
