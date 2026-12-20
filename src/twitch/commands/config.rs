@@ -3,6 +3,7 @@
 use super::{params::{self, js_number, js_truthy, number_value, UserParam}, state, Command, Context, Run};
 use crate::{config::{file::get_config_files, settings}, interactions::{self, queue::Source}, internal::log, locale::translate, macros, macros::template::to_js_string,
     server::registry, text, twitch::{access, client, message_links, permissions, shield}};
+use crate::database::{currencies::{charge_command_costs, find, normalize_command_costs, ChargedCost, CommandCost, CommandCostResult}, users::UserIdentity};
 use anyhow::{bail, Result};
 use serde_json::{json, Map, Value};
 use std::{collections::HashSet, path::Path, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex, RwLock}};
@@ -122,17 +123,9 @@ fn cooldown(value: &Value) -> f64 {
     number.filter(|number| number.is_finite() && *number > 0.0).unwrap_or(0.0)
 }
 
-/// TS `normalizeCommandCosts`: `costs: [{currency, amount}]` or one `cost: {..}`, merged per currency.
-fn normalize_costs(value: &Value) -> Vec<(String, i64)> {
-    let list = match value { Value::Array(items) => items.clone(), Value::Object(_) => vec![value.clone()], _ => Vec::new() };
-    let mut merged: Vec<(String, i64)> = Vec::new();
-    for entry in &list {
-        let currency = if entry["currency"].is_null() { String::new() } else { to_js_string(&entry["currency"]).trim().to_lowercase() };
-        let amount = if entry["amount"].is_null() { Some(0.0) } else { js_number(&to_js_string(&entry["amount"])) }.filter(|amount| amount.is_finite()).map_or(0, |amount| amount.trunc() as i64);
-        if currency.is_empty() || amount <= 0 { continue; }
-        match merged.iter_mut().find(|(key, _)| *key == currency) { Some((_, total)) => *total += amount, None => merged.push((currency, amount)) }
-    }
-    merged
+/// TS `formatCommandCosts`: `5 Coins + 2 Gems`.
+fn format_costs(costs: &[CommandCost]) -> String {
+    costs.iter().map(|cost| format!("{} {}", cost.amount, find(&cost.currency).map_or(cost.currency.clone(), |currency| currency.name))).collect::<Vec<_>>().join(" + ")
 }
 
 // --- loading ----------------------------------------------------------------------------------
@@ -450,13 +443,26 @@ async fn execute(name: &str, used: &Used, raw: Vec<String>, context: Context) {
     }
 
     // Charged last, so nobody pays for a command that is rejected anyway; the broadcaster is free.
-    let costs = normalize_costs(pick(&option, &["costs", "cost"]));
+    let costs = normalize_command_costs(pick(&option, &["costs", "cost"]));
+    let mut paid: Vec<Value> = Vec::new();
     if !costs.is_empty() && !broadcaster {
-        // PORT-LINK(database): charge the costs (CurrencyHelper.chargeCommandCosts). Until the money
-        // systems are ported nothing can be charged, so a command with a price is not run for free.
-        log::warn(&format!("command {name} has a cost, but money systems are not available - command blocked"));
-        reply_error(&context, translate("currency.unavailable", &[])).await;
-        return;
+        let user = UserIdentity { id: context.user_id.clone(), login: context.user_name.clone(), display_name: context.user_display_name.clone() };
+        match charge_command_costs(&user, &costs, &format!("command !{name}")).await {
+            Ok(CommandCostResult::Charged(charged)) => {
+                if !charged.is_empty() { log::regular(&format!("command {name}: {} paid {}", context.user_name, format_costs(&costs))); }
+                paid = charged.iter().map(ChargedCost::to_json).collect();
+            }
+            Ok(CommandCostResult::Failed { reason: "insufficient_funds", cost: Some(cost) }) => {
+                context.reply(&translate("currency.command_insufficient_funds", &[
+                    ("user", context.user_display_name.clone()), ("command", name.to_owned()), ("price", format_costs(&costs)),
+                    ("balance", cost.balance.to_string()), ("currency", cost.currency_name),
+                ])).await;
+                return;
+            }
+            Ok(CommandCostResult::Failed { reason: "database_unavailable", .. }) => { context.reply(&translate("currency.unavailable", &[])).await; return; }
+            Ok(CommandCostResult::Failed { .. }) => { log::warn(&format!("command {name} has a cost in an unknown money system - command blocked")); return; }
+            Err(error) => { log::warn(&format!("charging command {name} failed: {error:#}")); return; }
+        }
     }
 
     match single_use {
@@ -476,7 +482,7 @@ async fn execute(name: &str, used: &Used, raw: Vec<String>, context: Context) {
     data.insert("params".into(), Value::Object(parsed.clone()));
     data.extend(command_context.as_object().cloned().unwrap_or_default());
     data.insert("context".into(), command_context);
-    data.insert("costs".into(), json!([]));
+    data.insert("costs".into(), Value::Array(paid));
     data.extend(parsed);
 
     log::regular(&format!("command by {} in {}: {name} {}", context.user_name, context.broadcaster_name, raw.join(" ")));
@@ -558,14 +564,6 @@ mod tests {
         assert_eq!(normalize_single_use(&json!(" GLOBAL ")), SingleUse::Global);
         assert_eq!(normalize_list_mode(&json!("x")), ListMode::None);
         assert_eq!(normalize_user_name(&json!(" @@Bob ")), "bob");
-    }
-
-    #[test]
-    fn costs_merge_per_currency() {
-        let costs = normalize_costs(&json!([{"currency": "Gold", "amount": 5.9}, {"currency": "gold", "amount": 2}, {"currency": "x", "amount": 0}, {"amount": 3}]));
-        assert_eq!(costs, [("gold".to_owned(), 7)]);
-        assert_eq!(normalize_costs(&json!({"currency": "a", "amount": "4"})), [("a".to_owned(), 4)]);
-        assert!(normalize_costs(&Value::Null).is_empty());
     }
 
     #[test]

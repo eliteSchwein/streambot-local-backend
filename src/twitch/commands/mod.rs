@@ -147,7 +147,8 @@ pub fn rebuild() {
     let mut commands = builtin::commands();
     // PORT-LINK(music): MusicCommand; PORT-LINK(giveaway): GiveawayEnterCommand (its trigger is reserved).
     commands.extend(config::build_commands());
-    // PORT-LINK(database): currency commands (CurrencyCommand, one per enabled money system).
+    let taken: Vec<String> = commands.iter().flat_map(|command| std::iter::once(command.name.clone()).chain(command.aliases.iter().cloned())).collect();
+    commands.extend(crate::database::commands::build(&taken));
     // The overview lists every command, itself included (TS builds it over the same array).
     let mut names: Vec<String> = commands.iter().map(|command| command.name.clone()).collect();
     names.push(builtin::OVERVIEW.to_owned());

@@ -465,6 +465,7 @@ async fn pay_watch_time(due: &[Currency], viewers: &[UserIdentity]) -> Result<Ve
 
 /// TS `initCurrencies`: loads the money systems whenever the database connects, and pays watch time every minute.
 pub fn init() {
+    super::macro_task::register_task();
     super::on_ready(|| Box::pin(async {
         if let Err(error) = load().await { log::warn(&format!("failed to load money systems: {error:#}")); }
         reload_twitch_commands();
