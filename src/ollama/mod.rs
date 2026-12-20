@@ -4,12 +4,14 @@
 pub mod client;
 pub mod config;
 pub mod models;
+pub mod chat;
+pub mod macro_task;
 pub mod service;
 pub mod tools;
+pub mod vulkan;
 
 use crate::{abstracts::api::FnApi, internal::{log, runtime}, macros::js, server::{apis::register, registry}, update::{self, progress::{run_install_script, scale_percent, Progress}}};
 use client::{Api, NON_CHAT_TIMEOUT};
-use reqwest::Method;
 use serde_json::{json, Map, Value};
 use service::{Layout, SERVICE_NAME};
 use std::{sync::{atomic::{AtomicBool, Ordering::SeqCst}, Arc, LazyLock, Mutex, MutexGuard}, time::{Duration, Instant}};
@@ -32,9 +34,10 @@ struct State {
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 
 /// Short, synchronous access only; never held across an await.
-pub(crate) fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
+fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
 
-pub fn root() -> std::path::PathBuf { Layout::real().root() }
+#[cfg(test)]
+fn root() -> std::path::PathBuf { Layout::real().root() }
 pub fn is_installed() -> bool { Layout::real().is_installed() }
 
 fn provider_of(section: &Value) -> &'static str { if section.get("external_provider").and_then(Value::as_str) == Some("openai") { "openai" } else { "ollama" } }
@@ -126,6 +129,12 @@ fn set_progress(value: Option<Value>) {
     if some { emit_throttled(); } else { emit_update(); }
 }
 
+fn set_vulkan_progress(value: Option<Value>) {
+    let some = value.is_some();
+    state().vulkan_install = value;
+    if some { emit_throttled(); } else { emit_update(); }
+}
+
 fn set_error(message: &str) { state().error = message.to_owned(); }
 
 // --- install and process ------------------------------------------------------------------------------------
@@ -180,7 +189,7 @@ async fn start_internal() {
         return;
     }
     if let Err(message) = install(false).await { log::warn(&format!("ollama installation failed: {message}")); return; }
-    // PORT-LINK(ollama-vulkan): ensureVulkanBackend() (rebuild after an update, status refresh) with the vulkan module.
+    vulkan::ensure_backend();
     state().error.clear();
     let started = async {
         service::install_service(&Layout::real()).await?;
@@ -493,6 +502,9 @@ pub fn register_apis() -> Result<(), String> {
     let field = |data: &Value, key: &str| data.get(key).cloned().unwrap_or(Value::Null);
     register(FnApi::post("ollama/toggle", "ollama_toggle", |data| async move { answer(toggle(data.get("enabled").is_some_and(js::truthy)).await, "failed to toggle ollama") }))?;
     register(FnApi::post("ollama/restart", "ollama_restart", |_| async { answer(restart().await, "failed to restart ollama") }))?;
+    register(FnApi::post("ollama/changemodel", "ollama_change_model", |data| async move { answer(chat::change_model(&data.get("model").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default()).await, "failed to change ollama model") }))?;
+    register(FnApi::post("ollama/direct", "ollama_direct", |data| async move { chat::direct_request(&data).await.unwrap_or_else(|message| json!({"error": if message.is_empty() { "ollama request failed".to_owned() } else { message }})) }))?;
+    register(FnApi::post("ollama/vulkan/install", "ollama_vulkan_install", |_| async { answer(vulkan::install_extension().await, "failed to install the vulkan extension") }))?;
     register(FnApi::post("ollama/external", "ollama_external", |data| async move {
         let request = config::External {
             external: data.get("external").is_some_and(js::truthy),

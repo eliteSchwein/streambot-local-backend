@@ -105,7 +105,6 @@ Open: `updateSourceFilters()` and the rotating-scene stop on a program scene cha
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
 - **Neopixel** (3): `neopixel/add|color|remove`
-- **Ollama** (7): `ollama/changemodel|contextsize|direct|external|restart|toggle|vulkan/install`
 - **Overlay** (8): `overlay/custom-style` (+ `delete|download|download-compiled|exists|list|save`), `overlay/fonts` (+ `delete|download`), `/custom.css`, `/fonts.css`
 - **Recovery** (1): `recovery/remove_event`
 - **RotatingScene** (10): `rotating_scene/*`
@@ -113,8 +112,8 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `wled`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` method `toggle_auto_macro`.
-Initial-state notifies not yet published: `css_update`, `dynamic_data`, `ollama`, `rotating_scene`, `service_reload`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `yolobox`.
+Macro channels not ported: `wled`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`; `function` method `toggle_auto_macro`.
+Initial-state notifies not yet published: `css_update`, `dynamic_data`, `rotating_scene`, `service_reload`, `source_update` (only after the first update), `speedtest`, `storage`, `visible_element`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
@@ -180,3 +179,12 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `ollama`
 - Blur cameras never stream without the blur installed (fail closed).
 - Scripts and `blur_worker.py` are copied from the TS repo under `scripts/`.
 - Not verified against a real camera, ffmpeg, MediaMTX, or the cloud's `webcam_stream_*` messages.
+
+## Ollama (`src/ollama/`)
+
+`config.rs` (section defaults, migration of the old external fields, setters), `models.rs` (`meta/ollama.json` tiers, context sizes), `service.rs` (systemd user service `streambot-ollama.service`, CLI link, linger), `client.rs` (HTTP to Ollama / OpenAI-compatible servers), `chat.rs` (`ollama/direct`, chat, model change), `vulkan.rs`, `macro_task.rs` (`ollama` channel, `chat`), `tools.rs` (replaceable systemctl/loginctl runner).
+- Same install dir, service name and unit as the TS backend, so an existing install is taken over (an unchanged unit does not restart the service).
+- Boot stage `starting_ollama` waits for install and model download like TS. Deviation: a failing install/pull is logged and the boot goes on.
+- Disabling Ollama deletes `~/.local/share/streambot/ollama` (TS `purgeOllama`); the external mode deletes the local models and the service.
+- Tests use a temp home (`Layout::real()`), a fake HTTP server, and never a real systemctl.
+- Not verified against a real Ollama, systemd user manager, or the install scripts.

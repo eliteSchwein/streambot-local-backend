@@ -26,6 +26,12 @@ pub fn strip_unicode_emojis(text: &str) -> String {
 }
 
 /// Currency, legal/typographic and common mathematical symbols (not basic operators).
+/// TS `stripUnicodeEmojisAndNormalizeWhitespace`: emoji, symbols and `<3` removed, runs of blanks collapsed.
+pub fn strip_emojis_and_normalize_whitespace(text: &str) -> String {
+    let cleaned = strip_special_symbols(&strip_text_emoticons(&strip_unicode_emojis(text)));
+    regex!(r"[ \t]{2,}").replace_all(&cleaned, " ").trim().to_owned()
+}
+
 pub fn strip_special_symbols(text: &str) -> String {
     if text.is_empty() { return String::new(); }
     let text = regex!(r"\p{Sc}+").replace_all(text, "");
@@ -147,6 +153,11 @@ fn remove_bare_domains(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emoji_and_blanks_are_cleaned_up_for_ai_answers() {
+        assert_eq!(strip_emojis_and_normalize_whitespace("  hello 😀   world <3  €5 "), "hello world 5");
+    }
 
     #[test]
     fn emoji_are_removed_with_their_sequences() {
