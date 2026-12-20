@@ -1,5 +1,6 @@
 //! Linux system metrics compatible with the former SystemInfoHelper component payload.
 //! Collection runs via spawn_blocking; it never blocks the async REST/WS worker threads.
+pub mod backup;
 pub mod power;
 pub mod storage;
 

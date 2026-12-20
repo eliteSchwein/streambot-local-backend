@@ -1,8 +1,7 @@
 //! Export and restore of the whole user database as plain JSON (TS DatabaseBackupHelper):
 //! independent of the PostgreSQL version and tools, and exchangeable with the TS backend.
-//! PORT-LINK(system): the system backup/restore (BackupRestoreHelper) puts the export into the
+//! The system backup/restore (system/backup.rs) puts the export into the
 //! backup archive as `streambot-database.json` and calls `import` for the restore item `postgres_database`.
-#![allow(dead_code)]
 use super::{currencies, migrations, notify, query, rows_json, Client};
 use crate::internal::log;
 use anyhow::{bail, Result};

@@ -225,6 +225,7 @@ pub async fn run(config: ServerConfig) -> std::io::Result<()> {
         .route("/auth/twitch/control", get(twitch_auth_control))
         .route("/auth/twitch/message", get(twitch_auth_message))
         .route("/auth/twitch/callback", get(twitch_auth_callback))
+        .merge(crate::system::backup::routes())
         .merge(static_router())
         .layer(cors);
     let addr = SocketAddr::from(([0,0,0,0], config.restport));
