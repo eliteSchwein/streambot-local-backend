@@ -12,7 +12,7 @@
 //! shared chat) and the chat based events (sub, sub gift, community sub, raid).
 //! Not ported: simulation fields/event index (EventHelper) and
 //! `waitUntil(!isEventQueried)`: that wait only ends when an alert finishes.
-use super::{client::TwitchClient, eventsub::{self, Notification, Subscription}};
+use super::{client::TwitchClient, data, permissions, sub_months, users, eventsub::{self, Notification, Subscription}};
 use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, sync::{Mutex, OnceLock}, time::Duration};
@@ -40,6 +40,13 @@ struct Event {
     dates: Fields,
     /// TS `logRegular` line of the handler.
     log: fn(&Value) -> String,
+    /// Runs after the log line, before the shield check: `(primary channel name, event object)`.
+    effect: Option<fn(&str, &Value)>,
+    /// Refreshes the cached stream and category first (TS `updateTwitchStreamData/CategoryData`);
+    /// a failure aborts the event like the TS exception does.
+    refresh_stream: bool,
+    /// TS registers these only for affiliate/partner channels (Client.registerEvents).
+    monetization: bool,
 }
 
 const BROADCASTER: Fields = &[("broadcaster_user_id", "broadcasterId"), ("broadcaster_user_login", "broadcasterName"), ("broadcaster_user_name", "broadcasterDisplayName")];
@@ -51,43 +58,40 @@ fn text<'a>(event: &'a Value, key: &str) -> &'a str { event[key].as_str().unwrap
 /// Defaults of TS `BaseEvent`: `eventLimit = 25`, `eventCooldown = 5`.
 const fn event(name: &'static str, config_name: &'static str, kind: &'static str, fields: &'static [Fields],
                dates: Fields, log: fn(&Value) -> String) -> Event {
-    Event { name, config_name, kind, version: "1", limit: 25, cooldown: 5, moderator: false, fields, dates, log }
+    Event { name, config_name, kind, version: "1", limit: 25, cooldown: 5, moderator: false, fields, dates, log, effect: None, refresh_stream: false, monetization: false }
 }
 
-// PORT-LINK(overlay): TS registers the monetization events (ad break, cheer, ...) only when the
-// primary channel is affiliate/partner (Client.registerEvents); here every event is subscribed
-// and Twitch rejects the ones the channel cannot have.
 const EVENTS: &[Event] = &[
     Event { version: "2", moderator: true, ..event("Follow", "event_twitch_follow", "channel.follow",
         &[USER, BROADCASTER], &[], |e| format!("follow from {}", text(e, "user_name"))) },
-    event("StreamOnline", "event_twitch_stream_online", "stream.online",
-        &[BROADCASTER, &[("id", "id"), ("type", "type")]], &[("started_at", "startDate")], |_| "stream online".into()),
-    event("StreamOffline", "event_twitch_stream_offline", "stream.offline",
-        &[BROADCASTER], &[], |_| "stream offline".into()),
+    Event { refresh_stream: true, ..event("StreamOnline", "event_twitch_stream_online", "stream.online",
+        &[BROADCASTER, &[("id", "id"), ("type", "type")]], &[("started_at", "startDate")], |_| "stream online".into()) },
+    Event { refresh_stream: true, ..event("StreamOffline", "event_twitch_stream_offline", "stream.offline",
+        &[BROADCASTER], &[], |_| "stream offline".into()) },
     event("ChannelBan", "event_twitch_channel_ban", "channel.ban",
         &[USER, BROADCASTER, MODERATOR, &[("reason", "reason"), ("is_permanent", "isPermanent")]],
         &[("banned_at", "startDate"), ("ends_at", "endDate")], |_| "channel ban".into()),
     event("ChannelUnban", "event_twitch_channel_unban", "channel.unban",
         &[USER, BROADCASTER, MODERATOR], &[], |_| "channel unban".into()),
-    event("ChannelModeratorAdd", "event_twitch_moderator_add", "channel.moderator.add",
-        &[BROADCASTER, USER], &[], |_| "moderator added".into()),
-    event("ChannelModeratorRemove", "event_twitch_moderator_remove", "channel.moderator.remove",
-        &[BROADCASTER, USER], &[], |_| "moderator removed".into()),
-    event("ChannelVipAdd", "event_twitch_vip_add", "channel.vip.add",
-        &[BROADCASTER, USER], &[], |_| "vip added".into()),
-    event("ChannelVipRemove", "event_twitch_vip_remove", "channel.vip.remove",
-        &[BROADCASTER, USER], &[], |_| "vip removed".into()),
-    event("ChannelAdBreakBegin", "event_twitch_ad_break_begin", "channel.ad_break.begin",
+    Event { effect: Some(permissions::add_moderator_permission), ..event("ChannelModeratorAdd", "event_twitch_moderator_add", "channel.moderator.add",
+        &[BROADCASTER, USER], &[], |_| "moderator added".into()) },
+    Event { effect: Some(permissions::remove_moderator_permission), ..event("ChannelModeratorRemove", "event_twitch_moderator_remove", "channel.moderator.remove",
+        &[BROADCASTER, USER], &[], |_| "moderator removed".into()) },
+    Event { effect: Some(permissions::add_vip_permission), ..event("ChannelVipAdd", "event_twitch_vip_add", "channel.vip.add",
+        &[BROADCASTER, USER], &[], |_| "vip added".into()) },
+    Event { effect: Some(permissions::remove_vip_permission), ..event("ChannelVipRemove", "event_twitch_vip_remove", "channel.vip.remove",
+        &[BROADCASTER, USER], &[], |_| "vip removed".into()) },
+    Event { monetization: true, ..event("ChannelAdBreakBegin", "event_twitch_ad_break_begin", "channel.ad_break.begin",
         &[BROADCASTER, &[("requester_user_id", "requesterId"), ("requester_user_login", "requesterName"),
             ("requester_user_name", "requesterDisplayName"), ("duration_seconds", "durationSeconds"), ("is_automatic", "isAutomatic")]],
-        &[("started_at", "startDate")], |_| "ad break begin".into()),
-    event("Bits", "event_twitch_cheer", "channel.cheer",
+        &[("started_at", "startDate")], |_| "ad break begin".into()) },
+    Event { monetization: true, ..event("Bits", "event_twitch_cheer", "channel.cheer",
         &[USER, BROADCASTER, &[("is_anonymous", "isAnonymous"), ("message", "message"), ("bits", "bits")]], &[],
-        |e| format!("{} bits from {}", e["bits"], text(e, "user_name"))),
+        |e| format!("{} bits from {}", e["bits"], text(e, "user_name"))) },
 ];
 
-pub fn subscriptions(broadcaster_id: &str, moderator_id: &str) -> Vec<Subscription> {
-    EVENTS.iter().map(|event| Subscription {
+pub fn subscriptions(broadcaster_id: &str, moderator_id: &str, affiliate_or_partner: bool) -> Vec<Subscription> {
+    EVENTS.iter().filter(|event| affiliate_or_partner || !event.monetization).map(|event| Subscription {
         kind: event.kind,
         version: event.version,
         condition: if event.moderator {
@@ -98,22 +102,32 @@ pub fn subscriptions(broadcaster_id: &str, moderator_id: &str) -> Vec<Subscripti
     }).collect()
 }
 
+/// TS `isAffiliateOrPartner`: monetization events (bits, ads, ...) only exist for those channels.
+fn affiliate_or_partner(client: &TwitchClient) -> bool {
+    let broadcaster_type = client.primary_channel().and_then(|channel| channel["broadcaster_type"].as_str()).unwrap_or_default().to_lowercase();
+    log::regular(&format!("twitch broadcaster type for {}: {}", client.primary_channel_name().unwrap_or_default(),
+        if broadcaster_type.is_empty() { "(none)" } else { &broadcaster_type }));
+    let monetized = matches!(broadcaster_type.as_str(), "affiliate" | "partner");
+    if !monetized {
+        log::notice("primary channel is not affiliate/partner - skipping monetization-related Twitch features");
+    }
+    monetized
+}
+
 /// Connects EventSub for the primary channel and handles events until `stop` fires.
 pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
-    let Some(channel) = client.channels.first() else {
-        log::warn("no [twitch] channel configured; skipping EventSub");
+    let Some(broadcaster) = client.primary_channel_id().map(str::to_owned) else {
+        log::warn("no primary Twitch channel; skipping EventSub");
         let _ = stop.await;
         return;
     };
-    let broadcaster = match client.user_by_login(channel).await {
-        Ok(Some(user)) => user["id"].as_str().unwrap_or_default().to_owned(),
-        Ok(None) => { log::warn(&format!("Twitch channel {channel} not found; skipping EventSub")); let _ = stop.await; return; }
-        Err(error) => { log::warn(&format!("could not look up Twitch channel {channel}: {error:#}")); let _ = stop.await; return; }
-    };
+    if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
+    sub_months::init().await;
+    permissions::register(client).await;
     let (events, mut received) = mpsc::unbounded_channel();
     let dispatching = async { while let Some(notification) = received.recv().await { dispatch(notification); } };
     tokio::select! {
-        _ = eventsub::run(client, subscriptions(&broadcaster, &client.control_user_id), events) => {}
+        _ = eventsub::run(client, subscriptions(&broadcaster, &client.control_user_id, affiliate_or_partner(client)), events) => {}
         _ = dispatching => {}
         _ = stop => {}
     }
@@ -160,7 +174,9 @@ async fn handle_event(event: &'static Event, payload: Value) {
     let channel = payload["broadcaster_user_login"].as_str().unwrap_or_default().to_owned();
     let Some(_slot) = Slot::acquire(event.name, &channel, event.limit) else { return };
     let event_uuid = format!("{}_{}", event.name, uuid::Uuid::new_v4());
-    handle(event, payload, event_uuid).await;
+    if let Err(error) = handle(event, payload, event_uuid).await {
+        log::error(&format!("event {} failed: {error:#}", event.name));
+    }
     if event.cooldown > 0 { tokio::time::sleep(Duration::from_secs(event.cooldown)).await; }
 }
 
@@ -215,8 +231,6 @@ pub async fn trigger_configured_event(config_name: &str, mut variables: Map<Stri
         log::regular(&format!("configured event {name} has no macro; skipping"));
         return;
     }
-    // PORT-LINK(database): TS runs attachTwitchUserVariables(variables, [asset, macro tasks]) here:
-    // macros referencing ${user} / ${gifter} get a Twitch user object (TwitchUserVariableHelper).
     // PORT-LINK(overlay): strip_emotes / strip_urls need EmojiHelper (they rewrite message-like fields).
     let bypass_queue = config.as_ref().and_then(|config| config.get("bypass_interaction_queue")).is_some_and(truthy);
 
@@ -224,7 +238,10 @@ pub async fn trigger_configured_event(config_name: &str, mut variables: Map<Stri
         .unwrap_or_else(|| format!("{name}_{}", uuid::Uuid::new_v4()));
     variables.insert("eventUuid".into(), Value::String(event_uuid.clone()));
 
+    // TS `execute`: user objects are only looked up when the macro tasks reference them.
+    let tasks = config.as_ref().map(|config| config["tasks"].clone()).unwrap_or_default();
     if bypass_queue {
+        users::attach_user_variables(&mut variables, &[tasks]).await;
         macros::trigger(&name, variables).await;
         return;
     }
@@ -238,6 +255,7 @@ pub async fn trigger_configured_event(config_name: &str, mut variables: Map<Stri
         estimated_duration: 0.0,
         execute: move |interaction: interactions::queue::Interaction| async move {
             variables.insert("interactionUuid".into(), Value::String(interaction.uuid));
+            users::attach_user_variables(&mut variables, &[tasks]).await;
             macros::trigger(&name, variables).await;
             Ok(())
         },
@@ -245,12 +263,6 @@ pub async fn trigger_configured_event(config_name: &str, mut variables: Map<Stri
 }
 
 // --- events ------------------------------------------------------------------------
-
-/// Twurple's `Date` -> ISO string as the macro sanitizer produced it; `None` if unparsable.
-fn iso_date(value: &str) -> Option<String> {
-    let date = chrono::DateTime::parse_from_rfc3339(value).ok()?;
-    Some(date.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
-}
 
 /// The event object macros see (`${event.userDisplayName}`), built from Twitch's payload.
 fn event_object(event: &Event, payload: &Value) -> Value {
@@ -260,7 +272,7 @@ fn event_object(event: &Event, payload: &Value) -> Value {
     }
     for (source, target) in event.dates {
         match &payload[*source] {
-            Value::String(date) => if let Some(date) = iso_date(date) { object.insert((*target).to_owned(), Value::String(date)); },
+            Value::String(date) => if let Some(date) = super::data::iso_date(date) { object.insert((*target).to_owned(), Value::String(date)); },
             Value::Null => { object.insert((*target).to_owned(), Value::Null); }
             _ => {}
         }
@@ -269,14 +281,24 @@ fn event_object(event: &Event, payload: &Value) -> Value {
 }
 
 /// The TS `handle()` shared by the ported events.
-async fn handle(event: &'static Event, payload: Value, event_uuid: String) {
+async fn handle(event: &'static Event, payload: Value, event_uuid: String) -> anyhow::Result<()> {
     log::regular(&(event.log)(&payload));
-    // PORT-LINK(database): per event TS also runs side effects before the shield check:
-    // follow/cheer -> awardEventRewards; moderator/vip add/remove -> add/removeModeratorPermission,
-    // add/removeVipPermission; stream online/offline -> updateTwitchStreamData/CategoryData.
-    // PORT-LINK(overlay): `if isShieldActive() { warn; return }` (ShieldHelper).
+    if event.refresh_stream {
+        if let Some(client) = super::client() {
+            data::update_stream(&client).await?;
+            data::update_category(&client).await?;
+        }
+    }
     let object = event_object(event, &payload);
+    if let Some(effect) = event.effect {
+        if let Some(client) = super::client() {
+            effect(client.primary_channel_name().unwrap_or_default(), &object);
+        }
+    }
+    // PORT-LINK(database): follow/cheer -> awardEventRewards.
+    // PORT-LINK(overlay): `if isShieldActive() { warn; return }` (ShieldHelper).
     trigger_configured_event(event.config_name, macro_variables(object, &event_uuid), Some(interaction_name(event.config_name))).await;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -347,10 +369,18 @@ mod tests {
 
     #[test]
     fn subscriptions_carry_the_right_conditions() {
-        let subscriptions = subscriptions("2", "9");
+        let subscriptions = subscriptions("2", "9", true);
         assert_eq!(subscriptions[0].kind, "channel.follow");
         assert_eq!((subscriptions[0].version, &subscriptions[0].condition), ("2", &json!({"broadcaster_user_id": "2", "moderator_user_id": "9"})));
         assert_eq!(subscriptions[1].condition, json!({"broadcaster_user_id": "2"}));
+    }
+
+    #[test]
+    fn monetization_events_need_an_affiliate_or_partner_channel() {
+        let kinds = |affiliate| subscriptions("2", "9", affiliate).into_iter().map(|s| s.kind).collect::<Vec<_>>();
+        assert!(kinds(true).contains(&"channel.cheer") && kinds(true).contains(&"channel.ad_break.begin"));
+        assert!(!kinds(false).contains(&"channel.cheer") && !kinds(false).contains(&"channel.ad_break.begin"));
+        assert!(kinds(false).contains(&"channel.follow"));
     }
 
     #[test]

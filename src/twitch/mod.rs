@@ -3,6 +3,23 @@ pub mod client;
 pub mod events;
 pub mod eventsub;
 pub use client::TwitchClient;
+pub mod data;
+pub mod permissions;
+pub mod sub_months;
+pub mod users;
+
+use std::sync::{Arc, RwLock};
+
+static CLIENT: RwLock<Option<Arc<TwitchClient>>> = RwLock::new(None);
+
+/// The connected Twitch client (TS `getTwitchClient()`); `None` until connected.
+pub fn client() -> Option<Arc<TwitchClient>> {
+    CLIENT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_client(client: Option<Arc<TwitchClient>>) {
+    *CLIENT.write().unwrap_or_else(|e| e.into_inner()) = client;
+}
 
 
 use std::{io, thread};
@@ -15,6 +32,7 @@ pub struct TwitchService {
 }
 
 pub fn init(config: &crate::config::Config) -> io::Result<TwitchService> {
+    data::init();
     let twitch_config = config.twitch.clone();
     let cloud_config = config.cloud.clone();
     let (stop, stop_rx) = oneshot::channel();
@@ -34,6 +52,8 @@ fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudCo
         let client = tokio::select! {
             result = TwitchClient::connect(&twitch, &cloud) => match result {
                 Ok(Some(client)) => {
+                    let client = Arc::new(client);
+                    set_client(Some(client.clone()));
                     crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"connected","connected":true}));
                     Some(client)
                 }
@@ -53,6 +73,7 @@ fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudCo
             Some(client) => events::run(client, stop).await,
             None => { let _ = stop.await; }
         }
+        set_client(None);
         crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"disconnected","connected":false}));
         Ok(())
     })
