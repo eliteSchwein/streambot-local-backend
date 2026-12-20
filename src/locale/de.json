@@ -1,0 +1,93 @@
+{
+  "commands": {
+    "shield_active": "der Schild Modus ist aktiv!",
+    "permission_denied": "du hast keine Berechtigung auf diesen Befehl!",
+    "already_used": "dieser Befehl wurde bereits verwendet!",
+    "missing_param": "der Parameter {index} wird benötigt!",
+    "invalid_param_type": "der Parameter {index} ist ein {type}!",
+    "invalid_subcommand": "der Parameter {index} ist ungültig, valide Unterbefehle sind: {subcommands}",
+    "overview": "Es gibt folgende Befehle: {commands}",
+    "missing_param_detail": "!{command}: <{name}> wird benötigt — {requirement}",
+    "invalid_param_detail": "!{command}: <{name}> ist ungültig — {requirement}",
+    "param_requirement_text": "Text eingeben.",
+    "param_requirement_user": "Twitch-Benutzer eingeben; @ am Anfang ist optional.",
+    "param_requirement_number": "eine Zahl eingeben.",
+    "param_requirement_subcommand": "einen dieser Werte verwenden: {subcommands}."
+  },
+  "giveaway": {
+    "inactive": "Es läuft derzeit keine Verlosung!",
+    "already_registered": "Du bist bereits in der Verlosung!",
+    "registered": "Du nimmst jetzt an der Verlosung teil!",
+    "follow_required": "Du musst dem Kanal folgen, um teilnehmen zu können!",
+    "follow_too_short": "Du musst dem Kanal mindestens {duration} folgen, um teilnehmen zu können!",
+    "subscriber_required": "Du musst Abonnent sein, um teilnehmen zu können!",
+    "vip_required": "Du musst VIP sein, um teilnehmen zu können!",
+    "moderator_required": "Du musst Moderator sein, um teilnehmen zu können!"
+  },
+  "info": {
+    "about": "Der Bot wurde von eliteSCHW31N geschrieben und ist open source: https://github.com/eliteSchwein/stream-overlord/"
+  },
+  "music": {
+    "play": "Der Song wird nun fortgesetzt.",
+    "pause": "Der Song wird nun pausiert.",
+    "next": "Der nächste Song wird nun gespielt.",
+    "prev": "Der letzte Song wird nun gespielt.",
+    "volume_range": "Der Wert muss zwischen 0 und 100 liegen.",
+    "volume_set": "Die Lautstärke der Musik wurde auf {volume}% gesetzt.",
+    "requests_enabled": "Ihr könnt nun Songs wünschen mit !sr",
+    "requests_disabled": "Wunschsongs sind nun deaktiviert"
+  },
+  "game": {
+    "not_found": "Dieses Spiel wurde leider nicht gefunden"
+  },
+  "errors": {
+    "enabled": "Fehlermeldungen (z.B. bei fehlender Berechtigung) werden nun wieder in den Chat gepostet.",
+    "disabled": "Fehlermeldungen (z.B. bei fehlender Berechtigung) werden nun nicht mehr in den Chat gepostet."
+  },
+  "followage": {
+    "user_not_found": "Der Twitch-Benutzer {user} konnte nicht gefunden werden.",
+    "not_following": "{user} folgt dem Kanal nicht.",
+    "following_for": "{user} folgt dem Kanal seit {duration}.",
+    "duration_year_one": "{value} Jahr",
+    "duration_year_other": "{value} Jahren",
+    "duration_month_one": "{value} Monat",
+    "duration_month_other": "{value} Monaten",
+    "duration_day_one": "{value} Tag",
+    "duration_day_other": "{value} Tagen"
+  },
+  "subtime": {
+    "user_not_found": "Der Twitch-Benutzer {user} konnte nicht gefunden werden.",
+    "not_subscribed": "{user} ist aktuell nicht abonniert.",
+    "subscribed": "{user} ist aktuell mit {tier}{gifted} abonniert.",
+    "gifted": " (geschenkt)",
+    "tier_1": "Tier 1",
+    "tier_2": "Tier 2",
+    "tier_3": "Tier 3",
+    "tier_unknown": "unbekannter Tier",
+    "subscribed_with_months": "{user} ist seit insgesamt {months} Monat(en) abonniert und aktuell {tier}{gifted}."
+  },
+  "eligibility": {
+    "user_not_found": "Der Twitch-Benutzer konnte nicht gefunden werden.",
+    "follow_required": "Du musst dem Kanal folgen, um dies zu verwenden.",
+    "follow_too_short": "Du musst dem Kanal seit mindestens {duration} folgen, um dies zu verwenden.",
+    "subscriber_required": "Du musst den Kanal abonniert haben, um dies zu verwenden.",
+    "sub_tier_required": "Du benötigst mindestens {tier}, um dies zu verwenden.",
+    "sub_time_required": "Du musst den Kanal seit mindestens {months} Monat(en) abonniert haben, um dies zu verwenden.",
+    "sub_time_unknown": "Deine Abo-Dauer ist noch nicht bekannt. Schreibe eine Chat-Nachricht und versuche es erneut.",
+    "vip_required": "Du musst VIP sein, um dies zu verwenden.",
+    "moderator_required": "Du musst Moderator sein, um dies zu verwenden."
+  },
+  "currency": {
+    "unavailable": "Das Währungssystem ist gerade nicht verfügbar.",
+    "balance_self": "@{user}, du hast {balance} {currency}.",
+    "balance_other": "{user} hat {balance} {currency}.",
+    "user_not_found": "Benutzer {user} wurde nicht gefunden.",
+    "transfer_usage": "Benutzung: !{command} give @user <Anzahl>",
+    "invalid_amount": "Bitte gib eine positive ganze Zahl an.",
+    "transfer_success": "@{user} hat {target} {amount} {currency} gegeben. Du hast jetzt {balance} {currency}.",
+    "insufficient_funds": "@{user}, du hast nur {balance} {currency}.",
+    "transfer_disabled": "{currency} kann nicht übertragen werden.",
+    "transfer_self": "@{user}, du kannst dir selbst keine {currency} geben.",
+    "command_insufficient_funds": "@{user}, !{command} kostet {price}. Du hast nur {balance} {currency}."
+  }
+}

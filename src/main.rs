@@ -5,6 +5,7 @@ pub mod config;
 mod server;
 mod twitch;
 mod system;
+mod locale;
 mod macros;
 mod interactions;
 mod variables;

@@ -235,8 +235,8 @@ mod tests {
     }
     #[test] fn state_methods_keep_a_snapshot() {
         let registry = get();
-        registry.notify("notify_interaction_queue", json!([1]));
-        assert_eq!(registry.snapshot("notify_interaction_queue"), Some(json!([1])));
+        registry.notify("notify_music_update", json!([1]));
+        assert_eq!(registry.snapshot("notify_music_update"), Some(json!([1])));
         assert!(is_stateful("notify_twitch_connection") && !is_stateful("notify_interaction"));
     }
     #[test] fn notification_has_no_id() {

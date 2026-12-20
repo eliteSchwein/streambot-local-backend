@@ -1,0 +1,93 @@
+{
+  "commands": {
+    "shield_active": "shield mode is active!",
+    "permission_denied": "you do not have permission to use this command!",
+    "already_used": "this command has already been used!",
+    "missing_param": "parameter {index} is required!",
+    "invalid_param_type": "parameter {index} must be a {type}!",
+    "invalid_subcommand": "parameter {index} is invalid; valid subcommands are: {subcommands}",
+    "overview": "Available commands: {commands}",
+    "missing_param_detail": "!{command}: <{name}> is required — {requirement}",
+    "invalid_param_detail": "!{command}: <{name}> is invalid — {requirement}",
+    "param_requirement_text": "enter text.",
+    "param_requirement_user": "enter a Twitch user; @ at the beginning is optional.",
+    "param_requirement_number": "enter a number.",
+    "param_requirement_subcommand": "use one of: {subcommands}."
+  },
+  "giveaway": {
+    "inactive": "There is currently no giveaway running!",
+    "already_registered": "You are already entered in the giveaway!",
+    "registered": "You are now entered in the giveaway!",
+    "follow_required": "You must follow the channel to enter!",
+    "follow_too_short": "You must follow the channel for at least {duration} to enter!",
+    "subscriber_required": "You must be subscribed to enter!",
+    "vip_required": "You must be a VIP to enter!",
+    "moderator_required": "You must be a moderator to enter!"
+  },
+  "info": {
+    "about": "The bot was created by eliteSCHW31N and is open source: https://github.com/eliteSchwein/stream-overlord/"
+  },
+  "music": {
+    "play": "The song is now playing.",
+    "pause": "The song is now paused.",
+    "next": "The next song is now playing.",
+    "prev": "The previous song is now playing.",
+    "volume_range": "The value must be between 0 and 100.",
+    "volume_set": "Music volume was set to {volume}%.",
+    "requests_enabled": "You can now request songs with !sr",
+    "requests_disabled": "Song requests are now disabled"
+  },
+  "game": {
+    "not_found": "This game could not be found"
+  },
+  "errors": {
+    "enabled": "Error messages (for example missing permissions) are now posted to chat again.",
+    "disabled": "Error messages (for example missing permissions) are no longer posted to chat."
+  },
+  "followage": {
+    "user_not_found": "Could not find Twitch user {user}.",
+    "not_following": "{user} is not following.",
+    "following_for": "{user} has followed for {duration}.",
+    "duration_year_one": "{value} year",
+    "duration_year_other": "{value} years",
+    "duration_month_one": "{value} month",
+    "duration_month_other": "{value} months",
+    "duration_day_one": "{value} day",
+    "duration_day_other": "{value} days"
+  },
+  "subtime": {
+    "user_not_found": "Could not find Twitch user {user}.",
+    "not_subscribed": "{user} is not currently subscribed.",
+    "subscribed": "{user} is currently subscribed at {tier}{gifted}.",
+    "gifted": " (gifted)",
+    "tier_1": "Tier 1",
+    "tier_2": "Tier 2",
+    "tier_3": "Tier 3",
+    "tier_unknown": "unknown tier",
+    "subscribed_with_months": "{user} has been subscribed for {months} month(s) and is currently {tier}{gifted}."
+  },
+  "eligibility": {
+    "user_not_found": "The Twitch user could not be found.",
+    "follow_required": "You must follow the channel to use this.",
+    "follow_too_short": "You must follow the channel for at least {duration} to use this.",
+    "subscriber_required": "You must be subscribed to use this.",
+    "sub_tier_required": "You need at least {tier} to use this.",
+    "sub_time_required": "You must be subscribed for at least {months} month(s) to use this.",
+    "sub_time_unknown": "Your subscription duration is not known yet. Send a chat message and try again.",
+    "vip_required": "You must be a VIP to use this.",
+    "moderator_required": "You must be a moderator to use this."
+  },
+  "currency": {
+    "unavailable": "The money system is currently unavailable.",
+    "balance_self": "@{user}, you have {balance} {currency}.",
+    "balance_other": "{user} has {balance} {currency}.",
+    "user_not_found": "User {user} was not found.",
+    "transfer_usage": "Usage: !{command} give @user <amount>",
+    "invalid_amount": "Please enter a positive whole number.",
+    "transfer_success": "@{user} gave {amount} {currency} to {target}. You now have {balance} {currency}.",
+    "insufficient_funds": "@{user}, you only have {balance} {currency}.",
+    "transfer_disabled": "{currency} cannot be transferred.",
+    "transfer_self": "@{user}, you cannot give {currency} to yourself.",
+    "command_insufficient_funds": "@{user}, !{command} costs {price}. You only have {balance} {currency}."
+  }
+}

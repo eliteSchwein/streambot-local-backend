@@ -4,6 +4,27 @@ use reqwest::{Client as HttpClient, Method};
 use serde_json::{Value, json};
 use std::sync::{Mutex, OnceLock};
 
+/// Which of the two Twitch accounts a request is made with.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Account { Message, Control }
+
+impl Account {
+    /// TS `normalizeOutgoingAccount`: `streamer` is an old alias of `control`; anything else is `message`.
+    pub fn normalize(account: Option<&str>) -> Self {
+        match account.map(|a| a.trim().to_lowercase()).as_deref() { Some("streamer" | "control") => Self::Control, _ => Self::Message }
+    }
+    fn name(self) -> &'static str { match self { Self::Message => "message", Self::Control => "control" } }
+}
+
+/// A Helix request that depends on who sends it.
+struct Outgoing { method: Method, path: String, query: Vec<(String, String)>, body: Option<Value> }
+
+impl Outgoing {
+    fn post(path: &str, query: &[(&str, &str)], body: Value) -> Self {
+        Self { method: Method::POST, path: path.to_owned(), query: query.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(), body: Some(body) }
+    }
+}
+
 pub struct TwitchClient {
     http: HttpClient,
     auth: TwitchAuth,
@@ -12,6 +33,7 @@ pub struct TwitchClient {
     message_token: Mutex<Option<String>>,
     /// User id of the control token (the moderator for follower/moderation subscriptions).
     pub control_user_id: String,
+    message_user_id: Mutex<Option<String>>,
     /// Helix user of the first configured channel (TS `getPrimaryChannel()`).
     primary: OnceLock<Value>,
     pub channels: Vec<String>,
@@ -28,14 +50,15 @@ impl TwitchClient {
         let http = HttpClient::builder().timeout(std::time::Duration::from_secs(15)).build()?;
         let mut instance = Self {
             http, auth, control_token: Mutex::new(control.access_token),
-            message_token: Mutex::new(None), control_user_id: String::new(), primary: OnceLock::new(), channels: config.channels.clone(),
+            message_token: Mutex::new(None), control_user_id: String::new(), message_user_id: Mutex::new(None), primary: OnceLock::new(), channels: config.channels.clone(),
         };
         let validated = instance.validate_token(&instance.token(false)).await.context("Twitch control auth validation failed")?;
         instance.control_user_id = validated["user_id"].as_str().unwrap_or_default().to_owned();
         crate::internal::log::success("Twitch control auth validated");
         if let Some(message) = instance.auth.usable_token(AuthKind::Message).await? {
             match instance.validate_token(&message.access_token).await {
-                Ok(_) => {
+                Ok(validated) => {
+                    *instance.message_user_id.lock().unwrap() = validated["user_id"].as_str().map(str::to_owned);
                     *instance.message_token.lock().unwrap() = Some(message.access_token);
                     crate::internal::log::success("Twitch message auth validated");
                 }
@@ -193,24 +216,114 @@ impl TwitchClient {
         let value = self.api(Method::GET, "games", &[("id", id)], None, false).await?;
         Ok(value["data"].as_array().and_then(|a| a.first()).cloned())
     }
-    pub async fn send_chat_message(&self, broadcaster_id: &str, message: &str, reply_to: Option<&str>) -> Result<Value> {
-        let sender_id = self.validate_token(&self.token(true)).await?
-            .get("user_id").and_then(Value::as_str).context("Twitch token has no user_id")?.to_string();
-        let mut body = json!({"broadcaster_id": broadcaster_id, "sender_id": sender_id, "message": message});
-        if let Some(reply) = reply_to { body["reply_parent_message_id"] = json!(reply); }
-        // Attempt message auth first; if the API rejects it, retry under control auth.
-        if self.message_token.lock().unwrap().is_some() {
-            match self.api(Method::POST, "chat/messages", &[], Some(body.clone()), true).await {
-                Ok(v) => return Ok(v),
-                Err(e) => crate::internal::log::warn(&format!("Twitch message auth send failed, retrying control auth: {e}")),
-            }
-            let control_id = self.validate_token(&self.token(false)).await?
-                .get("user_id").and_then(Value::as_str).context("Control token has no user_id")?.to_string();
-            body["sender_id"] = json!(control_id);
-        }
-        self.api(Method::POST, "chat/messages", &[], Some(body), false).await
+    /// TS `isOwnAuthUserId`: messages from either of our own accounts.
+    pub fn is_own_auth_user_id(&self, user_id: &str) -> bool {
+        let id = user_id.trim();
+        !id.is_empty() && (id == self.control_user_id || self.message_user_id.lock().unwrap().as_deref() == Some(id))
     }
-    // TODO: Announcements, whispers, bans, timeouts, chat settings, VIP/moderator operations.
+
+    /// Accounts to try for an outgoing message, with the id of the user each one sends as
+    /// (TS `getOutgoingBots`): the message account first when it exists and is preferred.
+    fn outgoing_accounts(&self, preferred: Account) -> Vec<(Account, String)> {
+        let mut accounts = Vec::new();
+        if preferred == Account::Message {
+            if let Some(id) = self.message_user_id.lock().unwrap().clone().filter(|_| self.message_token.lock().unwrap().is_some()) {
+                accounts.push((Account::Message, id));
+            }
+        }
+        accounts.push((Account::Control, self.control_user_id.clone()));
+        accounts
+    }
+
+    /// TS `withMessageFallback`: runs a request as the message account and, if that fails, as the
+    /// control account. `request` builds it from the id of the user sending. Failures are logged
+    /// and reported as `false`, never raised: chat feedback must not break the caller.
+    async fn with_message_fallback(&self, action: &str, account: Option<&str>, request: impl Fn(&str) -> Outgoing) -> bool {
+        let preferred = Account::normalize(account);
+        let mut last_error = None;
+        for (account, sender_id) in self.outgoing_accounts(preferred) {
+            if sender_id.is_empty() {
+                last_error = Some(anyhow::anyhow!("missing {} auth user id", account.name()));
+                continue;
+            }
+            let Outgoing { method, path, query, body } = request(&sender_id);
+            let query: Vec<(&str, &str)> = query.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
+            match self.api(method, &path, &query, body, account == Account::Message).await {
+                Ok(_) => {
+                    if account == Account::Message { crate::internal::log::regular(&format!("twitch {action} sent via message auth")); }
+                    return true;
+                }
+                Err(error) if account == Account::Message => {
+                    crate::internal::log::warn(&format!("twitch {action} via message auth failed - fallback to control auth: {error:#}"));
+                    last_error = Some(error);
+                }
+                Err(error) => {
+                    crate::internal::log::warn(&format!("twitch {action} failed: {error:#}"));
+                    last_error = Some(error);
+                }
+            }
+        }
+        if last_error.is_some() { crate::internal::log::warn(&format!("twitch {action} failed on all auth providers")); }
+        false
+    }
+
+    fn broadcaster_or_primary(&self, channel_id: Option<&str>, action: &str) -> Option<String> {
+        let id = channel_id.map(str::trim).filter(|id| !id.is_empty()).or_else(|| self.primary_channel_id())?.to_owned();
+        if id.is_empty() { crate::internal::log::warn(&format!("twitch {action} skipped: primary broadcaster id is missing")); return None; }
+        Some(id)
+    }
+
+    /// TS `sendMessage`.
+    pub async fn send_message(&self, message: &str, channel_id: Option<&str>, account: Option<&str>) -> bool {
+        let Some(broadcaster_id) = self.broadcaster_or_primary(channel_id, "send message") else { return false };
+        self.with_message_fallback("send message", account, |sender_id| Outgoing::post("chat/messages", &[],
+            json!({"broadcaster_id": broadcaster_id, "sender_id": sender_id, "message": message}))).await
+    }
+
+    /// TS `reply`: a reply to the chat message `reply_parent_message_id`.
+    pub async fn reply(&self, message: &str, reply_parent_message_id: &str, channel_id: Option<&str>) -> bool {
+        let Some(broadcaster_id) = self.broadcaster_or_primary(channel_id, "reply") else { return false };
+        self.with_message_fallback("reply", None, |sender_id| Outgoing::post("chat/messages", &[], json!({
+            "broadcaster_id": broadcaster_id, "sender_id": sender_id, "message": message, "reply_parent_message_id": reply_parent_message_id,
+        }))).await
+    }
+
+    /// TS `announce` in the primary channel; `color` is `primary`, `blue`, `green`, `orange` or `purple`.
+    pub async fn announce(&self, message: &str, color: &str, account: Option<&str>) -> bool {
+        let Some(broadcaster_id) = self.broadcaster_or_primary(None, "announce") else { return false };
+        // The announcing user is the moderator; the message account has to be one in the channel.
+        self.with_message_fallback("announce", account, |sender_id| Outgoing::post("chat/announcements",
+            &[("broadcaster_id", &broadcaster_id), ("moderator_id", sender_id)], json!({"message": message, "color": color}))).await
+    }
+
+    /// TS `sendDm`: a whisper to a user given by login or id.
+    pub async fn send_dm(&self, user: &str, message: &str, account: Option<&str>) -> bool {
+        let query = user.trim().trim_start_matches('@');
+        if query.is_empty() { crate::internal::log::warn("twitch send dm skipped: user is empty"); return false; }
+        let looked_up = if query.chars().all(|c| c.is_ascii_digit()) { self.user_by_id(query).await } else { self.user_by_login(query).await };
+        let target = match looked_up {
+            Ok(Some(user)) => user["id"].as_str().unwrap_or_default().to_owned(),
+            Ok(None) => { crate::internal::log::warn(&format!("twitch send dm skipped: user not found ({query})")); return false; }
+            Err(error) => { crate::internal::log::warn(&format!("twitch send dm user lookup failed for {query}: {error:#}")); return false; }
+        };
+        self.with_message_fallback("send dm", account, |sender_id| Outgoing::post("whispers",
+            &[("from_user_id", sender_id), ("to_user_id", &target)], json!({"message": message}))).await
+    }
+    // TODO: Bans, timeouts, chat settings, VIP/moderator operations.
     // TODO: Twitch data polling, chatter lists, follower/subscription info, user permissions.
     // TODO: Chat commands, channel point and other EventSub handlers are intentionally not active.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accounts_normalize_like_ts() {
+        assert_eq!(Account::normalize(Some(" Streamer ")), Account::Control);
+        assert_eq!(Account::normalize(Some("control")), Account::Control);
+        assert_eq!(Account::normalize(Some("message")), Account::Message);
+        assert_eq!(Account::normalize(None), Account::Message);
+        assert_eq!(Account::normalize(Some("anything")), Account::Message);
+    }
 }

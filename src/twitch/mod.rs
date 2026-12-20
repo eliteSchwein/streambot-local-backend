@@ -1,9 +1,11 @@
+pub mod access;
 pub mod auth;
 pub mod client;
 pub mod events;
 pub mod eventsub;
 pub use client::TwitchClient;
 pub mod data;
+pub mod message_links;
 pub mod permissions;
 pub mod sub_months;
 pub mod users;
