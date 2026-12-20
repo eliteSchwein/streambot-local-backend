@@ -17,7 +17,7 @@ pub fn register(name: &'static str, hook: impl Fn() -> BoxFuture<'static, ()> + 
 }
 
 /// Settings that do not need a reload when they change.
-const LIVE_SETTINGS: [&str; 5] = ["tts", "touch_wallpaper", "virtual_audio_cables", "touch_dashboard", "local_admin_panel"];
+const LIVE_SETTINGS: [&str; 6] = ["tts", "cava", "touch_wallpaper", "virtual_audio_cables", "touch_dashboard", "local_admin_panel"];
 
 fn needs_reload(previous: &Value, next: &Value) -> bool {
     let without_live = |settings: &Value| {

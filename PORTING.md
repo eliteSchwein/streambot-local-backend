@@ -166,3 +166,9 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `ollama`
 - **Giveaways** (`src/giveaway/`): `giveaway/start|stop|remove_user`, `notify_giveaway_update`, the configured Twitch entry command and its eligibility checks, and start/register/progress/end events. The Rust backend uses the TS `giveaway_state` key when Redis is configured, and the file cache when Redis is disabled or unavailable at startup. Registrations are tied to the round that began their eligibility check. Removing a known entrant uses the supplied ID directly.
 - **Games** (`src/website.rs`): `games/all` and `games/current` both return the website's `getGames` data, as TS did. `games/set` validates the ID and updates the primary Twitch channel.
 - **Sound previews** (`src/overlay/sound.rs`): `overlay/play_sound` uses the alert mute/volume settings, Streambot sink, and `[shell] play_command`. Paths support the `assets/`, `compressed/`, and `compressed_assets/` prefixes. The configured player receives the local path as one argument. Previewing a missing file or a path outside the selected asset root returns an API error.
+
+## CAVA visualizers (`src/cava.rs`)
+
+- The `default`, `music_preview`, and configured feeds use `/cava/<target>` on the existing WebSocket port. `/ws/cava/<target>` also works when a panel uses `/ws` as its base URL. Each socket receives `notify_music_cava` JSON-RPC messages for its target, independent of the normal notification registry.
+- CAVA reads the PipeWire PulseAudio monitor for `music`, `tts`, or `alert`. Feeds share a process per target, start on demand, follow live changes to `cava` settings, and stop on the last disconnect. They work with an idle or missing music player. The backend retains one frame per feed so slow clients can skip stale data.
+- Install the `cava` executable with PulseAudio input support. The backend logs process failures with the target name and retries while the target is subscribed.

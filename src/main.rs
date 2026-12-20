@@ -15,6 +15,7 @@ mod sources;
 mod connection;
 mod cloud;
 mod audio;
+mod cava;
 mod media;
 mod music;
 mod giveaway;
@@ -52,6 +53,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     // Keep the watcher alive until all services have stopped.
     let _configuration = config::init().await?;
     config::settings::load();
+    cava::init();
     giveaway::init().await;
     reload::init();
     config::api::emit_update();

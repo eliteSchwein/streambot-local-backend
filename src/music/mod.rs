@@ -547,7 +547,6 @@ pub async fn start_player(restore_mode_from_state: bool) {
         state.suppress_state_write = false;
     }
     start_update_interval();
-    // PORT-LINK(cava): `startCavaFeed()` once the cava feed exists.
     notify_playlist_update().await;
     song_request::notify_update();
     sync().await;
@@ -557,7 +556,6 @@ pub async fn start_player(restore_mode_from_state: bool) {
 /// TS `stopMusicPlayer`.
 pub async fn stop_player() {
     state().suppress_state_write = true;
-    // PORT-LINK(cava): `stopCavaFeed()`.
     mpv::stop_event_listener();
     reset_navigation();
     stop_update_interval();

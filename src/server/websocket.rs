@@ -1,6 +1,7 @@
 use axum::{
-    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, ConnectInfo},
-    response::Response,
+    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, ConnectInfo, Path},
+    http::StatusCode,
+    response::{IntoResponse, Response},
     routing::any,
     Router,
 };
@@ -197,7 +198,46 @@ async fn serve(socket: &mut WebSocket, client: &str) {
     // Subscriptions and sent-state are dropped with this connection.
 }
 
-fn router() -> Router { Router::new().route("/", any(upgrade)).route("/ws", any(upgrade)) }
+async fn upgrade_cava(ws: WebSocketUpgrade, Path(target): Path<String>) -> Response {
+    let Some(subscription) = crate::cava::subscribe(target.trim().to_owned()) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    ws.max_message_size(1024).on_upgrade(move |socket| serve_cava(socket, subscription))
+}
+
+/// These sockets only deliver their target's latest frame. They never enter the RPC registry.
+async fn serve_cava(mut socket: WebSocket, mut subscription: crate::cava::Subscription) {
+    let period = Duration::from_secs(30);
+    let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+    let mut alive = true;
+    loop {
+        let message = tokio::select! {
+            packet = socket.recv() => match packet {
+                Some(Ok(Message::Pong(_))) => { alive = true; continue; }
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                Some(Ok(_)) => continue,
+            },
+            frame = subscription.next() => match frame {
+                Some(frame) => Message::Text(frame),
+                None => break,
+            },
+            _ = heartbeat.tick() => {
+                if !alive { break; }
+                alive = false;
+                Message::Ping(Default::default())
+            }
+        };
+        if !tokio::time::timeout(Duration::from_secs(2), socket.send(message)).await.is_ok_and(|result| result.is_ok()) {
+            break;
+        }
+    }
+}
+
+fn router() -> Router {
+    Router::new().route("/", any(upgrade)).route("/ws", any(upgrade))
+        .route("/cava/{target}", any(upgrade_cava)).route("/cava/{target}/", any(upgrade_cava))
+        .route("/ws/cava/{target}", any(upgrade_cava)).route("/ws/cava/{target}/", any(upgrade_cava))
+}
 
 pub async fn run(config: ServerConfig) -> std::io::Result<()> {
     let app = router();

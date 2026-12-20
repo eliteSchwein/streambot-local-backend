@@ -124,13 +124,16 @@ pub fn normalize(raw: &Value) -> Value {
         giveaway.remove("command");
         giveaway.insert("giveawayCommand".into(), json!(if command.is_empty() { "ticket".to_owned() } else { command }));
     }
+    let raw_cava = raw.get("cava").unwrap_or(&Value::Null);
+    let source = raw_cava.get("source").filter(|value| !value.is_null()).unwrap_or(&raw_cava["input"]["source"]);
+    let cava_source = crate::cava::source(source);
     let mut result = conform(&Value::Object(raw), &defaults());
     let language = result["language"].as_str().unwrap_or("en").to_ascii_lowercase();
     result["language"] = json!(if language == "de" { "de" } else { "en" });
     let command_language = result["command_language"].as_str().unwrap_or("").to_ascii_lowercase();
     result["command_language"] = json!(if matches!(command_language.as_str(), "en" | "de") { command_language } else { String::new() });
     if !matches!(result["asset_tune"]["codec"].as_str(), Some("vp9" | "av1")) { result["asset_tune"]["codec"] = json!("vp9"); }
-    if !matches!(result["cava"]["source"].as_str(), Some("music" | "tts" | "alert")) { result["cava"]["source"] = json!("music"); }
+    result["cava"]["source"] = json!(cava_source);
     let color = result["theme"]["default_color"].as_str().unwrap_or("").trim_start_matches('#').to_ascii_lowercase();
     let valid_color = (color.len() == 6 || color.len() == 3) && color.chars().all(|c| c.is_ascii_hexdigit());
     result["theme"]["default_color"] = json!(if valid_color { color } else { "ff9800".into() });
@@ -270,6 +273,8 @@ mod tests {
         let value = normalize(&json!({"asset_tune": {"codec": "h264"}, "cava": {"source": "x"}, "command_language": "fr"}));
         assert_eq!(value["asset_tune"]["codec"], "vp9");
         assert_eq!(value["cava"]["source"], "music");
+        let legacy = normalize(&json!({"cava": {"input": {"source": "streambot_tts.monitor"}}}));
+        assert_eq!(legacy["cava"]["source"], "tts");
         assert_eq!(value["command_language"], "");
     }
 }
