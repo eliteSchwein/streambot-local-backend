@@ -1,7 +1,7 @@
 //! Settings and `.env` APIs (TS `api/Settings/*`, `api/Common/UpdateConfigApi`).
 //! The `.env` is only read at startup, so a change through `config/update` is saved at once but
 //! used after the next start (TS reloaded it on the fly).
-use crate::{abstracts::api::{api_error, FnApi}, config::{self, settings}, macros::js, server::{apis::register, registry}};
+use crate::{abstracts::api::{api_error, FnApi}, config::{self, integrations, settings}, macros::js, server::{apis::register, registry}};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -66,6 +66,28 @@ pub fn register_apis() -> Result<(), String> {
         }
     }))?;
     register(FnApi::post("settings/touch_wallpaper", "settings_touch_wallpaper", |data| async move { wallpaper(&data) }))?;
+    register(FnApi::get("settings/language", "settings_language", |data| async move {
+        let language = data.get("language").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default().trim().to_lowercase();
+        if language.is_empty() { return json!({"success": false, "error": "language is required"}); }
+        match settings::update(&json!({"language": language})) {
+            Ok(settings) => json!({"success": true, "settings": settings}),
+            Err(error) => api_error(error),
+        }
+    }))?;
+    register(FnApi::post("integrations/steam/api-key", "integrations_steam_api_key", |data| async move {
+        let key = ["api_key", "apiKey"].iter().find_map(|name| data.get(*name).filter(|v| !v.is_null())).map(js::to_string).unwrap_or_default().trim().to_owned();
+        let saved = integrations::update(|document| {
+            let steam = document.entry("steam").or_insert_with(|| json!({}));
+            if !steam.is_object() { *steam = json!({}); }
+            let before = steam.clone();
+            if key.is_empty() { steam.as_object_mut().map(|steam| steam.shift_remove("api_key")); } else { steam["api_key"] = json!(key); }
+            *steam != before
+        }).await;
+        if let Err(error) = saved { return api_error(error); }
+        crate::integrations::emit_update().await;
+        crate::category::emit_update();
+        json!({"status": "okay", "steam": crate::integrations::safe().await["steam"]})
+    }))?;
     register(FnApi::post("config/update", "update_config", |data| async move {
         let Some(content) = data.get("data").and_then(Value::as_str) else { return api_error("content missing") };
         match tokio::fs::write(env_path(), content).await { Ok(()) => Value::Null, Err(error) => api_error(error) }

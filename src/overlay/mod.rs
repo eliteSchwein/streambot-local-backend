@@ -2,6 +2,7 @@
 //! Ported so far: the stateless macro channels that only push a notification to the overlay.
 pub mod alerts;
 pub mod assets;
+pub mod control;
 pub mod files;
 pub mod html;
 pub mod macro_tasks;
@@ -12,6 +13,8 @@ pub fn init() {
     timer::init();
     files::emit_update();
     alerts::init();
+    control::init();
+    crate::website::spawn_update_ads();
 }
 
 pub fn register_tasks() {
@@ -24,6 +27,8 @@ pub fn register_tasks() {
 pub fn register_apis() -> Result<(), String> {
     alerts::register_apis()?;
     assets::register_apis()?;
+    control::register_apis()?;
+    crate::website::register_apis()?;
     files::register_apis()?;
     theme::register_apis()?;
     timer::register_apis()

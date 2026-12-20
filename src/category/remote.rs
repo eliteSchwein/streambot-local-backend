@@ -212,12 +212,8 @@ async fn import_remote_asset(url: &str, base: &str, fallback: &str, label: &str)
 
 /// TS `getGamesInfoData`: the website's game list.
 async fn website_games() -> Result<Vec<Value>> {
-    let website = &config::try_get().ok_or_else(|| anyhow!("website getGames returned no game list"))?.api_website;
-    if website.url.is_empty() || website.api_slug.is_empty() || website.token.is_empty() { bail!("website getGames returned no game list"); }
-    let url = format!("{}{}&token={}&method=getGames", website.url, website.api_slug, website.token);
-    log::debug("request website api: getGames");
-    let payload = HTTP.get(&url).send().await.and_then(|response| response.error_for_status()).map_err(|error| anyhow!("{}", error.without_url()))?.json::<Value>().await?;
-    payload["data"].as_array().cloned().ok_or_else(|| anyhow!("website getGames returned no game list"))
+    let payload = crate::website::request_api("getGames").await;
+    payload.and_then(|payload| payload["data"].as_array().cloned()).ok_or_else(|| anyhow!("website getGames returned no game list"))
 }
 
 fn progress(summary: &Value, current: usize, total: usize, id: Option<&str>, name: Option<&str>, state: &str) {

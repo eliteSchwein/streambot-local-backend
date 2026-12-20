@@ -10,6 +10,7 @@ mod text;
 mod macros;
 mod overlay;
 mod category;
+mod website;
 mod interactions;
 mod variables;
 mod reload;
