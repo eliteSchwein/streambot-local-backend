@@ -15,6 +15,7 @@ mod sources;
 mod connection;
 mod cloud;
 mod audio;
+mod media;
 mod update;
 mod database;
 mod website;
@@ -78,6 +79,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::register_tasks();
     system::power::register_task();
     obs::register_task();
+    macros::register_task(media::macro_task::MediaMacroTask);
     reload::register("macros", || Box::pin(macros::store::load()));
     reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
     reload::register("obs", || Box::pin(obs::connect()));
@@ -121,6 +123,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     state::set_stage("reading_assets_folder");
     overlay::assets::load().await;
     overlay::assets::emit_update().await;
+    media::init_watcher();
     reload::register("assets", || Box::pin(overlay::assets::load()));
 
     system::storage::emit_update();

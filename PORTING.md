@@ -104,21 +104,20 @@ Open: `updateSourceFilters()` and the rotating-scene stop on a program scene cha
 
 Computed by diffing the TS REST paths against the string literals in `src/` (approximate). Still missing:
 
-- **Assets media** (6): `assets/media/list|delete|move|create_folder|compress|delete-compressed` (needs the ffmpeg compression pipeline and the asset watcher)
 - **Games** (3): `games/all|current|set`
 - **Giveaway** (3): `giveaway/remove_user|start|stop`
 - **Music** (19): `music/*` (play, pause, next, back, loop, loop_file, shuffle, volume, volume_relative, status, show, playlist, playlist/delete, play_song, delete, toggle_pause, song-requests, song-requests/remove, songrequest/toggle)
 - **Neopixel** (3): `neopixel/add|color|remove`
 - **Ollama** (7): `ollama/changemodel|contextsize|direct|external|restart|toggle|vulkan/install`
 - **Overlay** (9): `overlay/custom-style` (+ `delete|download|download-compiled|exists|list|save`), `overlay/fonts` (+ `delete|download`), `overlay/play_sound`, and `/custom.css`, `/fonts.css`
-- **Recovery** (2): `recovery/compress_assets|remove_event`
+- **Recovery** (1): `recovery/remove_event`
 - **RotatingScene** (10): `rotating_scene/*`
 - **System** (8): `speedtest`, `status`
 - **Webcam** (6): `webcam`, `webcam/camera/add|remove|update`, `webcam/blur/install|remove`
 - **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `media`, `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro`.
+Macro channels not ported: `wled`, `music`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`, `rotate_scene`, `ollama`; `function` methods `speak`, `song_request`, `song_request_toggle`, `toggle_auto_macro`.
 Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveaway`, `music`, `ollama`, `playlist`, `rotating_scene`, `service_reload`, `song_request`, `source_update` (only after the first update), `speedtest`, `storage`, `update_manager`, `visible_element`, `voice_list`, `webcam`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
@@ -148,3 +147,10 @@ Initial-state notifies not yet published: `css_update`, `dynamic_data`, `giveawa
 - Not smoke-tested: starting the backend runs `sudo -n apt-get update`, `git fetch/clone` and `curl` for real.
 - PORT-LINK(ollama): `restartOllama()` after an ollama update.
 - `config/value.rs` is the shared conf value parser (the audio one moved there).
+
+## Media (`src/media/`)
+- `assets/media/list|create_folder|move|delete|compress|delete-compressed` (WS `media_*`), `recovery/compress_assets`, uploads at `POST /api/assets/media/upload` and `/api/assets/upload` (multipart `file`s + `path`, 50 files / 1 GiB each, answer `{data, status}` with HTTP 200 like TS), the `media` macro channel (`show_media`, `clear_media`, `ffmpeg`) and `notify_media_update`.
+- Compression (`tune.rs`): video -> webm, image -> webp, audio -> opus in `compressed_assets/`, same encoder choice as TS (VP9, or AV1 via nvenc/amf/qsv/vaapi/svt/aom), alpha-aware VP9 for transparent videos. The tests use a fake ffmpeg.
+- The asset watcher (`init_watcher`) removes orphaned compressed copies, auto-compresses new files when `asset_tune.auto_compress_upload` is on and announces the library (bursts of events are handled once, 400 ms).
+- Deviations: TS `getGpu()` is an empty function, so its encoder probe throws and every TS compression fails; Rust reads the GPU vendors from `/sys/class/drm` instead. Deleting or moving the assets root itself is refused (TS would wipe the folder for `/`). Uploads stream to `compressed_assets/.uploads` (same file system, not the small `/tmp`) and are renamed into place. Names are no longer mangled to latin1.
+- Not ported here: `overlay/play_sound` (goes with the TTS/music player slice).

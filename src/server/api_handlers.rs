@@ -27,5 +27,6 @@ pub fn register_all() -> Result<(), String> {
     crate::audio::register_apis()?;
     crate::system::backup::register_apis()?;
     crate::update::register_apis()?;
+    crate::media::register_apis()?;
     Ok(())
 }
