@@ -14,6 +14,7 @@ mod events;
 mod sources;
 mod connection;
 mod cloud;
+mod audio;
 mod database;
 mod website;
 mod interactions;
@@ -107,6 +108,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::init();
     interactions::init();
     twitch::commands::init().await;
+
+    state::set_stage("starting_audio");
+    log::regular("load audio outputs");
+    audio::init().await;
 
     state::set_stage("reading_assets_folder");
     overlay::assets::load().await;
