@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod client;
 pub mod events;
+pub mod eventsub;
 pub use client::TwitchClient;
 
 
@@ -41,16 +42,17 @@ fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudCo
                     None
                 }
                 Err(error) => {
-                    crate::internal::log::warn(&format!("Twitch initialization failed: {error}"));
+                    crate::internal::log::warn(&format!("Twitch initialization failed: {error:#}"));
                     crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"error","connected":false,"message":error.to_string()}));
                     None
                 }
             },
             _ = &mut stop => return Ok(()),
         };
-        let _client = client;
-        // TODO: EventSub / incoming chat / reconnect lifecycle.
-        let _ = stop.await;
+        match &client {
+            Some(client) => events::run(client, stop).await,
+            None => { let _ = stop.await; }
+        }
         crate::server::registry::notify("notify_twitch_connection", serde_json::json!({"state":"disconnected","connected":false}));
         Ok(())
     })
