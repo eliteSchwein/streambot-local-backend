@@ -136,9 +136,6 @@ static COMMANDS: RwLock<Vec<Arc<Command>>> = RwLock::new(Vec::new());
 
 fn commands() -> Vec<Arc<Command>> { COMMANDS.read().unwrap_or_else(|e| e.into_inner()).clone() }
 
-/// Names of the registered commands, in registration order.
-pub fn command_names() -> Vec<String> { commands().iter().map(|command| command.name.clone()).collect() }
-
 /// Loads the command files and builds every command (TS `buildCommands`).
 pub async fn init() {
     config::load_from_files().await;

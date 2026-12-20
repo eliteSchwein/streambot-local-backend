@@ -16,6 +16,7 @@ use super::{client::TwitchClient, data, permissions, shield, sub_months, users, 
 use futures_util::future::BoxFuture;
 
 mod chat;
+mod notice;
 use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, sync::{Mutex, OnceLock}, time::Duration};
@@ -29,6 +30,8 @@ struct Event {
     /// TS `configName`: the macro that handles it.
     config_name: &'static str,
     kind: &'static str,
+    /// For `channel.chat.notification`: the `notice_type` this event is for (one subscription, many events).
+    notice_type: Option<&'static str>,
     version: &'static str,
     /// Maximum events of this kind being handled at once per channel (TS `eventLimit`).
     limit: usize,
@@ -78,7 +81,7 @@ fn text<'a>(event: &'a Value, key: &str) -> &'a str { event[key].as_str().unwrap
 /// Defaults of TS `BaseEvent`: `eventLimit = 25`, `eventCooldown = 5`.
 const fn event(name: &'static str, config_name: &'static str, kind: &'static str, fields: &'static [Fields],
                dates: Fields, log: fn(&Value) -> String) -> Event {
-    Event { name, config_name, kind, version: "1", limit: 25, cooldown: 5, condition: Condition::Broadcaster, fields, dates, log, effect: None, refresh_stream: false, monetization: false, should_handle: None, handler: None }
+    Event { name, config_name, kind, notice_type: None, version: "1", limit: 25, cooldown: 5, condition: Condition::Broadcaster, fields, dates, log, effect: None, refresh_stream: false, monetization: false, should_handle: None, handler: None }
 }
 
 const EVENTS: &[Event] = &[
@@ -109,6 +112,16 @@ const EVENTS: &[Event] = &[
         ..event("Shield", "event_twitch_shield_mode_begin", "channel.shield_mode.begin", &[BROADCASTER, MODERATOR], &[("started_at", "startDate")], |_| String::new()) },
     Event { condition: Condition::Moderator, handler: Some(shield_end),
         ..event("ShieldEnd", "event_twitch_shield_mode_end", "channel.shield_mode.end", &[BROADCASTER, MODERATOR], &[("ended_at", "endDate")], |_| String::new()) },
+    Event { notice_type: Some(notice::SUB), condition: Condition::ChatUser, handler: Some(notice::sub),
+        ..event("Sub", "event_twitch_sub", "channel.chat.notification", &[], &[], |_| String::new()) },
+    Event { notice_type: Some(notice::RESUB), condition: Condition::ChatUser, handler: Some(notice::sub),
+        ..event("Sub", "event_twitch_sub", "channel.chat.notification", &[], &[], |_| String::new()) },
+    Event { notice_type: Some(notice::SUB_GIFT), condition: Condition::ChatUser, should_handle: Some(notice::gift_should_handle), handler: Some(notice::gift),
+        ..event("SubGift", "event_twitch_subgift", "channel.chat.notification", &[], &[], |_| String::new()) },
+    Event { notice_type: Some(notice::COMMUNITY_SUB_GIFT), condition: Condition::ChatUser, should_handle: Some(notice::community_should_handle), handler: Some(notice::community),
+        ..event("CommunitySub", "event_twitch_community_sub", "channel.chat.notification", &[], &[], |_| String::new()) },
+    Event { notice_type: Some(notice::RAID), condition: Condition::ChatUser, handler: Some(notice::raid),
+        ..event("Raid", "event_twitch_raid", "channel.chat.notification", &[], &[], |_| String::new()) },
     Event { monetization: true, ..event("ChannelAdBreakBegin", "event_twitch_ad_break_begin", "channel.ad_break.begin",
         &[BROADCASTER, &[("requester_user_id", "requesterId"), ("requester_user_login", "requesterName"),
             ("requester_user_name", "requesterDisplayName"), ("duration_seconds", "durationSeconds"), ("is_automatic", "isAutomatic")]],
@@ -119,7 +132,9 @@ const EVENTS: &[Event] = &[
 ];
 
 pub fn subscriptions(broadcaster_id: &str, moderator_id: &str, affiliate_or_partner: bool) -> Vec<Subscription> {
-    EVENTS.iter().filter(|event| affiliate_or_partner || !event.monetization).map(|event| Subscription {
+    let mut seen = std::collections::HashSet::new();
+    // Events of one kind (notice types) share their subscription.
+    EVENTS.iter().filter(|event| affiliate_or_partner || !event.monetization).filter(|event| seen.insert((event.kind, event.version))).map(|event| Subscription {
         kind: event.kind,
         version: event.version,
         condition: match event.condition {
@@ -163,10 +178,15 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     }
 }
 
+/// The event that handles a notification: its kind, and for chat notifications its `notice_type`.
+fn find_event(kind: &str, payload: &Value) -> Option<&'static Event> {
+    EVENTS.iter().find(|event| event.kind == kind && event.notice_type.is_none_or(|notice| payload["notice_type"] == notice))
+}
+
 pub fn dispatch(notification: Notification) {
     // A chat message can be a command as well as a chat message event.
     if notification.kind == "channel.chat.message" { super::commands::on_chat_message(&notification.event); }
-    match EVENTS.iter().find(|event| event.kind == notification.kind) {
+    match find_event(&notification.kind, &notification.event) {
         Some(event) => { runtime::spawn(handle_event(event, notification.event)); }
         None => log::debug(&format!("ignoring EventSub event {}", notification.kind)),
     }
@@ -469,8 +489,28 @@ mod tests {
     #[test]
     fn event_kinds_and_config_names_are_unique() {
         for (index, event) in EVENTS.iter().enumerate() {
-            assert!(EVENTS[..index].iter().all(|other| other.kind != event.kind && other.name != event.name && other.config_name != event.config_name), "{}", event.name);
+            for other in &EVENTS[..index] {
+                // One kind may serve several events, told apart by their notice type.
+                assert!(other.kind != event.kind || (event.notice_type.is_some() && other.notice_type != event.notice_type), "{} and {} cannot be told apart", other.name, event.name);
+                // `sub` and `resub` are one TS event; every other name and macro is used once.
+                assert!((other.name == event.name) == (other.config_name == event.config_name), "{}", event.name);
+                assert!(other.name != event.name || (other.kind, other.config_name) == (event.kind, event.config_name), "{}", event.name);
+            }
         }
+    }
+
+    #[test]
+    fn chat_notifications_share_one_subscription_and_are_routed_by_notice_type() {
+        let subscriptions = subscriptions("2", "9", true);
+        assert_eq!(subscriptions.iter().filter(|subscription| subscription.kind == "channel.chat.notification").count(), 1);
+        let route = |kind: &str, notice: &str| find_event(kind, &json!({"notice_type": notice})).map(|event| event.name);
+        assert_eq!(route("channel.chat.notification", "sub"), Some("Sub"));
+        assert_eq!(route("channel.chat.notification", "resub"), Some("Sub"));
+        assert_eq!(route("channel.chat.notification", "sub_gift"), Some("SubGift"));
+        assert_eq!(route("channel.chat.notification", "community_sub_gift"), Some("CommunitySub"));
+        assert_eq!(route("channel.chat.notification", "raid"), Some("Raid"));
+        assert_eq!(route("channel.chat.notification", "shared_chat_sub"), None, "other notices are not events");
+        assert_eq!(route("channel.chat.notification", "announcement"), None);
     }
 
     #[test]

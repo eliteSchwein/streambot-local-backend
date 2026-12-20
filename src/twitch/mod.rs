@@ -2,6 +2,7 @@ pub mod access;
 pub mod auth;
 pub mod client;
 pub mod commands;
+pub mod community_gifts;
 pub mod events;
 pub mod eventsub;
 pub use client::TwitchClient;
