@@ -133,6 +133,9 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     overlay::theme::fetch().await;
     overlay::theme::push();
     category::register_replay();
+    category::emit_update();
+    // TS `initialSend("notify_service_reload", {})`: a new panel starts without a pending reload.
+    server::registry::register_replay("notify_service_reload", || vec![serde_json::json!({})]);
     overlay::theme::register_context();
 
     state::set_stage("starting_schedulers");
@@ -196,6 +199,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     reload::register("event index", || Box::pin(async { events::update_configured_index().await; }));
 
     log::success("backend is ready");
+    server::registry::notify("notify_reload_update", serde_json::json!({"finished": true}));
     state::set_ready(true);
     state::set_stage("finished");
     // The cloud connected early during boot; send the now complete state.

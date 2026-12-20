@@ -25,6 +25,7 @@ fn cache() -> std::sync::MutexGuard<'static, Cache> {
 /// Registers the `twitch` template root.
 pub fn init() {
     crate::macros::context::register("twitch", |_| cached());
+    notify(true); // panels get the empty payload from the start, also without Twitch
 }
 
 /// TS `getCachedTwitchData`: only the parts that are known.

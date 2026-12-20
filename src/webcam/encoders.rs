@@ -230,7 +230,8 @@ mod tests {
         tools::set_runner(Some(Arc::new(move |_, args, env| {
             let log = log.clone();
             Box::pin(async move {
-                log.lock().unwrap().push((args.join(" "), env));
+                // The runner is global, so other tests' tool calls can land here: only the probes count.
+                if args.iter().any(|arg| arg.starts_with("testsrc2")) { log.lock().unwrap().push((args.join(" "), env)); }
                 if args.iter().any(|arg| arg == "libx264") { Ok(String::new()) } else { Err("unsupported".into()) }
             })
         })));

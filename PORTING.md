@@ -106,7 +106,8 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 
 
 All macro channels and `function` methods are ported.
-Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `storage`, `visible_element`.
+Initial-state notifies: a fresh client now gets everything TS `initialSend`s that exists without outside services: dynamic data (`overlay/dynamic_data.rs`, scanned from every overlay `.html`, warm start from Redis), the category library/active/style, `service_reload {}`, `reload_update`, currencies and the Twitch data. Sent only when there is something to send, like TS: `css_update` (overrides), `visible_element` (elements), the named OBS notifies (OBS connected), `variables_update` (commented out in TS).
+Cava: the feeds start with the first listener (`src/cava.rs`), so the TS music-player start/stop hooks have no counterpart.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
@@ -267,7 +268,7 @@ Tests never scan the real network: under `cfg(test)` no interface is enumerated 
 
 Ported: the streamer clip cache (primary channel, up to 300 clips, refreshed every 15 s, restored from and written to Redis when Redis is the cache; `clip` tasks add their clip at the front), the random clip player (`notify_random_clips` play/disable, rotate or single, random or top, recent-10 history, category and age filters) and the macro methods `enable_random_clip` / `disable_random_clip`.
 
-Deviations: Twitch connects in the background, so the cache identifies the channel on its own first refresh (retrying every 2 s) rather than at a boot stage; clips are fetched with a 300 cap (Twurple's paginator also stopped there); the pool and cache are only written to Redis, never to the file cache (TS also needed Redis); `removeStreamerClip` has no caller in TS and is not ported. The old inventory item "hold the alert slot until done" has no counterpart in the TS clip code (nothing there touches the alert or interaction queue), so there was nothing to port.
+Deviations: Twitch connects in the background, so the cache identifies the channel on its own first refresh (retrying every 2 s) rather than at a boot stage; clips are fetched with a 300 cap (Twurple's paginator also stopped there); the pool and cache are only written to Redis, never to the file cache (TS also needed Redis); `removeStreamerClip` has no caller in TS and is not ported. (The old inventory item "hold the alert slot until done" is not about clips: it is the event wait, see the events section.)
 
 `GET /api/random-clips/media/{clipId}` (`twitch/clip_media.rs`, TS `RandomClipsMediaApi`): resolves the clip through Twitch's web GraphQL (the web client id and persisted query hash TS used), picks the best quality (resolution, then frame rate), adds the playback token unless the URL has one, and streams the video with `Range` support. It is the only place that talks to `gql.twitch.tv`; the tests use a fake server and were checked behind the server's CORS layer (one `Access-Control-Allow-Origin`, set by the layer, not by the route). **Not run against Twitch from here:** the first real clip is the live check.
 
