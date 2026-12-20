@@ -10,6 +10,9 @@ static GLOBAL: OnceLock<Config> = OnceLock::new();
 /// The `.env` loaded at startup. Panics if called before `set_global`.
 pub fn get() -> &'static Config { GLOBAL.get().expect("Config not loaded") }
 
+/// The `.env`, or `None` before startup has loaded it (the logger runs earlier).
+pub fn try_get() -> Option<&'static Config> { GLOBAL.get() }
+
 pub fn set_global(config: Config) { let _ = GLOBAL.set(config); }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

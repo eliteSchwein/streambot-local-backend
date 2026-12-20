@@ -43,6 +43,14 @@ pub fn warn(message: &str) {
     log("warn", message, "yellow");
 }
 
+/// `debug=true` in the `[logging]` section of `.env` (TS `isDebug()`); off until the `.env` is loaded.
+pub fn is_debug() -> bool {
+    crate::config::try_get()
+        .and_then(|config| config.section("logging")?.get("debug"))
+        .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "yes" | "1" | "on"))
+}
+
 pub fn debug(message: &str) {
+    if !is_debug() { return; }
     log("debug", message, "grey");
 }
