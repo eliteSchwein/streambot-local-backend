@@ -18,6 +18,13 @@ pub fn success(id: Value, result: Value) -> Value {
     json!({"jsonrpc": "2.0", "result": result, "id": id})
 }
 
+/// Reply to a registered API call, exactly as the TS `BaseApi` sends it:
+/// a `result_<method>` message carrying the API result as `params`. API errors
+/// travel inside the result (`{error: ...}`), not as JSON-RPC errors.
+pub fn api_result(id: Value, method: &str, result: Value) -> Value {
+    json!({"jsonrpc": "2.0", "method": format!("result_{method}"), "params": result, "id": id})
+}
+
 pub fn error(id: Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "error": {"code": code, "message": message}, "id": id})
 }
@@ -81,6 +88,12 @@ mod tests {
     }
 
     #[test]
+    fn api_results_use_the_ts_reply_shape() {
+        let reply = api_result(json!(7), "alert", json!({"error": "invalid state"}));
+        assert_eq!(reply, json!({"jsonrpc": "2.0", "method": "result_alert", "params": {"error": "invalid state"}, "id": 7}));
+    }
+
+    #[test]
     fn notifications_receive_no_response() {
         assert!(handle_text(r#"{"jsonrpc":"2.0","method":"status"}"#).is_none());
     }
@@ -113,7 +126,7 @@ async fn dispatch_api(value: Value) -> Option<Value> {
     }
     let result = api.handle(obj.get("params").cloned().unwrap_or(json!({}))).await;
     // Notifications without IDs are fire-and-forget.
-    id.map(|id| success(id.clone(), if result.is_null() { json!({"status":"okay"}) } else { result }))
+    id.map(|id| api_result(id.clone(), method, if result.is_null() { json!({"status":"okay"}) } else { result }))
 }
 
 pub async fn handle_text_async(text: &str) -> Option<Value> {
