@@ -81,6 +81,11 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     interactions::init();
     twitch::commands::init().await;
 
+    state::set_stage("reading_assets_folder");
+    overlay::assets::load().await;
+    overlay::assets::emit_update().await;
+    reload::register("assets", || Box::pin(overlay::assets::load()));
+
     log::success("backend is ready");
     state::set_ready(true);
     state::set_stage("finished");

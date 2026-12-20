@@ -1,5 +1,6 @@
 //! Overlay domain (TS AlertHelper, AssetHelper, overlay APIs ...).
 //! Ported so far: the stateless macro channels that only push a notification to the overlay.
+pub mod assets;
 pub mod files;
 pub mod html;
 pub mod macro_tasks;
@@ -16,6 +17,7 @@ pub fn register_tasks() {
 }
 
 pub fn register_apis() -> Result<(), String> {
+    assets::register_apis()?;
     files::register_apis()?;
     timer::register_apis()
 }
