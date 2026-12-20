@@ -179,7 +179,7 @@ pub async fn add_obs(name: &str, ip: &str, port: f64, password: &str) -> anyhow:
     let name = obs_name(name);
     anyhow::ensure!(!ip.is_empty(), "ip is required");
     anyhow::ensure!(port.is_finite() && port > 0.0, "port is invalid");
-    let host = ip.trim().trim_start_matches("wss://").trim_start_matches("ws://").trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_owned();
+    let host = sanitize_host(ip);
     runtime().obs_connected.insert(name.clone(), false);
     integrations::update(|document| {
         let section = document.entry("obs").or_insert_with(|| json!({}));
@@ -187,6 +187,37 @@ pub async fn add_obs(name: &str, ip: &str, port: f64, password: &str) -> anyhow:
         section[&name] = json!({"ip": host, "port": js::number(port), "password": password});
         true
     }).await?;
+    emit_update().await;
+    Ok(())
+}
+
+/// TS `sanitizeHost`: no scheme, no trailing slashes.
+pub fn sanitize_host(value: &str) -> String {
+    let value = value.trim();
+    let value = value.strip_prefix("wss://").or_else(|| value.strip_prefix("ws://")).unwrap_or(value);
+    let value = value.strip_prefix("https://").or_else(|| value.strip_prefix("http://")).unwrap_or(value);
+    value.trim_end_matches('/').to_owned()
+}
+
+/// TS `addWledIntegration`.
+pub async fn add_wled(name: &str, ip: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(!name.is_empty(), "name is required");
+    anyhow::ensure!(!ip.is_empty(), "ip is required");
+    let host = sanitize_host(ip);
+    integrations::update(|document| {
+        let section = document.entry("wled").or_insert_with(|| json!({}));
+        if !section.is_object() { *section = json!({}); }
+        section[name] = json!({"ip": host});
+        true
+    }).await?;
+    emit_update().await;
+    Ok(())
+}
+
+/// TS `removeWledIntegration`.
+pub async fn remove_wled(name: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(!name.is_empty(), "name is required");
+    integrations::update(|document| document.get_mut("wled").and_then(Value::as_object_mut).is_some_and(|section| section.shift_remove(name).is_some())).await?;
     emit_update().await;
     Ok(())
 }

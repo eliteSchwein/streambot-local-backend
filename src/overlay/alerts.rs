@@ -1,7 +1,6 @@
 //! The alert queue (TS AlertHelper, `api/Alert/*`, AlertMacroTask): alerts are shown one after the
 //! other. A second ticker starts the first alert (start macros, then idle macros in the
 //! background), counts its duration down for the overlay, and ends it (end macros, speech).
-//! PORT-LINK(wled): `setLedColor`.
 //! PORT-LINK(cooldown): `removeEventFromQuery` (nothing in TS fills that list).
 use super::assets;
 use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, TaskFuture, Variables}}, interactions, internal::{log, runtime},
@@ -269,7 +268,7 @@ async fn tick() {
         let Some(uuid) = started else { return };
         if let Some(uuid) = uuid { let mut queue = queue(); if !queue.active.contains(&uuid) { queue.active.push(uuid); } }
         if let Some(color) = data.get("color").filter(|color| js::truthy(color)) { super::theme::show_color(Some(&js::to_string(color))); }
-        // PORT-LINK(wled): setLedColor(wled).
+        if let Some(wled) = snapshot(id).and_then(|data| data.get("wled").filter(|wled| js::truthy(wled)).cloned()) { crate::led::wled::set_led_color(&wled).await; }
         start_lifecycle(id).await;
         let Some(data) = snapshot(id).filter(|data| flag(data, "active") && !flag(data, "ending")) else { return };
         let seconds = number(&data, "duration").max(0.0);

@@ -1,5 +1,4 @@
 //! The theme color and the game info the overlay shows (TS GameHelper, ThemeTask, EditColorApi).
-//! PORT-LINK(wled): `setLedColor()` after the manual color is reset.
 use crate::{abstracts::{api::FnApi, macro_task::{MacroTask, TaskFuture, Variables}}, category, config::settings, internal::log, macros::{self, js},
     server::{apis::register, registry}, twitch::data};
 use serde_json::{json, Value};
@@ -98,7 +97,7 @@ pub fn push() { registry::notify("notify_game_update", game_info()); }
 pub fn set_manual_color(color: Option<&str>) {
     match color.filter(|color| !color.is_empty()) {
         Some(color) => { log::regular(&format!("set manual theme color: {color}")); game().manual = color.to_owned(); }
-        None => { log::regular("reset manual theme color"); game().manual.clear(); }
+        None => { log::regular("reset manual theme color"); game().manual.clear(); crate::led::wled::reset(); }
     }
 }
 

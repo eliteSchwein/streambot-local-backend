@@ -107,10 +107,9 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Neopixel** (3): `neopixel/add|color|remove`
 - **Recovery** (1): `recovery/remove_event`
 - **Uploads** (2, found late: they live in TS `clients/webserver/api`): `auto_macro/upload`, `overlays/upload`
-- **Wled** (2): `wled/add|remove`
 - **Yolobox** (2): `yolobox/execute|toggle`
 
-Macro channels not ported: `wled`, `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
+Macro channels not ported: `yolobox`, `neopixel`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
 Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `storage`, `visible_element`, `yolobox`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
@@ -213,4 +212,14 @@ Deviations:
 Ported: `speedtest` (`start`/`run`, `status`/`get`, `busy` while running), `notify_speedtest_update` (published idle at boot, throttled to 150 ms while measuring). Ping is the median of 5 requests, download 6 IPv4 streams for 12 s, upload 6 streams of 20 MB, against `https://brrt.tludwig.dev`. `reqwest` got its `stream` feature for the upload bodies. `GET /status` was already served by `rest.rs`, so the old "System: status" gap was not one.
 
 Deviations: upload bodies carry a `Content-Length` (TS sent them chunked); ping and upload requests have a timeout and a stalled download ends at its deadline. A real run against the server has not been tried (the tests use a local fake server).
+
+## LEDs: WLED (`src/led/wled.rs`)
+
+Ported: `wled/add|remove`, the `wled` macro channel (`custom`, `off`), `setLedColor` (alerts call it with the asset's `wled` controls before the lifecycle starts), the boot stage `sending_default_wled_colors`. The request is WLED's legacy `http://<ip>/win&A=..&R=..&G=..&B=..&W=..&FX=..`; a `preset` is POSTed to `/json/state` as `{"ps": ...}`.
+
+TS quirks kept on purpose (owner's call):
+- `setLedColor()` without controls only logs `no wled controls`. The boot stage and the reset of the manual theme colour therefore do not send the `[wled <name>]` colours of the `.env` to the lamps.
+- A control that only has `color` (what a plain string `wled` on an asset becomes: `{default: {color}}`) is not turned into R/G/B, so the lamp goes black. Probably not intended in TS either.
+
+Deviation: lamp requests have a 10 s connect and 30 s overall timeout (TS only had undici's 10 s connect limit), so an offline lamp cannot hold up the alert queue.
 

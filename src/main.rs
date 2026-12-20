@@ -20,6 +20,7 @@ mod media;
 mod music;
 mod giveaway;
 mod tts;
+mod led;
 mod ollama;
 mod rotating_scene;
 mod update;
@@ -93,6 +94,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     macros::register_task(music::macro_task::MusicMacroTask);
     macros::register_task(ollama::macro_task::OllamaMacroTask);
     rotating_scene::register_task();
+    led::wled::register_task();
     music::init();
     reload::register("macros", || Box::pin(macros::store::load()));
     reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
@@ -129,6 +131,10 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     interactions::init();
     twitch::commands::init().await;
     giveaway::start_scheduler();
+
+    state::set_stage("sending_default_wled_colors");
+    log::regular("activate configured wled lamps");
+    led::wled::set_led_color(&serde_json::json!({})).await;
 
     state::set_stage("starting_audio");
     log::regular("load audio outputs");
