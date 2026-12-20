@@ -113,6 +113,31 @@ pub async fn set_obs_connected(name: &str, connected: bool) {
     emit_update().await;
 }
 
+pub fn yolobox_connected() -> bool { runtime().yolobox_connected }
+
+/// TS `setYoloboxIntegrationEnabled`: only the flag is stored; connecting is the caller's business.
+pub async fn set_yolobox_enabled(enabled: bool) -> anyhow::Result<()> {
+    integrations::update(|document| {
+        let section = document.entry("yolobox").or_insert_with(|| json!({}));
+        if !section.is_object() { *section = json!({}); }
+        section["enabled"] = json!(enabled);
+        true
+    }).await?;
+    if !enabled { runtime().yolobox_connected = false; }
+    emit_update().await;
+    Ok(())
+}
+
+/// TS `setYoloboxIntegrationConnected`: the panels hear about changes only.
+pub async fn set_yolobox_connected(connected: bool) {
+    {
+        let mut runtime = runtime();
+        if runtime.yolobox_connected == connected { return; }
+        runtime.yolobox_connected = connected;
+    }
+    emit_update().await;
+}
+
 /// TS `setPostgresRuntimeStatus`; a failed connect keeps the version it had.
 pub async fn set_postgres_status(connected: bool, error: &str, schema_version: i32) {
     {

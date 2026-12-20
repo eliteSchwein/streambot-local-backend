@@ -2798,6 +2798,7 @@ dependencies = [
  "deadpool-postgres",
  "futures-util",
  "grass",
+ "libc",
  "notify",
  "obws",
  "owo-colors",

@@ -25,6 +25,7 @@ mod ollama;
 mod rotating_scene;
 mod update;
 mod webcam;
+mod yolobox;
 mod database;
 mod website;
 mod interactions;
@@ -121,6 +122,12 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     state::set_stage("connecting_obs");
     obs::connect().await;
 
+    state::set_stage("connecting_yolobox");
+    log::regular("connect yolobox");
+    yolobox::init();
+    yolobox::connect().await;
+    reload::register("yolobox", || Box::pin(yolobox::connect()));
+
     state::set_stage("fetching_game_info");
     overlay::theme::fetch().await;
     overlay::theme::push();
@@ -133,6 +140,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     twitch::commands::init().await;
     giveaway::start_scheduler();
     led::neopixel::start_heartbeat();
+    yolobox::start_heartbeat();
 
     state::set_stage("sending_default_wled_colors");
     log::regular("activate configured wled lamps");

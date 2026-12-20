@@ -107,7 +107,7 @@ Computed by diffing the TS REST paths against the string literals in `src/` (app
 - **Yolobox** (2): `yolobox/execute|toggle`
 
 Macro channels not ported: `yolobox`, `alert`, `dummy_alert`, `css`, `keyboard`; `function` method `toggle_auto_macro`.
-Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `storage`, `visible_element`, `yolobox`.
+Initial-state notifies not yet published: `css_update`, `dynamic_data`, `service_reload`, `source_update` (only after the first update), `storage`, `visible_element`.
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
@@ -235,4 +235,14 @@ TS behaviour kept: reading the strips writes the default `tablet_leds` (gpio 17,
 - `auto_macro/upload` (`macros/auto.rs`): same naming and validation as TS (sanitized stem, `.yaml` default, only yaml/yml/json, content must parse, a bad file stops the upload and keeps the earlier ones), then `init()` and the storage notify. The reply keeps the TS shape `{data: {status, added}, status}`; errors are `{error: true, message}`. Deviation: the HTTP status of an error is 400 (TS answered 200 with `status: 400` inside the body).
 - `overlay/upload` and the alias `overlays/upload` (`overlay/files.rs`): bare JSON body like TS (`{status, added}`, errors `{error: true, message}` with HTTP 400), files land by base name in `path|target_path|targetPath`, an empty upload is `no files uploaded`, invalid names are skipped with a warning. TS also rebuilt its overlay cache; Rust has none, only the `notify_overlays_update` is sent.
 - `recovery/remove_event` (WS `remove_event`) is a no-op: it removes the uuid from the cooldown query list, which nothing in TS ever fills.
+
+## Yolobox client (`src/yolobox/`)
+
+Ported: the client (scan of the local /24 ranges plus `additionalDevices` for port 8887, the `authenticate`/`heartbeat`/`postOrder` sockets and the four data endpoints, `notify_yolobox_update`, the 500 ms heartbeat check, reconnect after 5 s), `integrations.yolobox.enabled|connected`, the connected/disconnected events, the `yolobox` template data, the boot stage `connecting_yolobox` and the `yolobox` reload hook. The legacy `[yolobox] enable` in `.env` is still the fallback when `integrations.json` has no `enabled` key.
+
+Kept from TS: a reset (also on a heartbeat miss) does not send `notify_yolobox_update`, so the panels keep the last data until new data arrives; the second `authenticate` socket is opened as TS does; heartbeat and order sockets wait up to 2 s for a first message each.
+
+Deviations: a new `connect()` cancels a pending 5 s retry and an older `connect()` stops as soon as it notices (TS could run two at once); a handshake that does not finish in 2 s counts as no device (TS waited for the socket to fail or open). Interface ranges come from `getifaddrs` (the `libc` dependency, already in the lock file).
+
+Tests never scan the real network: under `cfg(test)` no interface is enumerated and the port is a test seam.
 
