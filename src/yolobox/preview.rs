@@ -13,7 +13,7 @@ const PREVIEW_TIMEOUT: Duration = Duration::from_secs(8);
 fn http_port() -> u16 { 8080 }
 
 #[cfg(test)]
-pub static TEST_HTTP_PORT: std::sync::Mutex<u16> = std::sync::Mutex::new(9);
+static TEST_HTTP_PORT: std::sync::Mutex<u16> = std::sync::Mutex::new(9);
 
 #[cfg(test)]
 fn http_port() -> u16 { *TEST_HTTP_PORT.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -33,8 +33,8 @@ fn clean_target(target: &str) -> Option<String> {
 }
 
 /// `http://<ip>:8080/<path>?<query>`. As in JS `split("?", 2)`, a second `?` ends the query.
-fn upstream_url(target: &str, ip: &str) -> Option<reqwest::Url> {
-    let mut url = reqwest::Url::parse(&format!("http://{ip}:{}/", http_port())).ok()?;
+fn upstream_url(target: &str, ip: &str, port: u16) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse(&format!("http://{ip}:{port}/")).ok()?;
     let mut parts = target.split('?');
     url.set_path(&format!("/{}", parts.next().unwrap_or("")));
     if let Some(query) = parts.next().filter(|query| !query.is_empty()) { url.set_query(Some(query)); }
@@ -62,7 +62,7 @@ async fn preview(body: Bytes) -> Response {
     let data: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
     let Some(target) = data.get("target").filter(|target| crate::macros::js::truthy(target)) else { return error(StatusCode::BAD_REQUEST, "Target is required") };
     let Some(target) = clean_target(&crate::macros::js::to_string(target)) else { return error(StatusCode::BAD_REQUEST, "Invalid target") };
-    let Some(url) = upstream_url(&target, &super::get_ip()) else { return error(StatusCode::BAD_GATEWAY, "Upstream request failed") };
+    let Some(url) = upstream_url(&target, &super::get_ip(), http_port()) else { return error(StatusCode::BAD_GATEWAY, "Upstream request failed") };
     match fetch(url).await {
         Err(Failure::Timeout) => error(StatusCode::GATEWAY_TIMEOUT, "Upstream request timed out"),
         Err(Failure::Failed) => error(StatusCode::BAD_GATEWAY, "Upstream request failed"),
@@ -84,7 +84,7 @@ pub async fn remote(params: &Value) -> Result<Value, String> {
     let target = clean_target(&target).ok_or("invalid Yolobox preview target")?;
     let ip = super::get_ip();
     if ip.trim().is_empty() { return Err("Yolobox IP is required".into()); }
-    let url = upstream_url(&target, ip.trim()).ok_or("Invalid URL")?;
+    let url = upstream_url(&target, ip.trim(), http_port()).ok_or("Invalid URL")?;
     let (status, headers, body) = fetch(url).await.map_err(|failure| match failure { Failure::Timeout => "This operation was aborted", Failure::Failed => "fetch failed" })?;
     if !status.is_success() { return Err(format!("Yolobox preview returned {}", status.as_u16())); }
     let header = |name: HeaderName| headers.get(name).and_then(|value| value.to_str().ok()).map(str::to_owned);
@@ -100,29 +100,31 @@ pub async fn remote(params: &Value) -> Result<Value, String> {
 mod tests {
     use super::*;
     use crate::config::integrations::TEST_SERIAL;
-    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
+    use axum::{extract::Request, routing::get};
+    use tokio::net::TcpListener;
 
-    /// A tiny web server: records the request lines, answers 200 with a header set, 404 for `/missing`.
+    /// A loopback HTTP server that records request URIs and returns 404 for `/missing`.
     async fn web_server() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let recorded = seen.clone();
-        tokio::spawn(async move {
-            loop {
-                let Ok((mut stream, _)) = listener.accept().await else { return };
+        let app = Router::new().route(
+            "/{*target}",
+            get(move |request: Request| {
                 let recorded = recorded.clone();
-                tokio::spawn(async move {
-                    let mut buffer = vec![0u8; 4096];
-                    let read = stream.read(&mut buffer).await.unwrap_or(0);
-                    let line = String::from_utf8_lossy(&buffer[..read]).lines().next().unwrap_or("").to_owned();
-                    let reply = if line.contains("/missing") { "HTTP/1.1 404 Not Found\r\ncontent-length: 2\r\nconnection: close\r\n\r\nno".to_owned() }
-                        else { "HTTP/1.1 200 OK\r\ncontent-type: image/jpeg\r\netag: \"abc\"\r\nx-other: 1\r\ncontent-length: 3\r\nconnection: close\r\n\r\njpg".to_owned() };
-                    recorded.lock().unwrap().push(line);
-                    let _ = stream.write_all(reply.as_bytes()).await;
-                });
-            }
-        });
+                async move {
+                    let uri = request.uri();
+                    recorded.lock().unwrap().push(uri.to_string());
+                    if uri.path() == "/missing" {
+                        return (StatusCode::NOT_FOUND, "no").into_response();
+                    }
+                    ([("content-type", "image/jpeg"), ("etag", "\"abc\""), ("x-other", "1")], "jpg")
+                        .into_response()
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         (port, seen)
     }
 
@@ -130,10 +132,10 @@ mod tests {
     fn targets_cannot_leave_the_device() {
         assert_eq!(clean_target("  //snap/1.jpg?x=1 ").as_deref(), Some("snap/1.jpg?x=1"));
         for bad in ["http://evil/x", "HTTPS://evil", "a://b", "a\\b", "../x", "a/../b", "..x"] { assert_eq!(clean_target(bad), None, "{bad}"); }
-        let url = |target: &str, ip: &str| upstream_url(target, ip).map(|url| url.to_string());
-        assert_eq!(url("snap/1.jpg?x=1&y=2", "10.0.0.5").as_deref(), Some("http://10.0.0.5:9/snap/1.jpg?x=1&y=2"));
-        assert_eq!(url("a?b?c", "10.0.0.5").as_deref(), Some("http://10.0.0.5:9/a?b"));
-        assert_eq!(url("a?", "10.0.0.5").as_deref(), Some("http://10.0.0.5:9/a"));
+        let url = |target: &str, ip: &str| upstream_url(target, ip, 8080).map(|url| url.to_string());
+        assert_eq!(url("snap/1.jpg?x=1&y=2", "10.0.0.5").as_deref(), Some("http://10.0.0.5:8080/snap/1.jpg?x=1&y=2"));
+        assert_eq!(url("a?b?c", "10.0.0.5").as_deref(), Some("http://10.0.0.5:8080/a?b"));
+        assert_eq!(url("a?", "10.0.0.5").as_deref(), Some("http://10.0.0.5:8080/a"));
         assert_eq!(url("a", ""), None);
     }
 
@@ -155,7 +157,7 @@ mod tests {
         assert!(response.headers().get("x-other").is_none());
         assert_eq!(axum::body::to_bytes(response.into_body(), 100).await.unwrap(), "jpg");
         assert_eq!(answer(json!({"target": "missing"})).await.status(), StatusCode::NOT_FOUND);
-        assert_eq!(seen.lock().unwrap()[0], "GET /snapshot/1.jpg?q=1 HTTP/1.1");
+        assert_eq!(seen.lock().unwrap()[0], "/snapshot/1.jpg?q=1");
 
         let remote_answer = remote(&json!({"target": "/snapshot/1.jpg"})).await.unwrap();
         assert_eq!(remote_answer, json!({"content_type": "image/jpeg", "etag": "\"abc\"", "base64": "anBn"}));
