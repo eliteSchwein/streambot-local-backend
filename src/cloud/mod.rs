@@ -1,20 +1,22 @@
 //! Cloud integration (TS clients/cloud/CloudClient + CloudWorker): the registration with a PIN,
 //! the websocket to the cloud, the state it mirrors (snapshot + deltas) and the API actions it
-//! may request. The TS worker thread is a task here.
+//! may request. The socket and state mirror run on a dedicated Tokio pool.
 pub mod shared;
 
 use crate::{abstracts::api::FnApi, connection, integrations, internal::{log, runtime}, macros::{self, js}, server::{apis, registry}};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Map, Value};
 use shared::{create_delta, first_string, is_suppressed_update, normalize_method, normalize_params, strip_suppressed};
-use std::{collections::HashMap, sync::{LazyLock, Mutex, MutexGuard}, time::{Duration, Instant}};
-use tokio::{sync::mpsc, task::AbortHandle};
+use std::{collections::HashMap, future::Future, io, sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
+use tokio::{runtime::{Handle, Runtime}, sync::{mpsc, Notify}, task::{AbortHandle, JoinHandle, JoinSet}};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const MAX_RECONNECT_FAILURES: u32 = 5;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const HEARTBEAT_WATCHDOG_INTERVAL: Duration = Duration::from_secs(10);
 const HEARTBEAT_STALE_AFTER: Duration = Duration::from_secs(30);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const DASHBOARD_VERSION: i64 = 2;
 
 const FORWARDED_METHODS: &[&str] = &[
@@ -30,7 +32,7 @@ struct Pending { pairing_id: String, status: String, expires_at: Option<i64>, }
 #[derive(Default)]
 struct State {
     pending: Option<Pending>,
-    manual_disconnect: bool,
+    shutting_down: bool,
     verify_in_flight: bool,
     failures: u32,
     /// Bumped per connection attempt; a socket of an older generation is ignored.
@@ -47,6 +49,15 @@ struct State {
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
+static TRANSPORT: OnceLock<Handle> = OnceLock::new();
+static TRANSITION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn spawn_transport<F>(work: F) -> JoinHandle<F::Output>
+where F: Future + Send + 'static, F::Output: Send + 'static {
+    #[cfg(test)]
+    if TRANSPORT.get().is_none() { return tokio::spawn(work); }
+    TRANSPORT.get().expect("cloud runtime initialized before serving requests").spawn(work)
+}
 
 fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -214,20 +225,22 @@ async fn verify_request(pairing_id: &str, pin: &str) -> anyhow::Result<Value> {
 
 /// TS `setEnabled`.
 pub async fn set_enabled(enabled: bool) -> anyhow::Result<Value> {
+    let _transition = TRANSITION.lock().await;
     integrations::set_cloud_enabled(enabled).await?;
-    if enabled { connect(true).await?; } else { disconnect().await; }
+    if enabled { connect_locked(true).await?; } else { disconnect_locked().await; }
     Ok(get_state().await)
 }
 
 /// TS `removeRegistration`.
 pub async fn remove_registration() -> anyhow::Result<Value> {
-    disconnect().await;
+    let _transition = TRANSITION.lock().await;
     {
         let mut state = state();
         state.verify_in_flight = false;
         state.pending = None;
     }
     integrations::clear_cloud_registration().await?;
+    disconnect_locked().await;
     Ok(get_state().await)
 }
 
@@ -235,13 +248,20 @@ pub async fn remove_registration() -> anyhow::Result<Value> {
 
 /// TS `connect`.
 pub async fn connect(reset_failures: bool) -> anyhow::Result<()> {
-    clear_reconnect();
-    {
-        let mut state = state();
-        state.manual_disconnect = false;
-        if reset_failures { state.failures = 0; }
-    }
+    let _transition = TRANSITION.lock().await;
+    connect_locked(reset_failures).await
+}
 
+async fn connect_locked(reset_failures: bool) -> anyhow::Result<()> {
+    let (generation, was_open) = {
+        let mut state = state();
+        if state.shutting_down { return Ok(()); }
+        if reset_failures { state.failures = 0; }
+        let was_open = state.open;
+        stop_transport(&mut state);
+        (state.generation, was_open)
+    };
+    if was_open { crate::webcam::stream::handle_cloud_state(false); }
     let integration = integrations::cloud().await;
     if !js::truthy(&integration["enabled"]) {
         connection::set("cloud", json!({"enabled": false, "connected": false, "state": "disconnected", "message": "Cloud integration disabled"}));
@@ -252,46 +272,38 @@ pub async fn connect(reset_failures: bool) -> anyhow::Result<()> {
         connection::set("cloud", json!({"enabled": true, "connected": false, "state": "auth_required", "message": "Cloud registration required"}));
         return Ok(());
     }
-    connection::set("cloud", json!({"enabled": true, "connected": false, "state": "connecting", "message": "connecting"}));
-
     let configured = first_string([integration.get("websocket_url")]);
     let target = if configured.is_empty() { urls().websocket } else { configured };
     let mut url = url::Url::parse(&target)?;
     url.query_pairs_mut().append_pair("token", &token);
-    log::regular(&format!("connect cloud integration: {}", format!("{}://{}{}", url.scheme(), url.host_str().unwrap_or_default(), url.path())));
+    log::regular(&format!("connect cloud integration: {}://{}{}", url.scheme(), url.host_str().unwrap_or_default(), url.path()));
+    connection::set("cloud", json!({"enabled": true, "connected": false, "state": "connecting", "message": "connecting"}));
 
     let (out, receiver) = mpsc::unbounded_channel();
-    let generation = {
-        let mut state = state();
-        if let Some(task) = state.task.take() { task.abort(); }
-        state.generation += 1;
-        state.open = false;
-        state.out = Some(out);
-        state.generation
-    };
-    let task = runtime::spawn(run_socket(url.to_string(), generation, receiver));
-    state().task = Some(task.abort_handle());
+    let mut state = state();
+    state.out = Some(out);
+    state.task = Some(spawn_transport(run_socket(url.to_string(), generation, receiver)).abort_handle());
     Ok(())
 }
 
-/// TS `disconnect`.
-pub async fn disconnect() {
-    clear_reconnect();
+fn stop_transport(state: &mut State) {
+    state.generation += 1;
+    state.open = false;
+    state.out = None;
+    if let Some(task) = state.task.take() { task.abort(); }
+    if let Some(reconnect) = state.reconnect.take() { reconnect.abort(); }
+}
+
+async fn disconnect_locked() {
     {
         let mut state = state();
-        state.manual_disconnect = true;
         state.failures = 0;
-        state.generation += 1;
-        state.open = false;
-        state.out = None;
-        if let Some(task) = state.task.take() { task.abort(); }
+        stop_transport(&mut state);
     }
     crate::webcam::stream::handle_cloud_state(false);
     let enabled = js::truthy(&integrations::cloud().await["enabled"]);
     connection::set("cloud", json!({"enabled": enabled, "connected": false, "state": "disconnected", "message": "disconnected"}));
 }
-
-fn clear_reconnect() { if let Some(timer) = state().reconnect.take() { timer.abort(); } }
 
 /// Whether the cloud socket is open (TS `isOpen`).
 pub fn is_open() -> bool { state().open }
@@ -306,76 +318,103 @@ fn send(payload: Value) {
     if let Some(out) = state().out.as_ref() { let _ = out.send(payload); }
 }
 
-async fn run_socket(url: String, generation: u64, mut outgoing: mpsc::UnboundedReceiver<Value>) {
-    let (code, reason) = socket_loop(&url, generation, &mut outgoing).await;
+async fn run_socket(url: String, generation: u64, outgoing: mpsc::UnboundedReceiver<Value>) {
+    let (code, reason) = socket_loop(&url, generation, outgoing).await;
     handle_close(generation, code, &reason).await;
 }
 
-async fn socket_loop(url: &str, generation: u64, outgoing: &mut mpsc::UnboundedReceiver<Value>) -> (u16, String) {
-    let mut socket = match connect_async(url).await {
-        Ok((socket, _)) => socket,
-        Err(error) => {
-            log::warn("cloud integration websocket error");
-            log::warn(&error.to_string());
+async fn socket_loop(url: &str, generation: u64, mut outgoing: mpsc::UnboundedReceiver<Value>) -> (u16, String) {
+    let socket = match tokio::time::timeout(CONNECT_TIMEOUT, connect_async(url)).await {
+        Ok(Ok((socket, _))) => socket,
+        Ok(Err(error)) => {
+            log::warn(&format!("cloud integration websocket error: {error}"));
             return (1006, String::new());
         }
+        Err(_) => return (1006, "cloud websocket handshake timed out".into()),
     };
     {
-        let mut state = state();
-        if state.generation != generation { return (1000, String::new()); }
-        state.last_sent.clear();
-        state.open = true;
+        let _transition = TRANSITION.lock().await;
+        if state().generation != generation { return (1000, String::new()); }
+        on_open();
     }
-    on_open();
 
-    let mut last_activity = Instant::now();
-    let mut watchdog = tokio::time::interval(HEARTBEAT_WATCHDOG_INTERVAL);
-    loop {
-        tokio::select! {
-            message = socket.next() => match message {
-                None => return (1006, String::new()),
-                Some(Err(error)) => {
-                    log::warn("cloud integration websocket error");
-                    log::warn(&error.to_string());
-                    return (1006, String::new());
-                }
-                Some(Ok(message)) => {
-                    last_activity = Instant::now();
-                    match message {
-                        Message::Text(text) => handle_message(text.as_str()),
-                        Message::Close(frame) => return frame.map_or((1005, String::new()), |frame| (u16::from(frame.code), frame.reason.to_string())),
-                        _ => {}
-                    }
-                }
-            },
-            Some(payload) = outgoing.recv() => {
-                if let Err(error) = socket.send(Message::text(payload.to_string())).await {
-                    log::error("failed to send cloud websocket message");
-                    log::error(&error.to_string());
-                    return (1006, String::new());
-                }
-            },
-            _ = watchdog.tick() => {
-                let idle = last_activity.elapsed();
-                if idle > HEARTBEAT_STALE_AFTER {
-                    log::warn(&format!("cloud websocket heartbeat stale for {}s; reconnecting", idle.as_secs()));
-                    return (1006, "heartbeat stale".into());
-                }
-            },
+    // One writer preserves frame order. The reader and watchdog keep polling
+    // when the peer is slow to accept updates from that writer.
+    let (mut writer, mut reader) = socket.split();
+    let flush = Arc::new(Notify::new());
+    let ping = flush.clone();
+    let mut workers = JoinSet::new();
+    workers.spawn(async move {
+        loop {
+            let result = tokio::select! {
+                payload = outgoing.recv() => match payload {
+                    Some(payload) => tokio::time::timeout(WRITE_TIMEOUT, writer.send(Message::text(payload.to_string()))).await,
+                    None => return (1000, String::new()),
+                },
+                _ = flush.notified() => tokio::time::timeout(WRITE_TIMEOUT, writer.flush()).await,
+            };
+            // Only a pending socket write is timed out. An idle queue is normal.
+            match result {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => return (1006, format!("cloud websocket write failed: {error}")),
+                Err(_) => return (1006, "cloud websocket write timed out".into()),
+            }
         }
-    }
+    });
+    workers.spawn(async move {
+        let mut last_activity = Instant::now();
+        let mut watchdog = tokio::time::interval(HEARTBEAT_WATCHDOG_INTERVAL);
+        loop {
+            tokio::select! {
+                message = reader.next() => match message {
+                    None => return (1006, String::new()),
+                    Some(Err(error)) => return (1006, format!("cloud websocket read failed: {error}")),
+                    Some(Ok(message)) => {
+                        last_activity = Instant::now();
+                        match message {
+                            Message::Text(text) => handle_message(text.as_str(), generation),
+                            // Tungstenite queues the Pong when it reads a Ping.
+                            Message::Ping(_) => ping.notify_one(),
+                            Message::Close(frame) => return frame.map_or((1005, String::new()), |frame| (u16::from(frame.code), frame.reason.to_string())),
+                            _ => {}
+                        }
+                    }
+                },
+                _ = watchdog.tick() => {
+                    let idle = last_activity.elapsed();
+                    if idle > HEARTBEAT_STALE_AFTER {
+                        log::warn(&format!("cloud websocket heartbeat stale for {}s; reconnecting", idle.as_secs()));
+                        return (1006, "heartbeat stale".into());
+                    }
+                },
+            }
+        }
+    });
+    let outcome = match workers.join_next().await {
+        Some(Ok(outcome)) => outcome,
+        Some(Err(error)) => (1006, format!("cloud websocket worker failed: {error}")),
+        None => (1006, "cloud websocket workers stopped".into()),
+    };
+    workers.shutdown().await;
+    outcome
 }
 
 fn on_open() {
-    state().failures = 0;
     connection::set("cloud", json!({"enabled": true, "connected": true, "state": "connected", "message": "connected"}));
     log::success("cloud integration connected");
     sync_moderators();
-    send_snapshot();
+    let dashboard = dashboard_snapshot();
+    {
+        let mut state = state();
+        state.failures = 0;
+        state.open = true;
+        queue_snapshot(&mut state, dashboard);
+    }
     crate::webcam::stream::handle_cloud_state(true);
 }
 
 async fn handle_close(generation: u64, code: u16, reason: &str) {
+    let _transition = TRANSITION.lock().await;
     {
         let mut state = state();
         if state.generation != generation { return; }
@@ -389,30 +428,33 @@ async fn handle_close(generation: u64, code: u16, reason: &str) {
     let enabled = js::truthy(&integrations::cloud().await["enabled"]);
     connection::set("cloud", json!({"enabled": enabled, "connected": false, "state": "disconnected", "message": format!("disconnected ({code}{suffix})")}));
 
-    let (manual, failures) = {
-        let mut state = state();
-        if !state.manual_disconnect && enabled { state.failures += 1; }
-        (state.manual_disconnect, state.failures)
-    };
-    if manual || !enabled { return; }
+    if !enabled { return; }
+    let mut state = state();
+    state.failures += 1;
+    let failures = state.failures;
     if failures >= MAX_RECONNECT_FAILURES {
+        drop(state);
         connection::set("cloud", json!({"enabled": true, "connected": false, "state": "error", "message": format!("reconnect failed {failures}/{MAX_RECONNECT_FAILURES}; stopped")}));
         log::warn(&format!("cloud reconnect failed {failures}/{MAX_RECONNECT_FAILURES}; stopping reconnect attempts"));
         return;
     }
     log::notice(&format!("cloud reconnect {failures}/{MAX_RECONNECT_FAILURES}"));
-    schedule_reconnect();
+    state.reconnect = Some(spawn_transport(reconnect_after(generation, RECONNECT_DELAY)).abort_handle());
 }
 
-fn schedule_reconnect() {
-    let timer = runtime::spawn(async {
-        tokio::time::sleep(RECONNECT_DELAY).await;
-        if let Err(error) = connect(false).await {
-            log::warn("cloud reconnect failed");
-            log::warn(&error.to_string());
+fn reconnect_after(generation: u64, delay: Duration) -> futures_util::future::BoxFuture<'static, ()> {
+    // Break the future type cycle between a socket closing and its next connection.
+    Box::pin(async move {
+        tokio::time::sleep(delay).await;
+        let _transition = TRANSITION.lock().await;
+        {
+            let mut state = state();
+            if state.generation != generation || state.shutting_down { return; }
+            // Unregister this timer before reconnecting so stop_transport cannot abort it.
+            state.reconnect = None;
         }
-    });
-    state().reconnect = Some(timer.abort_handle());
+        if let Err(error) = connect_locked(false).await { log::warn(&format!("cloud reconnect failed: {error:#}")); }
+    })
 }
 
 // --- state mirror -----------------------------------------------------------------------------------
@@ -495,6 +537,10 @@ pub fn send_snapshot() {
     let dashboard = dashboard_snapshot();
     let mut state = state();
     if !state.open { return; }
+    queue_snapshot(&mut state, dashboard);
+}
+
+fn queue_snapshot(state: &mut State, dashboard: Value) {
     let mut status: Map<String, Value> = state.last_state.iter().map(|(method, data)| (method.clone(), data.clone())).collect();
     status.insert("game".into(), crate::overlay::theme::game_info());
     if let Some(music) = dashboard.get("music") { status.insert("music".into(), music.clone()); }
@@ -516,7 +562,8 @@ pub fn sync_moderators() {
 
 // --- incoming ----------------------------------------------------------------------------------------
 
-fn handle_message(raw: &str) {
+fn handle_message(raw: &str, generation: u64) {
+    if state().generation != generation { return; }
     let Ok(message) = serde_json::from_str::<Value>(raw) else { return };
     let top_type = js::to_string(&message["type"]).trim().to_lowercase();
     match top_type.as_str() {
@@ -540,11 +587,12 @@ fn handle_message(raw: &str) {
 
     let object = |value: Option<&Value>| value.filter(|v| v.is_object()).cloned();
     let params = object(message.get("params")).or_else(|| object(message.get("payload"))).or_else(|| object(nested.get("params"))).or_else(|| object(nested.get("payload"))).unwrap_or_else(|| json!({}));
-    runtime::spawn(handle_api_request(request_id, method.clone(), normalize_params(&method, &params), by));
+    runtime::spawn(handle_api_request(generation, request_id, method.clone(), normalize_params(&method, &params), by));
 }
 
 /// TS `handleApiRequest`: runs the same API a panel would call and reports the result.
-async fn handle_api_request(request_id: String, method: String, params: Value, by: String) {
+async fn handle_api_request(generation: u64, request_id: String, method: String, params: Value, by: String) {
+    if state().generation != generation { return; }
     let by = if by.is_empty() { String::new() } else { format!(" by {by}") };
     log::regular(&format!("cloud API request: {method}{by}"));
     let result = match apis::websocket(&method) {
@@ -563,12 +611,19 @@ async fn handle_api_request(request_id: String, method: String, params: Value, b
     match result {
         Ok(data) => {
             log::success(&format!("cloud API completed: {method}{by}"));
-            send(json!({"type": "action_result", "request_id": request_id, "success": true, "data": data}));
+            send_action_result(generation, json!({"type": "action_result", "request_id": request_id, "success": true, "data": data}));
         }
         Err(error) => {
             log::warn(&format!("cloud API failed: {method} - {error}"));
-            send(json!({"type": "action_result", "request_id": request_id, "success": false, "error": error}));
+            send_action_result(generation, json!({"type": "action_result", "request_id": request_id, "success": false, "error": error}));
         }
+    }
+}
+
+fn send_action_result(generation: u64, result: Value) {
+    let state = state();
+    if state.generation == generation && state.open {
+        if let Some(out) = &state.out { let _ = out.send(result); }
     }
 }
 
@@ -608,10 +663,38 @@ async fn handle_kofi(message: Value) {
 
 // --- startup + APIs ----------------------------------------------------------------------------------
 
+pub struct CloudService { transport: Option<Runtime> }
+
+impl CloudService {
+    pub async fn shutdown(mut self) -> io::Result<()> {
+        {
+            let _transition = TRANSITION.lock().await;
+            state().shutting_down = true;
+            disconnect_locked().await;
+        }
+        if let Some(transport) = self.transport.take() {
+            tokio::task::spawn_blocking(move || transport.shutdown_timeout(Duration::from_secs(5)))
+                .await.map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for CloudService {
+    fn drop(&mut self) {
+        if let Some(transport) = self.transport.take() { transport.shutdown_background(); }
+    }
+}
+
 /// Starts the state mirror; the moderator cache syncs the cloud whenever it changes.
-pub fn init() {
-    runtime::spawn(forward_updates());
+pub fn init() -> io::Result<CloudService> {
+    let transport = runtime::network_pool("streambot-cloud-worker")?;
+    let handle = transport.handle().clone();
+    let service = CloudService { transport: Some(transport) };
+    TRANSPORT.set(handle).map_err(|_| io::Error::other("cloud runtime already initialized"))?;
+    spawn_transport(forward_updates());
     crate::twitch::permissions::set_update_notifier(Some(Box::new(sync_moderators)));
+    Ok(service)
 }
 
 fn api_error(error: impl std::fmt::Display, fallback: &str) -> Value {
@@ -674,14 +757,19 @@ mod tests {
         let _serial = SERIAL.lock().await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}/ws/streambot?token=x", listener.local_addr().unwrap());
-        let (out, mut outgoing) = mpsc::unbounded_channel();
+        let (out, outgoing) = mpsc::unbounded_channel();
         let generation = {
             let mut state = state();
             state.generation += 1;
             state.out = Some(out);
             state.generation
         };
-        let client = tokio::spawn(async move { socket_loop(&url, generation, &mut outgoing).await });
+        let service = CloudService { transport: Some(runtime::network_pool("streambot-cloud-test").unwrap()) };
+        let transport = service.transport.as_ref().unwrap();
+        let client = transport.spawn(async move {
+            assert_eq!(std::thread::current().name(), Some("streambot-cloud-test"));
+            socket_loop(&url, generation, outgoing).await
+        });
 
         let mut cloud = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await.unwrap();
         async fn next<S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin>(cloud: &mut S) -> Value {
@@ -693,6 +781,12 @@ mod tests {
         assert_eq!(snapshot["data"]["dashboard"]["version"], DASHBOARD_VERSION);
         assert!(snapshot["data"]["status"]["connections"]["cloud"]["connected"].is_boolean());
 
+        let ping = vec![1, 2, 3];
+        cloud.send(Message::Ping(ping.clone().into())).await.unwrap();
+        let pong = tokio::time::timeout(Duration::from_secs(5), cloud.next()).await.unwrap().unwrap().unwrap();
+        assert_eq!(pong, Message::Pong(ping.into()));
+
+        send_action_result(generation - 1, json!({"request_id": "stale"}));
         cloud.send(Message::text(json!({"type": "action", "request_id": "r1", "section": "nothing", "action": "no_such_method", "requested_by": {"login": "mod"}}).to_string())).await.unwrap();
         let result = next(&mut cloud).await;
         assert_eq!((result["type"].clone(), result["request_id"].clone(), result["success"].clone()), (json!("action_result"), json!("r1"), json!(false)));
@@ -701,7 +795,50 @@ mod tests {
         cloud.send(Message::Close(None)).await.unwrap();
         let (code, _) = client.await.unwrap();
         assert_eq!(code, 1005);
-        state().out = None;
+        let mut state = state();
+        state.out = None;
+        state.open = false;
+    }
+
+    #[tokio::test]
+    async fn a_reconnect_timer_can_replace_the_socket_without_aborting_itself() {
+        use crate::config::integrations::{TEST_PATH, TEST_SERIAL};
+        let _cloud = SERIAL.lock().await;
+        let _integrations = TEST_SERIAL.lock().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/ws/streambot", listener.local_addr().unwrap());
+        let path = std::env::temp_dir().join(format!("streambot-cloud-reconnect-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&path, json!({"cloud": {"enabled": true, "instance_token": "test", "websocket_url": url}}).to_string()).unwrap();
+        struct Document(std::path::PathBuf);
+        impl Drop for Document {
+            fn drop(&mut self) {
+                *TEST_PATH.lock().unwrap() = None;
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let _document = Document(path.clone());
+        *TEST_PATH.lock().unwrap() = Some(path);
+
+        {
+            let _transition = TRANSITION.lock().await;
+            let mut state = state();
+            stop_transport(&mut state);
+            state.reconnect = Some(spawn_transport(reconnect_after(state.generation, Duration::ZERO)).abort_handle());
+        }
+        let (socket, _) = tokio::time::timeout(Duration::from_secs(3), listener.accept()).await
+            .expect("reconnect timer must start a socket").unwrap();
+        let mut cloud = tokio_tungstenite::accept_async(socket).await.unwrap();
+        let snapshot = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Message::Text(text) = cloud.next().await.unwrap().unwrap() {
+                    let value: Value = serde_json::from_str(text.as_str()).unwrap();
+                    if value["type"] == "snapshot" { break value; }
+                }
+            }
+        }).await.unwrap();
+        assert_eq!(snapshot["data"]["dashboard"]["version"], DASHBOARD_VERSION);
+        let _transition = TRANSITION.lock().await;
+        stop_transport(&mut state());
     }
 
     #[test]

@@ -65,6 +65,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     server::registry::notify("notify_settings_update", config::settings::get());
 
     state::set_stage("loading_web_components");
+    let cloud = cloud::init()?;
     let mut servers = server::init(config)?;
 
     state::set_stage("loading_integrations");
@@ -80,7 +81,6 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
 
     state::set_stage("connecting_cloud");
     connection::init();
-    cloud::init();
     if let Err(error) = cloud::connect(true).await { log::warn(&format!("cloud integration failed: {error:#}")); }
 
     state::set_stage("loading_variables");
@@ -238,6 +238,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     led::neopixel::shutdown().await;
     // The camera pipelines own child processes: stop them before the runtime goes away.
     webcam::shutdown().await;
+    cloud.shutdown().await?;
     ollama::shutdown().await;
     twitch.shutdown().await?;
     servers.shutdown().await?;

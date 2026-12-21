@@ -19,7 +19,7 @@ pub fn all() -> Value { Value::Object(connections().clone()) }
 /// TS `setManagedConnection`: merges `data` into the connection and tells the panels. `connected`
 /// defaults to `state == "connected"`.
 pub fn set(name: &str, data: Value) {
-    let snapshot = {
+    {
         let mut connections = connections();
         let mut current = connections.get(name).cloned().unwrap_or_else(|| json!({"name": name}));
         let connected = data.get("connected").and_then(Value::as_bool).unwrap_or(data["state"] == "connected");
@@ -30,9 +30,8 @@ pub fn set(name: &str, data: Value) {
             target.insert("updatedAt".into(), json!(now_ms()));
         }
         connections.insert(name.to_owned(), current);
-        Value::Object(connections.clone())
-    };
-    registry::notify("notify_connection_update", snapshot);
+        registry::notify("notify_connection_update", Value::Object(connections.clone()));
+    }
 }
 
 /// The panels get the (still disconnected) states right away.

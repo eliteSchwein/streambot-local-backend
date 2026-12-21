@@ -116,7 +116,8 @@ Cava: the feeds start with the first listener (`src/cava.rs`), so the TS music-p
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
 - `connection.rs` is TS ConnectionHelper (`notify_connection_update`); Twitch and cloud report into it.
-- Deviations: no worker thread (a task); no back-pressure queue (the socket sink awaits); `webcam_stream_credentials` goes to the webcam module. The cloud dashboard snapshot has every TS section.
+- Cloud transport runs on its own two-worker Tokio pool. The reader and heartbeat watchdog continue independently of the ordered writer. Registry updates and reconnect timers also use this pool. API actions and Ko-fi macros use the main runtime. The cloud dashboard snapshot has every TS section, and `webcam_stream_credentials` goes to the webcam module.
+- REST, WebSocket, and Twitch each have their own two-worker pool. REST and WebSocket connections can run across workers. Twitch retains one ordered EventSub reader while chatter refresh, reward sync, and ordered event dispatch run as separate session tasks.
 
 ## Audio (`src/audio/`)
 - `mod.rs`: state (`streambot-audio.json`, `streambot-audio-presets.json` next to the settings), volume math, `set_volume`, link volumes, per-link control, outputs, linking, presets, startup (`init`), notifies `notify_audio_update|outputs_update|presets_update`.

@@ -216,28 +216,45 @@ fn affiliate_or_partner(client: &TwitchClient) -> bool {
 }
 
 /// Connects EventSub for the primary channel until the worker drops this session.
-pub async fn run(client: &TwitchClient) {
+pub async fn run(client: std::sync::Arc<TwitchClient>) {
     let Some(broadcaster) = client.primary_channel_id().map(str::to_owned) else {
         log::warn("no primary Twitch channel; skipping EventSub");
         return;
     };
-    if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
+    if let Err(error) = data::update_all(&client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
     sub_months::init().await;
-    permissions::register(client).await;
-    crate::category::init(Some(client)).await;
+    permissions::register(&client).await;
+    crate::category::init(Some(&client)).await;
     crate::overlay::theme::fetch().await;
     crate::overlay::theme::push();
-    let monetized = affiliate_or_partner(client);
+    let monetized = affiliate_or_partner(&client);
     crate::events::register_twitch_entries(monetized);
-    // Keep initial rewards sync within the session so a new control account cancels it.
-    let reward_sync = async { if monetized { super::channel_points::sync().await; } };
+    // Dropping the session also cancels all its workers on reauthorization.
+    let mut tasks = tokio::task::JoinSet::new();
     let (events, mut received) = mpsc::unbounded_channel();
-    let dispatching = async { while let Some(notification) = received.recv().await { dispatch(notification); } };
-    tokio::select! {
-        _ = eventsub::run(client, subscriptions(&broadcaster, &client.control_user_id, monetized), events) => {}
-        _ = dispatching => {}
-        _ = async { tokio::join!(reward_sync, super::user_list::keep_fresh()); } => {}
+    let subscriptions = subscriptions(&broadcaster, &client.control_user_id, monetized);
+    let active_client = client.clone();
+    tasks.spawn(async move {
+        while let Some(notification) = received.recv().await {
+            if !super::is_current(&active_client) { break; }
+            dispatch(notification);
+        }
+    });
+    tasks.spawn(super::user_list::keep_fresh());
+    if monetized {
+        // A completed rewards sync should leave the session running.
+        tasks.spawn(async {
+            super::channel_points::sync().await;
+            std::future::pending::<()>().await;
+        });
     }
+    tokio::select! {
+        _ = eventsub::run(&client, subscriptions, events) => {}
+        result = tasks.join_next() => {
+            if let Some(Err(error)) = result { log::warn(&format!("Twitch session worker failed: {error}")); }
+        }
+    }
+    tasks.shutdown().await;
 }
 
 /// The event that handles a notification: its kind, and for chat notifications its `notice_type`.

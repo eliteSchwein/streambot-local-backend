@@ -166,13 +166,17 @@ impl Registry {
     /// get exactly this payload every time and new subscribers do not get it replayed.
     pub fn notify(&self, method: &str, data: Value) {
         let event = !is_stateful(method);
+        let update = Update { method: method.to_owned(), data, event };
         if event {
             self.events.lock().unwrap().insert(method.to_owned());
+            let _ = self.tx.send(update);
         } else {
-            // Save authoritative full state; do not clear it when a websocket disconnects.
-            self.snapshots.lock().unwrap().insert(state_key(method, &data), data.clone());
+            // Publish while holding the snapshot lock so two worker threads
+            // cannot broadcast concurrent updates in the opposite order.
+            let mut snapshots = self.snapshots.lock().unwrap();
+            snapshots.insert(state_key(method, &update.data), update.data.clone());
+            let _ = self.tx.send(update);
         }
-        let _ = self.tx.send(Update { method: method.to_owned(), data, event });
     }
     pub fn snapshot(&self, method: &str) -> Option<Value> {
         self.snapshots.lock().unwrap().get(method).cloned()

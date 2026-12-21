@@ -92,7 +92,7 @@ fn publish_connection(state: serde_json::Value) {
 
 fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudConfig,
               mut stop: oneshot::Receiver<()>, mut authorization: watch::Receiver<()>) -> io::Result<()> {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let runtime = crate::internal::runtime::network_pool("streambot-twitch-worker")?;
     runtime.block_on(async move {
         loop {
             publish_connection(serde_json::json!({"state":"connecting","connected":false}));
@@ -102,7 +102,7 @@ fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudCo
                 ).await);
                 set_client(Some(client.clone()));
                 publish_connection(serde_json::json!({"state":"connected","connected":true}));
-                events::run(&client).await;
+                events::run(client).await;
             };
             let reconnect = tokio::select! {
                 biased;
