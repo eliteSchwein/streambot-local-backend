@@ -64,6 +64,7 @@ pub fn register_apis() -> Result<(), String> {
     macro_task::register_task();
     channel_points::api::register_task();
     channel_points::api::register_apis()?;
+    users::register_apis()?;
     moderation::register_apis()
 }
 

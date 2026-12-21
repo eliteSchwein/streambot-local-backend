@@ -169,6 +169,37 @@ pub async fn get_user_info(client: &TwitchClient, login_or_id: &str) -> Result<O
     })))
 }
 
+/// Fetch only the avatar URLs needed by a visible page of users.
+async fn profile_images(data: &Value) -> Result<Value> {
+    let Some(ids) = data["ids"].as_array() else { bail!("ids must be an array") };
+    if ids.len() > 100 { bail!("at most 100 user IDs are allowed") }
+
+    let mut ids: Vec<_> = ids.iter().filter_map(Value::as_str)
+        .filter(|id| !id.is_empty() && id.len() <= 32 && id.bytes().all(|byte| byte.is_ascii_digit()))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() { return Ok(json!({"avatars": {}})) }
+
+    let Some(client) = super::client() else { bail!("twitch is not connected") };
+    let query: Vec<_> = ids.into_iter().map(|id| ("id", id)).collect();
+    let response = client.helix(reqwest::Method::GET, "users", &query, None).await?;
+    let avatars: Map<String, Value> = response["data"].as_array().into_iter().flatten()
+        .filter_map(|user| {
+            let id = user["id"].as_str()?;
+            let url = user["profile_image_url"].as_str().filter(|url| !url.is_empty())?;
+            Some((id.to_owned(), json!(url)))
+        }).collect();
+    Ok(json!({"avatars": avatars}))
+}
+
+pub(super) fn register_apis() -> Result<(), String> {
+    use crate::{abstracts::api::FnApi, server::apis::register};
+    register(FnApi::post("twitch/profile-images", "twitch_profile_images", |data| async move {
+        profile_images(&data).await.unwrap_or_else(|error| json!({"error": true, "message": error.to_string()}))
+    }))
+}
+
 // --- ${user} / ${gifter} (TwitchUserVariableHelper) ---------------------------------
 
 /// Root name -> the id fields that identify that user in event/command/channel point payloads, in order.
@@ -251,6 +282,15 @@ pub fn add_example_user_variables(payload: &mut Map<String, Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn profile_images_reject_oversized_batches_and_skip_empty_queries() {
+        assert!(profile_images(&json!({"ids": vec!["1"; 101]})).await.is_err());
+        assert_eq!(
+            profile_images(&json!({"ids": ["", "not-an-id", null]})).await.unwrap(),
+            json!({"avatars": {}}),
+        );
+    }
 
     fn map(value: Value) -> Map<String, Value> { value.as_object().unwrap().clone() }
 
