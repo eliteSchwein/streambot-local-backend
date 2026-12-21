@@ -165,12 +165,16 @@ fn set_manager(name: &str, value: Map<String, Value>) { state().managers.insert(
 fn updating(name: &str) -> bool { manager_state(name).is_some_and(|manager| manager.get("updating") == Some(&json!(true))) }
 
 fn set_progress(name: &str, progress: Progress) {
-    {
+    let (stage_changed, first_message) = {
         let mut state = state();
         let Some(manager) = state.managers.get_mut(name).filter(|manager| manager["updating"] == json!(true)) else { return };
+        let current = manager.get("progress");
+        let stage_changed = current.and_then(|progress| progress.get("stage")).and_then(Value::as_str) != Some(progress.stage);
+        let first_message = progress.message.is_some() && current.and_then(|progress| progress.get("message")).and_then(Value::as_str).is_none();
         manager["progress"] = progress.to_value();
-    }
-    emit_throttled();
+        (stage_changed, first_message)
+    };
+    if stage_changed || first_message { emit(); } else { emit_throttled(); }
 }
 
 fn progress_callback(name: &str) -> ProgressCallback {
@@ -819,6 +823,96 @@ mod tests {
         runner::set_runner(None);
         let _ = std::fs::remove_dir_all(&home);
         reset();
+    }
+
+    #[tokio::test]
+    async fn an_apt_manager_broadcasts_progress_before_the_update_finishes() {
+        let _serial = SERIAL.lock().await;
+        reset();
+        let home = temp_home();
+        let runner: Runner = Arc::new(|command| Box::pin(async move {
+            let line = format!("{} {}", command.program, command.args.join(" "));
+            if line.contains("apt-get install") {
+                if let Some(on_line) = &command.on_line { on_line("pmstatus:streambot-touch:50.0:Unpacking streambot-touch", false); }
+                tokio::time::sleep(Duration::from_millis(350)).await;
+                Ok(String::new())
+            } else if line.contains("apt-cache policy streambot-touch") {
+                Ok("  Installed: 1.1\n  Candidate: 1.1\n".to_owned())
+            } else if line.contains("systemctl restart") {
+                Ok(String::new())
+            } else {
+                Err(format!("fake: unexpected {line}"))
+            }
+        }));
+        runner::set_runner(Some(runner));
+        let mut updates = registry::get().subscribe();
+        let update = tokio::spawn(update_manager("touch"));
+        let progress = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let update = updates.recv().await.unwrap();
+                if update.method == "notify_update_manager" && update.data["touch"]["progress"]["stage"] == json!("installing") {
+                    break update.data["touch"]["progress"].clone();
+                }
+            }
+        }).await.unwrap();
+        assert_eq!(progress["percent"], json!(70));
+        update.await.unwrap().unwrap();
+        runner::set_runner(None);
+        reset();
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[tokio::test]
+    async fn the_admin_git_manager_emits_progress_for_a_quick_pull() {
+        let _serial = SERIAL.lock().await;
+        reset();
+        let home = temp_home();
+        let repository = home.join(".local/share/streambot/stream-overlord-admin");
+        std::fs::create_dir_all(repository.join(".git")).unwrap();
+        let runner: Runner = Arc::new(|command| Box::pin(async move {
+            let line = format!("{} {}", command.program, command.args.join(" "));
+            if line.contains("pull --ff-only --progress") {
+                if let Some(on_line) = &command.on_line {
+                    on_line("remote: Counting objects: 100% (4/4), done.", true);
+                    on_line("Receiving objects:  50% (2/4), 1.2 KiB | 1.2 MiB/s", true);
+                }
+                Ok(String::new())
+            } else if line.contains("remote get-url origin") {
+                Ok("https://github.com/eliteSchwein/streambot-local-admin-frontend.git".into())
+            } else if line.contains("fetch --quiet --prune") {
+                Ok(String::new())
+            } else if line.contains("rev-parse HEAD") {
+                Ok("1234567890abcdef".into())
+            } else if line.contains("rev-parse @{u}") {
+                Ok("abcdef1234567890".into())
+            } else if line.contains("describe --tags --always --dirty") {
+                Ok("v1.0.0".into())
+            } else if line.contains("describe --tags --always abcdef1234567890") {
+                Ok("v1.1.0".into())
+            } else {
+                Err(format!("fake: unexpected {line}"))
+            }
+        }));
+        runner::set_runner(Some(runner));
+        let mut updates = registry::get().subscribe();
+        let update = tokio::spawn(update_manager("admin"));
+        let progress = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let update = updates.recv().await.unwrap();
+                if update.method == "notify_update_manager"
+                    && update.data["admin"]["progress"]["stage"] == json!("pulling")
+                    && update.data["admin"]["progress"]["message"].is_string()
+                {
+                    break update.data["admin"]["progress"].clone();
+                }
+            }
+        }).await.unwrap();
+        assert_eq!(progress["percent"].as_f64(), Some(4.5));
+        assert_eq!(progress["message"], json!("remote: Counting objects: 100% (4/4)"));
+        update.await.unwrap().unwrap();
+        runner::set_runner(None);
+        reset();
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[tokio::test]

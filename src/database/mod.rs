@@ -125,14 +125,23 @@ pub fn api_error(error: &anyhow::Error, fallback: &str) -> Value {
 
 // ---- connecting -----------------------------------------------------------------------------
 
-/// The connection settings of `integrations.json` (TS `getPostgresIntegration`).
+/// Integration settings override the optional `[database]` values from `.env`.
 async fn pool_config() -> (Config, String) {
     let stored = integrations::postgres().await;
-    let text = |key: &str, fallback: &str| stored.get(key).filter(|v| !v.is_null()).map_or(fallback.to_owned(), crate::macros::js::to_string);
-    let user = Some(text("user", "")).filter(|user| !user.is_empty()).or_else(|| std::env::var("USER").ok().or_else(|| std::env::var("LOGNAME").ok())).unwrap_or_else(|| "postgres".to_owned());
+    let file_settings = crate::config::try_get().and_then(|config| config.section("database"));
+    pool_config_from(&stored, file_settings)
+}
+
+fn pool_config_from(stored: &Value, file_settings: Option<&std::collections::BTreeMap<String, String>>) -> (Config, String) {
+    let file_value = |key: &str| file_settings.and_then(|settings| settings.get(key)).filter(|value| !value.is_empty()).cloned();
+    let text = |key: &str, fallback: &str| stored.get(key).filter(|v| !v.is_null()).map_or_else(|| file_value(key).unwrap_or_else(|| fallback.to_owned()), crate::macros::js::to_string);
+    let user = stored.get("user").filter(|value| !value.is_null()).map(crate::macros::js::to_string).filter(|user| !user.is_empty())
+        .or_else(|| file_value("user")).or_else(|| std::env::var("USER").ok().or_else(|| std::env::var("LOGNAME").ok())).unwrap_or_else(|| "postgres".to_owned());
     let mut config = Config::new();
     config.host = Some(text("host", "/var/run/postgresql"));
-    config.port = Some(stored.get("port").map(crate::macros::js::to_number).filter(|port| port.is_finite() && *port > 0.0).map_or(5432, |port| port as u16));
+    let port = stored.get("port").map(crate::macros::js::to_number).filter(|port| port.is_finite() && *port > 0.0).map(|port| port as u16)
+        .or_else(|| file_value("port").and_then(|port| port.parse::<u16>().ok()).filter(|port| *port > 0)).unwrap_or(5432);
+    config.port = Some(port);
     config.dbname = Some(text("database", "streambot"));
     config.user = Some(user.clone());
     config.password = Some(text("password", "")).filter(|password| !password.is_empty());
@@ -254,5 +263,27 @@ mod tests {
     #[test]
     fn timestamps_are_js_iso_strings() {
         assert_eq!(timestamp(DateTime::from_timestamp_millis(1_700_000_000_123).unwrap()), json!("2023-11-14T22:13:20.123Z"));
+    }
+
+    #[test]
+    fn database_env_settings_are_used_unless_an_integration_value_exists() {
+        let file_settings = std::collections::BTreeMap::from([
+            ("host".to_owned(), "db.example.test".to_owned()),
+            ("port".to_owned(), "5433".to_owned()),
+            ("database".to_owned(), "streambot_dev".to_owned()),
+            ("user".to_owned(), "streambot".to_owned()),
+            ("password".to_owned(), "secret".to_owned()),
+        ]);
+
+        let (config, user) = pool_config_from(&json!({}), Some(&file_settings));
+        assert_eq!(config.host.as_deref(), Some("db.example.test"));
+        assert_eq!(config.port, Some(5433));
+        assert_eq!(config.dbname.as_deref(), Some("streambot_dev"));
+        assert_eq!(user, "streambot");
+        assert_eq!(config.password.as_deref(), Some("secret"));
+
+        let (config, user) = pool_config_from(&json!({"host": "db.integration.test"}), Some(&file_settings));
+        assert_eq!(config.host.as_deref(), Some("db.integration.test"));
+        assert_eq!(user, "streambot");
     }
 }
