@@ -18,12 +18,14 @@ const HEARTBEAT_WATCHDOG_INTERVAL: Duration = Duration::from_secs(10);
 const HEARTBEAT_STALE_AFTER: Duration = Duration::from_secs(30);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const DASHBOARD_VERSION: i64 = 2;
+const STARTUP_METHOD: &str = "notify_startup_update";
 
 const FORWARDED_METHODS: &[&str] = &[
     "notify_music_update", "notify_playlist_update", "notify_giveaway_update", "notify_interaction", "notify_interaction_queue", "notify_auto_macros_update",
     "notify_macro_update", "notify_channel_point_update", "notify_rotating_scene_update", "notify_rotating_scene_runtime_update", "notify_audio_update",
     "notify_audio_outputs_update", "notify_audio_presets_update", "notify_obs_scene_update", "notify_obs_scene_update_named", "notify_obs_audio_update",
     "notify_obs_audio_update_named", "notify_yolobox_update", "notify_connection_update", "notify_song_request_update", "notify_twitch_user_list",
+    STARTUP_METHOD,
 ];
 const OBS_METHODS: &[&str] = &["notify_obs_scene_update", "notify_obs_scene_update_named", "notify_obs_audio_update", "notify_obs_audio_update_named"];
 
@@ -467,6 +469,17 @@ fn remote_obs_state() -> Value {
 /// TS `handleLocalUpdate`: remembers the newest state and forwards what changed.
 fn handle_local_update(method: &str, data: &Value) {
     if !method.starts_with("notify_") || !FORWARDED_METHODS.contains(&method) { return; }
+    if method == STARTUP_METHOD {
+        let mut state = state();
+        if !state.open { return; }
+        let startup = crate::status();
+        if state.last_sent.get(method) == Some(&startup) { return; }
+        if let Some(out) = &state.out {
+            let _ = out.send(json!({"type": "update", "method": method, "data": startup}));
+        }
+        state.last_sent.insert(method.to_owned(), startup);
+        return;
+    }
     let (method, data) = if OBS_METHODS.contains(&method) { ("notify_obs_update", remote_obs_state()) } else { (method, data.clone()) };
     if is_suppressed_update(method) { return; }
 
@@ -539,7 +552,9 @@ pub fn send_snapshot() {
     queue_snapshot(&mut state, dashboard);
 }
 
-fn queue_snapshot(state: &mut State, dashboard: Value) {
+fn queue_snapshot(state: &mut State, mut dashboard: Value) {
+    let startup = crate::status();
+    dashboard[STARTUP_METHOD] = startup.clone();
     let mut status: Map<String, Value> = state.last_state.iter().map(|(method, data)| (method.clone(), data.clone())).collect();
     status.insert("game".into(), crate::overlay::theme::game_info());
     if let Some(music) = dashboard.get("music") { status.insert("music".into(), music.clone()); }
@@ -549,6 +564,7 @@ fn queue_snapshot(state: &mut State, dashboard: Value) {
     }}));
     if let Some(out) = state.out.as_ref() { let _ = out.send(payload); }
     state.last_sent = state.last_state.clone();
+    state.last_sent.insert(STARTUP_METHOD.into(), startup);
 }
 
 /// TS `syncModerators`: the cloud decides who may send actions.
@@ -784,12 +800,22 @@ mod tests {
         assert_eq!(snapshot["type"], "snapshot");
         assert_eq!(snapshot["data"]["dashboard"]["version"], DASHBOARD_VERSION);
         assert!(snapshot["data"]["status"]["connections"]["cloud"]["connected"].is_boolean());
+        assert!(snapshot["data"]["dashboard"][STARTUP_METHOD]["ready"].is_boolean());
+        assert!(snapshot["data"]["dashboard"][STARTUP_METHOD]["dashboard_ready"].is_boolean());
+        assert!(snapshot["data"]["dashboard"][STARTUP_METHOD]["components"].is_array());
         assert!(snapshot["data"]["dashboard"].get("notify_bootup_stage").is_none());
 
         let ping = vec![1, 2, 3];
         cloud.send(Message::Ping(ping.clone().into())).await.unwrap();
         let pong = tokio::time::timeout(Duration::from_secs(5), cloud.next()).await.unwrap().unwrap().unwrap();
         assert_eq!(pong, Message::Pong(ping.into()));
+
+        crate::internal::state::loading("cloud_transport_test");
+        handle_local_update(STARTUP_METHOD, &Value::Null);
+        let startup = next(&mut cloud).await;
+        assert_eq!(startup["method"], STARTUP_METHOD);
+        assert!(startup["data"]["components"].as_array().unwrap().iter()
+            .any(|component| component["id"] == "cloud_transport_test" && component["state"] == "loading"));
 
         send_action_result(generation - 1, json!({"request_id": "stale"}));
         cloud.send(Message::text(json!({"type": "action", "request_id": "r1", "section": "nothing", "action": "no_such_method", "requested_by": {"login": "mod"}}).to_string())).await.unwrap();
