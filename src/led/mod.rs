@@ -1,4 +1,4 @@
-//! LEDs: WLED lamps (`wled.rs`) and NeoPixel strips behind a root daemon (`neopixel.rs`).
+//! LEDs: WLED lamps and native NeoPixel strip control.
 pub mod neopixel;
 pub mod wled;
 

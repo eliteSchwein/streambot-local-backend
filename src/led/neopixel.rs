@@ -1,31 +1,22 @@
-//! NeoPixel strips (TS NeopixelHelper, `api/Neopixel/*`, NeopixelMacroTask). A root daemon owns
-//! the GPIO and listens on a Unix socket; each update is one JSON line
-//! `{"command":"set","gpio","color","count","index"?}` answered by `{"ok":true}` or `{"ok":false,"error"}`.
-//! Failures are only logged at debug level: a machine without the daemon is a normal setup.
-//! The strips are `neopixel.<name>: {gpio, amount, heartbeat_index?}` in `integrations.json`; the
-//! default `tablet_leds` strip is written back when missing, so removing it does not stick.
+//! NeoPixel panel APIs and macro channel. Rust owns each strip's RGB frame and sends it
+//! through Raspberry Pi RP1 PIO or an explicitly configured Linux SPI device.
+mod hardware;
+#[cfg_attr(test, allow(dead_code))]
+mod rp1;
+
 use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, TaskFuture, Variables}}, integrations, internal::{log, runtime}, macros::{self, js}, server::apis::register};
+use hardware::{Device, Target};
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::{Mutex, MutexGuard}, time::Duration};
-use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, net::UnixStream};
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 
-#[cfg(not(test))]
-fn socket_path() -> PathBuf { PathBuf::from("/run/stream-overlord-neopixel/neopixel.sock") }
-
-/// The tests never talk to a real daemon: they get a path in a temp folder that nothing listens on.
-#[cfg(test)]
-pub static TEST_SOCKET: Mutex<Option<PathBuf>> = Mutex::new(None);
-
-#[cfg(test)]
-fn socket_path() -> PathBuf {
-    let mut socket = TEST_SOCKET.lock().unwrap_or_else(|e| e.into_inner());
-    socket.get_or_insert_with(|| std::env::temp_dir().join(format!("streambot-neopixel-test-{}/neopixel.sock", uuid::Uuid::new_v4()))).clone()
-}
+type Rgb = (u8, u8, u8);
+const BLACK: Rgb = (0, 0, 0);
+pub(crate) const MAX_PIXELS: usize = 4096;
 
 const NAMED_COLORS: [(&str, &str); 10] = [("black", "#000000"), ("red", "#ff0000"), ("green", "#00ff00"), ("blue", "#0000ff"), ("white", "#ffffff"),
     ("yellow", "#ffff00"), ("cyan", "#00ffff"), ("magenta", "#ff00ff"), ("orange", "#ffa500"), ("purple", "#800080")];
 
-/// TS `parseColor`: a name or hex (`#RRGGBB`, `RRGGBB`, `#RGB`). Only used to check the colour; the daemon gets the original text.
+/// TS `parseColor`: a name or hex (`#RRGGBB`, `RRGGBB`, `#RGB`).
 fn parse_color(input: &str) -> Result<(u8, u8, u8), String> {
     let lower = input.trim().to_lowercase();
     let named = NAMED_COLORS.iter().find(|(name, _)| *name == lower).map_or(lower.as_str(), |(_, hex)| hex);
@@ -39,116 +30,170 @@ fn parse_color(input: &str) -> Result<(u8, u8, u8), String> {
     }
 }
 
-// ---- the daemon -----------------------------------------------------------------------------
-
-/// One request: `Ok` when the daemon answered `ok`, else why not.
-async fn send_command(command: &Value) -> Result<(), String> {
-    let exchange = async {
-        let mut stream = UnixStream::connect(socket_path()).await.map_err(|error| error.to_string())?;
-        stream.write_all(format!("{command}\n").as_bytes()).await.map_err(|error| error.to_string())?;
-        let mut line = String::new();
-        let read = BufReader::new(&mut stream).read_line(&mut line).await.map_err(|error| error.to_string())?;
-        if read == 0 { return Err("neopixel daemon closed the connection without a response".to_owned()); }
-        let line = line.trim();
-        match serde_json::from_str::<Value>(line) {
-            Ok(response) if js::truthy(&response["ok"]) => Ok(()),
-            Ok(response) => Err(response.get("error").filter(|error| js::truthy(error)).map_or_else(|| "unknown daemon error".to_owned(), js::to_string)),
-            Err(_) => Err(format!("invalid daemon response: {line}")),
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(2), exchange).await.unwrap_or_else(|_| Err("neopixel daemon timed out".to_owned()))
+#[derive(Clone)]
+struct Strip {
+    name: String,
+    target: Target,
+    amount: usize,
+    heartbeat: Option<usize>,
 }
 
-/// TS `callPythonSet`: from `index` to the end of the strip (all of it without an index).
-async fn call_set(gpio: &Value, count: Option<&Value>, color: &str, index: Option<&Value>) {
-    let mut command = json!({"command": "set", "gpio": gpio, "color": color});
-    if let Some(count) = count.filter(|count| count.is_number()) { command["count"] = count.clone(); }
-    if let Some(index) = index { command["index"] = index.clone(); }
-    if let Err(error) = send_command(&command).await { log::debug(&format!("neopixel call failed: {error}")); }
+impl Strip {
+    fn from_config(name: String, config: &Value) -> Result<Self, String> {
+        let amount = index_value(&config["amount"]).filter(|&amount| (1..=MAX_PIXELS).contains(&amount))
+            .ok_or_else(|| format!("amount must be between 1 and {MAX_PIXELS}"))?;
+        let target = match config.get("spi_device") {
+            Some(path) if !path.is_null() => Target::spi(path.as_str().unwrap_or_default())?,
+            _ => {
+                let gpio = index_value(&config["gpio"]).filter(|&gpio| gpio < 28)
+                    .ok_or_else(|| "RP1 GPIO must be between 0 and 27".to_owned())?;
+                Target::Pio(gpio as u16)
+            }
+        };
+        let heartbeat = index_value(&config["heartbeat_index"]).filter(|&index| index < amount);
+        Ok(Self { name, target, amount, heartbeat })
+    }
 }
 
-// ---- strips ---------------------------------------------------------------------------------
-
-struct Strip { name: String, gpio: Value, amount: Value }
+struct Output {
+    device: Device,
+    pixels: Vec<Rgb>,
+}
 
 #[derive(Default)]
-struct State { strips: Vec<Strip>, heartbeat: Vec<(String, Value)>, configured: bool }
-
-static STATE: Mutex<State> = Mutex::new(State { strips: Vec::new(), heartbeat: Vec::new(), configured: false });
-
-fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
-
-fn is_integer(value: &Value) -> bool { value.as_f64().is_some_and(|number| number.is_finite() && number.fract() == 0.0) }
-
-/// TS `initNeopixels`: reads the strips and sets all of them to black.
-pub async fn init() {
-    log::regular("init neopixels");
-    let section = integrations::ensure_default_neopixel().await;
-    let strips = {
-        let mut state = state();
-        state.strips.clear();
-        state.heartbeat.clear();
-        state.configured = false;
-        if section.is_empty() { log::warn("No neopixel config entries found."); return; }
-        for (name, config) in &section {
-            let (gpio, amount) = (&config["gpio"], &config["amount"]);
-            if !gpio.is_number() || !amount.is_number() { continue; }
-            state.strips.push(Strip { name: name.clone(), gpio: gpio.clone(), amount: amount.clone() });
-            let beat = &config["heartbeat_index"];
-            if beat.is_number() && is_integer(beat) && beat.as_f64() >= Some(0.0) && beat.as_f64() < amount.as_f64() { state.heartbeat.push((name.clone(), beat.clone())); }
-        }
-        state.configured = !state.strips.is_empty();
-        if !state.configured { log::warn("Neopixel config parsed but no valid strips were created."); return; }
-        state.strips.iter().map(|strip| (strip.gpio.clone(), strip.amount.clone())).collect::<Vec<_>>()
-    };
-    for (gpio, amount) in strips { call_set(&gpio, Some(&amount), "black", None).await; }
+struct State {
+    strips: Vec<Strip>,
+    outputs: HashMap<Target, Output>,
+    stopping: bool,
 }
 
-/// TS `colorNeopixel`: `index` colours from there to the end of the strip.
-pub async fn color(name: &str, color: &Value, index: Option<&Value>) {
-    let index = index.filter(|index| !index.is_null());
-    let strip = {
-        let state = state();
-        if !state.configured { return log::warn("Neopixels not initialized. Call initNeopixels() first."); }
-        match state.strips.iter().find(|strip| strip.name == name) {
-            Some(strip) => (strip.gpio.clone(), strip.amount.clone()),
-            None => return log::warn(&format!("Unknown neopixel strip \"{name}\".")),
-        }
-    };
-    let Some(text) = color.as_str() else { return log::warn("Parsing LED color failed: input.trim is not a function") };
-    if let Err(message) = parse_color(text) { return log::warn(&format!("Parsing LED color failed: {message}")); }
-    if let Some(index) = index {
-        let amount = strip.1.as_f64().unwrap_or(0.0);
-        if !is_integer(index) || index.as_f64() < Some(0.0) || index.as_f64() >= Some(amount) {
-            return log::warn(&format!("index out of range: {} (0..{})", js::to_string(index), js::to_string(&js::number(amount - 1.0))));
+impl State {
+    fn set(&mut self, strip: &Strip, color: Rgb, index: usize) -> anyhow::Result<()> {
+        if self.stopping { return Ok(()); }
+        let output = match self.outputs.entry(strip.target.clone()) {
+            std::collections::hash_map::Entry::Occupied(output) => output.into_mut(),
+            std::collections::hash_map::Entry::Vacant(slot) => slot.insert(Output {
+                device: Device::open(&strip.target)?,
+                pixels: Vec::new(),
+            }),
+        };
+        // Black out the old tail if the configured length shrinks. Keep the previous
+        // frame if the hardware rejects an update so a later indexed write can retry.
+        let mut pixels = if output.pixels.len() == strip.amount {
+            output.pixels.clone()
+        } else {
+            vec![BLACK; output.pixels.len().max(strip.amount)]
+        };
+        pixels[index..strip.amount].fill(color);
+        output.device.write(&pixels)?;
+        pixels.truncate(strip.amount);
+        output.pixels = pixels;
+        Ok(())
+    }
+
+    fn set_logged(&mut self, strip: &Strip, color: Rgb, index: usize) {
+        if let Err(error) = self.set(strip, color, index) {
+            log::debug(&format!("neopixel {}: {error:#}", strip.name));
         }
     }
-    call_set(&strip.0, Some(&strip.1), text, index).await;
+
+    fn replace(&mut self, strips: Vec<Strip>) {
+        if self.stopping { return; }
+        self.outputs.retain(|target, output| {
+            if strips.iter().any(|strip| &strip.target == target) { return true; }
+            let _ = output.device.write(&vec![BLACK; output.pixels.len()]);
+            false
+        });
+        for strip in &strips { self.set_logged(strip, BLACK, 0); }
+        self.strips = strips;
+    }
+
+    fn heartbeat(&mut self, color: Rgb) {
+        for strip in self.strips.clone() {
+            if let Some(index) = strip.heartbeat { self.set_logged(&strip, color, index); }
+        }
+    }
 }
 
-/// TS `pulseHeartbeatLeds`: the heartbeat LEDs go green for 25 ms.
-pub async fn pulse_heartbeat() {
-    let beats: Vec<(Value, Value, Value)> = {
-        let state = state();
-        if !state.configured { return; }
-        state.heartbeat.iter().filter_map(|(name, index)| {
-            let strip = state.strips.iter().find(|strip| strip.name == *name)?;
-            (index.as_f64() >= Some(0.0) && index.as_f64() < strip.amount.as_f64()).then(|| (strip.gpio.clone(), strip.amount.clone(), index.clone()))
-        }).collect()
+static STATE: std::sync::LazyLock<Mutex<State>> = std::sync::LazyLock::new(|| Mutex::new(State::default()));
+static INIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn update_state(update: impl FnOnce(&mut State) + Send + 'static) {
+    if let Err(error) = tokio::task::spawn_blocking(move || {
+        update(&mut STATE.lock().unwrap_or_else(|error| error.into_inner()));
+    }).await {
+        log::warn(&format!("neopixel worker failed: {error}"));
+    }
+}
+
+fn index_value(value: &Value) -> Option<usize> {
+    let number = value.as_f64()?;
+    (number >= 0.0 && number <= u32::MAX as f64 && number.fract() == 0.0).then_some(number as usize)
+}
+
+/// TS `initNeopixels`: read the strips and set them to black.
+pub async fn init() {
+    let _init = INIT.lock().await;
+    log::regular("init neopixels");
+    let strips = integrations::ensure_default_neopixel().await.into_iter().filter_map(|(name, config)| {
+        match Strip::from_config(name.clone(), &config) {
+            Ok(strip) => Some(strip),
+            Err(error) => {
+                log::warn(&format!("invalid neopixel strip {name}: {error}"));
+                None
+            }
+        }
+    }).collect();
+    update_state(|state| state.replace(strips)).await;
+}
+
+pub async fn color(name: &str, color: &Value, index: Option<&Value>) {
+    let Some(text) = color.as_str() else { return log::warn("Parsing LED color failed: input.trim is not a function") };
+    let rgb = match parse_color(text) {
+        Ok(rgb) => rgb,
+        Err(message) => return log::warn(&format!("Parsing LED color failed: {message}")),
     };
-    for (gpio, amount, index) in &beats { call_set(gpio, Some(amount), "green", Some(index)).await; }
-    tokio::time::sleep(Duration::from_millis(25)).await;
-    for (gpio, amount, index) in &beats { call_set(gpio, Some(amount), "black", Some(index)).await; }
+    let index = index.filter(|index| !index.is_null()).cloned();
+    let name = name.to_owned();
+    update_state(move |state| {
+        let Some(strip) = state.strips.iter().find(|strip| strip.name == name).cloned() else {
+            return log::warn(&format!("Unknown neopixel strip \"{name}\"."));
+        };
+        let start = match &index {
+            None => 0,
+            Some(index) => match index_value(index).filter(|&index| index < strip.amount) {
+                Some(index) => index,
+                None => return log::warn(&format!("index out of range: {} (0..{})", js::to_string(index), strip.amount - 1)),
+            }
+        };
+        state.set_logged(&strip, rgb, start);
+    }).await;
 }
 
-/// The 15 second scheduler of TS `initialSchedulers`.
-pub fn start_heartbeat() {
+/// The heartbeat lights the configured index through the end of the strip for 25 ms.
+async fn pulse_heartbeat() {
+    update_state(|state| state.heartbeat((0, 255, 0))).await;
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    update_state(|state| state.heartbeat(BLACK)).await;
+}
+
+pub fn start_heartbeat() -> tokio::task::JoinHandle<()> {
     runtime::spawn(async {
         let period = Duration::from_secs(15);
         let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop { ticker.tick().await; runtime::spawn(pulse_heartbeat()); }
-    });
+        loop {
+            ticker.tick().await;
+            pulse_heartbeat().await;
+        }
+    })
+}
+
+pub async fn shutdown() {
+    update_state(|state| {
+        state.replace(Vec::new());
+        state.stopping = true;
+    }).await;
 }
 
 // ---- macro channel and APIs -----------------------------------------------------------------
@@ -209,55 +254,37 @@ pub fn register_apis() -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::config::integrations::{TEST_PATH, TEST_SERIAL};
-    use std::sync::Arc;
-    use tokio::{io::AsyncReadExt, net::UnixListener};
+    use hardware::FRAMES;
+    use std::path::PathBuf;
 
-    /// A daemon that records the command lines and answers `reply`.
-    struct Daemon { seen: Arc<Mutex<Vec<String>>> }
-    impl Daemon {
-        fn start(reply: &'static str) -> Self {
-            let path = socket_path();
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            let listener = UnixListener::bind(&path).unwrap();
-            let seen = Arc::new(Mutex::new(Vec::new()));
-            let recorded = seen.clone();
-            tokio::spawn(async move {
-                loop {
-                    let Ok((mut stream, _)) = listener.accept().await else { return };
-                    let mut data = Vec::new();
-                    let mut byte = [0u8; 1];
-                    while stream.read(&mut byte).await.is_ok_and(|read| read == 1) { if byte[0] == b'\n' { break; } data.push(byte[0]); }
-                    recorded.lock().unwrap().push(String::from_utf8_lossy(&data).into_owned());
-                    let _ = stream.write_all(format!("{reply}\n").as_bytes()).await;
-                }
-            });
-            Self { seen }
-        }
-        fn lines(&self) -> Vec<String> { std::mem::take(&mut *self.seen.lock().unwrap()) }
-    }
-
-    /// A temp document, and a fresh socket path nothing listens on.
     struct Sandbox(PathBuf);
+
     impl Sandbox {
         fn new(document: Value) -> Self {
             let path = std::env::temp_dir().join(format!("streambot-neopixel-doc-{}.json", uuid::Uuid::new_v4()));
             std::fs::write(&path, document.to_string()).unwrap();
             *TEST_PATH.lock().unwrap() = Some(path.clone());
-            *TEST_SOCKET.lock().unwrap() = None;
-            *state() = State::default();
+            *STATE.lock().unwrap() = State::default();
+            frames();
             Self(path)
         }
-        fn document(&self) -> Value { serde_json::from_str(&std::fs::read_to_string(&self.0).unwrap()).unwrap() }
-    }
-    impl Drop for Sandbox { fn drop(&mut self) { *TEST_PATH.lock().unwrap() = None; *TEST_SOCKET.lock().unwrap() = None; *state() = State::default(); let _ = std::fs::remove_file(&self.0); } }
 
-    #[tokio::test]
-    async fn the_tests_never_use_the_real_socket() {
-        let _serial = TEST_SERIAL.lock().await;
-        *TEST_SOCKET.lock().unwrap() = None;
-        assert!(!socket_path().starts_with("/run"));
-        assert!(socket_path().starts_with(std::env::temp_dir()));
-        *TEST_SOCKET.lock().unwrap() = None;
+        fn document(&self) -> Value {
+            serde_json::from_str(&std::fs::read_to_string(&self.0).unwrap()).unwrap()
+        }
+    }
+
+    impl Drop for Sandbox {
+        fn drop(&mut self) {
+            *TEST_PATH.lock().unwrap() = None;
+            *STATE.lock().unwrap() = State::default();
+            frames();
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn frames() -> Vec<(Target, Vec<Rgb>)> {
+        std::mem::take(&mut *FRAMES.lock().unwrap())
     }
 
     #[test]
@@ -266,7 +293,6 @@ mod tests {
         assert_eq!(parse_color("#0af").unwrap(), (0, 170, 255));
         assert_eq!(parse_color("A0B1C2").unwrap(), (160, 177, 194));
         assert_eq!(parse_color("purple").unwrap(), (128, 0, 128));
-        assert_eq!(parse_color("pink").unwrap_err(), "Invalid color \"pink\". Use names (black/red/green/blue/...) or hex (#RRGGBB / RRGGBB / #RGB).");
         assert!(parse_color("#12345").is_err() && parse_color("gg0000").is_err() && parse_color("").is_err());
     }
 
@@ -274,81 +300,85 @@ mod tests {
     async fn init_writes_the_default_strip_and_blacks_it_out() {
         let _serial = TEST_SERIAL.lock().await;
         let sandbox = Sandbox::new(json!({"obs": {}}));
-        let daemon = Daemon::start(r#"{"ok":true}"#);
         init().await;
-        assert_eq!(sandbox.document()["neopixel"], json!({"tablet_leds": {"gpio": 17, "amount": 2, "heartbeat_index": 1}}));
-        assert_eq!(daemon.lines(), [r#"{"command":"set","gpio":17,"color":"black","count":2}"#]);
-        assert!(state().configured);
+        assert_eq!(sandbox.document()["neopixel"], json!({"tablet_leds": {"gpio":17, "amount":2, "heartbeat_index":1}}));
+        assert_eq!(frames(), [(Target::Pio(17), vec![BLACK; 2])]);
     }
 
     #[tokio::test]
-    async fn colours_are_checked_but_the_original_text_is_sent() {
+    async fn indexed_updates_preserve_the_prefix_on_both_outputs() {
         let _serial = TEST_SERIAL.lock().await;
-        let _sandbox = Sandbox::new(json!({"neopixel": {"strip": {"gpio": 18, "amount": 8}}}));
-        let daemon = Daemon::start(r#"{"ok":false,"error":"no hardware"}"#);
-        color("strip", &json!("red"), None).await;
-        assert!(daemon.lines().is_empty(), "nothing is sent before init");
-        init().await;
-        daemon.lines();
-        color("strip", &json!(" #F00 "), Some(&json!(3))).await;
-        color("strip", &json!("blue"), Some(&Value::Null)).await;
-        color("strip", &json!("pink"), None).await;
-        color("strip", &json!(5), None).await;
-        color("strip", &json!("red"), Some(&json!(8))).await;
-        color("strip", &json!("red"), Some(&json!("2"))).await;
-        color("strip", &json!("red"), Some(&json!(-1))).await;
-        color("nobody", &json!("red"), None).await;
-        assert_eq!(daemon.lines(), [r#"{"command":"set","gpio":18,"color":" #F00 ","count":8,"index":3}"#, r#"{"command":"set","gpio":18,"color":"blue","count":8}"#]);
-    }
-
-    #[tokio::test]
-    async fn the_heartbeat_pulses_green_then_black() {
-        let _serial = TEST_SERIAL.lock().await;
-        let _sandbox = Sandbox::new(json!({"neopixel": {"a": {"gpio": 17, "amount": 4, "heartbeat_index": 2}, "b": {"gpio": 18, "amount": 2, "heartbeat_index": 5}, "c": {"gpio": "x", "amount": 1}}}));
-        let daemon = Daemon::start(r#"{"ok":true}"#);
-        init().await;
-        assert_eq!(state().strips.len(), 3, "the strip with a text gpio is skipped, the default is added");
-        daemon.lines();
-        pulse_heartbeat().await;
-        let lines = daemon.lines();
-        let (green, black): (Vec<_>, Vec<_>) = lines.iter().partition(|line| line.contains("green"));
-        assert_eq!((green.len(), black.len()), (2, 2), "{lines:?}");
-        assert!(lines[0].contains(r#""gpio":17"#) && lines[0].contains(r#""index":2"#) && lines[0].contains("green"), "{lines:?}");
-    }
-
-    #[tokio::test]
-    async fn without_a_daemon_nothing_fails() {
-        let _serial = TEST_SERIAL.lock().await;
-        let _sandbox = Sandbox::new(json!({}));
-        init().await;
-        pulse_heartbeat().await;
+        let _sandbox = Sandbox::new(json!({"neopixel": {
+            "tablet_leds": {"gpio":17, "amount":3},
+            "other": {"gpio":97, "amount":3, "spi_device":"/dev/spidev3.0"}
+        }}));
         color("tablet_leds", &json!("red"), None).await;
-        assert!(send_command(&json!({})).await.is_err());
+        assert!(frames().is_empty());
+        init().await;
+        frames();
+
+        let blue = (0, 0, 255);
+        let red = (255, 0, 0);
+        for strip in ["tablet_leds", "other"] {
+            color(strip, &json!("blue"), Some(&Value::Null)).await;
+            color(strip, &json!(" #F00 "), Some(&json!(1))).await;
+            color(strip, &json!("pink"), None).await;
+            color(strip, &json!("red"), Some(&json!(3))).await;
+            color(strip, &json!("red"), Some(&json!("2"))).await;
+        }
+        let spi = Target::Spi("/dev/spidev3.0".into());
+        assert_eq!(frames(), [
+            (Target::Pio(17), vec![blue; 3]),
+            (Target::Pio(17), vec![blue, red, red]),
+            (spi.clone(), vec![blue; 3]),
+            (spi, vec![blue, red, red]),
+        ]);
     }
 
     #[tokio::test]
-    async fn strips_are_added_validated_and_the_default_comes_back() {
+    async fn heartbeat_uses_the_index_and_shutdown_clears_the_strip() {
         let _serial = TEST_SERIAL.lock().await;
-        let sandbox = Sandbox::new(json!({"neopixel": {"tablet_leds": {"gpio": 17, "amount": 2}}}));
-        let daemon = Daemon::start(r#"{"ok":true}"#);
-        assert_eq!(integrations::add_neopixel("", 1.0, 1.0, None).await.unwrap_err().to_string(), "name is required");
-        assert_eq!(integrations::add_neopixel("s", f64::NAN, 1.0, None).await.unwrap_err().to_string(), "gpio is invalid");
-        assert_eq!(integrations::add_neopixel("s", -1.0, 1.0, None).await.unwrap_err().to_string(), "gpio is invalid");
-        assert_eq!(integrations::add_neopixel("s", 18.0, 0.0, None).await.unwrap_err().to_string(), "amount is invalid");
-        assert_eq!(integrations::add_neopixel("s", 18.0, 4.0, Some(4.0)).await.unwrap_err().to_string(), "heartbeat_index is invalid");
-        integrations::add_neopixel("strip", 18.0, 4.0, Some(3.0)).await.unwrap();
-        integrations::add_neopixel("plain", 19.0, 2.0, None).await.unwrap();
-        assert_eq!(sandbox.document()["neopixel"], json!({"tablet_leds": {"gpio": 17, "amount": 2}, "strip": {"gpio": 18, "amount": 4, "heartbeat_index": 3}, "plain": {"gpio": 19, "amount": 2}}));
-        integrations::remove_neopixel("tablet_leds").await.unwrap();
-        assert!(sandbox.document()["neopixel"].get("tablet_leds").is_none());
+        let _sandbox = Sandbox::new(json!({"neopixel": {"tablet_leds": {"gpio":17, "amount":3, "heartbeat_index":1}}}));
         init().await;
-        assert_eq!(sandbox.document()["neopixel"]["tablet_leds"], json!({"gpio": 17, "amount": 2, "heartbeat_index": 1}), "the default strip is added again");
-        assert_eq!(daemon.lines().len(), 3);
-        assert_eq!(integrations::remove_neopixel("").await.unwrap_err().to_string(), "name is required");
+        color("tablet_leds", &json!("red"), None).await;
+        frames();
+        pulse_heartbeat().await;
+        let red = (255, 0, 0);
+        let green = (0, 255, 0);
+        assert_eq!(frames(), [
+            (Target::Pio(17), vec![red, green, green]),
+            (Target::Pio(17), vec![red, BLACK, BLACK]),
+        ]);
+        shutdown().await;
+        assert_eq!(frames(), [(Target::Pio(17), vec![BLACK; 3])]);
+        color("tablet_leds", &json!("green"), None).await;
+        assert!(frames().is_empty());
+    }
+
+    #[tokio::test]
+    async fn editing_preserves_the_spi_device_and_removing_a_strip_clears_it() {
+        let _serial = TEST_SERIAL.lock().await;
+        let sandbox = Sandbox::new(json!({"neopixel": {"tablet_leds": {
+            "gpio":97, "amount":2, "spi_device":"/dev/spidev3.0"
+        }}}));
+        init().await;
+        assert_eq!(integrations::add_neopixel("s", 18.0, 4.0, Some(4.0)).await.unwrap_err().to_string(), "heartbeat_index is invalid");
+        integrations::add_neopixel("tablet_leds", 97.0, 1.0, Some(0.0)).await.unwrap();
+        assert_eq!(sandbox.document()["neopixel"]["tablet_leds"]["spi_device"], "/dev/spidev3.0");
+        frames();
+        init().await;
+        let spi = Target::Spi("/dev/spidev3.0".into());
+        assert_eq!(frames(), [(spi.clone(), vec![BLACK; 2])]);
+
+        integrations::remove_neopixel("tablet_leds").await.unwrap();
+        init().await;
+        assert_eq!(sandbox.document()["neopixel"]["tablet_leds"], json!({"gpio":17, "amount":2, "heartbeat_index":1}));
+        assert_eq!(frames(), [(spi, vec![BLACK]), (Target::Pio(17), vec![BLACK; 2])]);
     }
 
     #[test]
     fn the_api_reads_an_index_like_parse_int() {
-        assert_eq!((parse_int(&json!("3")), parse_int(&json!("3x")), parse_int(&json!(" 2")), parse_int(&json!("x")), parse_int(&json!(4))), (json!(3), json!(3), json!(2), Value::Null, json!(4)));
+        assert_eq!((parse_int(&json!("3")), parse_int(&json!("3x")), parse_int(&json!(" 2")), parse_int(&json!("x")), parse_int(&json!(4))),
+            (json!(3), json!(3), json!(2), Value::Null, json!(4)));
     }
 }

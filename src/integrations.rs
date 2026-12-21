@@ -270,7 +270,7 @@ pub async fn add_neopixel(name: &str, gpio: f64, amount: f64, heartbeat_index: O
     let integer = |value: f64| value.is_finite() && value.fract() == 0.0;
     anyhow::ensure!(!name.is_empty(), "name is required");
     anyhow::ensure!(integer(gpio) && gpio >= 0.0, "gpio is invalid");
-    anyhow::ensure!(integer(amount) && amount > 0.0, "amount is invalid");
+    anyhow::ensure!(integer(amount) && amount > 0.0 && amount <= crate::led::neopixel::MAX_PIXELS as f64, "amount is invalid");
     let mut strip = json!({"gpio": js::number(gpio), "amount": js::number(amount)});
     if let Some(beat) = heartbeat_index {
         anyhow::ensure!(integer(beat) && beat >= 0.0 && beat < amount, "heartbeat_index is invalid");
@@ -279,6 +279,9 @@ pub async fn add_neopixel(name: &str, gpio: f64, amount: f64, heartbeat_index: O
     integrations::update(|document| {
         let section = document.entry("neopixel").or_insert_with(|| json!({}));
         if !section.is_object() { *section = json!({}); }
+        if let Some(device) = section.get(name).and_then(|current| current.get("spi_device")) {
+            strip["spi_device"] = device.clone();
+        }
         section[name] = strip;
         true
     }).await?;

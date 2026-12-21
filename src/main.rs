@@ -145,7 +145,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     twitch::clips::start_scheduler();
     reload::register("streamer clips", || Box::pin(twitch::clips::init()));
     giveaway::start_scheduler();
-    led::neopixel::start_heartbeat();
+    let neopixel_heartbeat = led::neopixel::start_heartbeat();
     yolobox::start_heartbeat();
 
     state::set_stage("sending_default_wled_colors");
@@ -234,6 +234,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     reload::lifecycle("event_system_poweroff").await;
     // Stop workers before dropping config/cache resources.
     system_updater.abort();
+    neopixel_heartbeat.abort();
+    led::neopixel::shutdown().await;
     // The camera pipelines own child processes: stop them before the runtime goes away.
     webcam::shutdown().await;
     ollama::shutdown().await;
