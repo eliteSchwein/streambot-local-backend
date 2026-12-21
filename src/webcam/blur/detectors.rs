@@ -9,6 +9,7 @@ use opencv::{
     prelude::*,
 };
 use ort::{
+    environment::Environment,
     ep::{self, ExecutionProvider},
     session::Session,
     value::Tensor,
@@ -30,9 +31,10 @@ pub(super) fn wheel_capi(root: &Path) -> impl Iterator<Item = PathBuf> {
         .map(|entry| entry.path().join("site-packages"))
 }
 
-fn init_ort(root: &Path) -> Result<()> {
-    static INITIALIZED: OnceLock<Result<(), String>> = OnceLock::new();
-    INITIALIZED
+fn init_ort(root: &Path) -> Result<Environment> {
+    // ONNX Runtime allows one environment per process, so it is built once and shared.
+    static ENVIRONMENT: OnceLock<Result<Environment, String>> = OnceLock::new();
+    ENVIRONMENT
         .get_or_init(|| {
             let installed = root.join("lib/libonnxruntime.so");
             let path = std::env::var_os("ORT_DYLIB_PATH")
@@ -54,21 +56,19 @@ fn init_ort(root: &Path) -> Result<()> {
                 })
                 .unwrap_or_else(|| PathBuf::from("libonnxruntime.so"));
             ort::init_from(&path)
-                .map(|environment| {
-                    environment.commit();
-                })
+                .map_err(|error| error.to_string())
+                .and_then(|builder| builder.build().map_err(|error| error.to_string()))
                 .map_err(|error| format!("load ONNX Runtime ({}): {error}", path.display()))
         })
-        .as_ref()
-        .map(|_| ())
+        .clone()
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
 fn session(model: &Path, root: &Path, gpu: bool) -> Result<(Session, &'static str)> {
-    init_ort(root)?;
+    let environment = init_ort(root)?;
     let threads = std::thread::available_parallelism().map_or(1, |count| (count.get() / 2).max(1));
     let build = |provider: Option<ep::ExecutionProviderDispatch>| -> Result<Session> {
-        let mut builder = Session::builder()?
+        let mut builder = Session::builder(&environment)?
             .with_intra_threads(threads)
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         if let Some(provider) = provider {
@@ -85,10 +85,10 @@ fn session(model: &Path, root: &Path, gpu: bool) -> Result<(Session, &'static st
         let migraphx = ep::MIGraphX::default();
         let openvino = ep::OpenVINO::default().with_device_type("GPU");
         for (available, name, provider) in [
-            (cuda.is_available(), "CUDA", cuda.build()),
-            (rocm.is_available(), "ROCm", rocm.build()),
-            (migraphx.is_available(), "MIGraphX", migraphx.build()),
-            (openvino.is_available(), "OpenVINO", openvino.build()),
+            (ep::CUDA::is_available(), "CUDA", cuda.build()),
+            (ep::ROCm::is_available(), "ROCm", rocm.build()),
+            (ep::MIGraphX::is_available(), "MIGraphX", migraphx.build()),
+            (ep::OpenVINO::is_available(), "OpenVINO", openvino.build()),
         ] {
             if available.unwrap_or(false) {
                 match build(Some(provider)) {
