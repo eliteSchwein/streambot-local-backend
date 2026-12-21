@@ -59,8 +59,6 @@ impl Default for ServerConfig {
 pub struct TwitchConfig {
     pub test_mode: bool,
     pub client_id: String,
-    pub client_secret: String, // server-side only, never returned by /config.json
-    pub channels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -180,10 +178,6 @@ impl Config {
                         _ => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("Invalid twitch.test_mode on line {}", index + 1))),
                     },
                     "client_id" => result.twitch.client_id = value.into(),
-                    "client_secret" => result.twitch.client_secret = value.into(),
-                    "channels" => result.twitch.channels = value.trim_matches(|c| c == '[' || c == ']')
-                        .split(',').map(|c| c.trim().trim_matches('"').trim_matches('\'').to_string())
-                        .filter(|c| !c.is_empty()).collect(),
                     _ => {}
                 },
                 "cloud" => match key.as_str() {

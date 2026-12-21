@@ -21,7 +21,7 @@ mod polls;
 use crate::{interactions::{self, queue::Source}, internal::{log, runtime}, macros, overlay};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, sync::{Mutex, OnceLock}, time::Duration};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 type Fields = &'static [(&'static str, &'static str)];
 
@@ -215,11 +215,10 @@ fn affiliate_or_partner(client: &TwitchClient) -> bool {
     monetized
 }
 
-/// Connects EventSub for the primary channel and handles events until `stop` fires.
-pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
+/// Connects EventSub for the primary channel until the worker drops this session.
+pub async fn run(client: &TwitchClient) {
     let Some(broadcaster) = client.primary_channel_id().map(str::to_owned) else {
         log::warn("no primary Twitch channel; skipping EventSub");
-        let _ = stop.await;
         return;
     };
     if let Err(error) = data::update_all(client).await { log::warn(&format!("could not load Twitch channel data: {error:#}")); }
@@ -230,15 +229,14 @@ pub async fn run(client: &TwitchClient, stop: oneshot::Receiver<()>) {
     crate::overlay::theme::push();
     let monetized = affiliate_or_partner(client);
     crate::events::register_twitch_entries(monetized);
-    // Rewards only exist for affiliates and partners (TS registers the channel points event with the monetization events).
-    if monetized { runtime::spawn(super::channel_points::sync()); }
+    // Keep initial rewards sync within the session so a new control account cancels it.
+    let reward_sync = async { if monetized { super::channel_points::sync().await; } };
     let (events, mut received) = mpsc::unbounded_channel();
     let dispatching = async { while let Some(notification) = received.recv().await { dispatch(notification); } };
     tokio::select! {
         _ = eventsub::run(client, subscriptions(&broadcaster, &client.control_user_id, monetized), events) => {}
         _ = dispatching => {}
-        _ = super::user_list::keep_fresh() => {}
-        _ = stop => {}
+        _ = async { tokio::join!(reward_sync, super::user_list::keep_fresh()); } => {}
     }
 }
 

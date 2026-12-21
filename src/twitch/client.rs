@@ -50,25 +50,30 @@ impl TwitchClient {
             message_token: Mutex::new(None), control_user_id: String::new(), message_user_id: Mutex::new(None), primary: OnceLock::new(), channels: Vec::new(),
         };
         let validated = instance.validate_token(&instance.token(false)).await.context("Twitch control auth validation failed")?;
-        instance.control_user_id = validated["user_id"].as_str().unwrap_or_default().to_owned();
+        instance.control_user_id = validated["user_id"].as_str().filter(|id| !id.is_empty())
+            .context("Twitch control auth has no user ID")?.to_owned();
         // The channel is the control account itself; there is no channel setting.
         instance.channels = validated["login"].as_str().map(str::to_owned).into_iter().collect();
         crate::internal::log::success("Twitch control auth validated");
-        if let Some(message) = instance.auth.usable_token(AuthKind::Message).await? {
-            match instance.validate_token(&message.access_token).await {
-                Ok(validated) => {
-                    *instance.message_user_id.lock().unwrap() = validated["user_id"].as_str().map(str::to_owned);
-                    *instance.message_token.lock().unwrap() = Some(message.access_token);
-                    crate::internal::log::success("Twitch message auth validated");
+        match instance.auth.usable_token(AuthKind::Message).await {
+            Ok(Some(message)) => {
+                match instance.validate_token(&message.access_token).await {
+                    Ok(validated) => {
+                        *instance.message_user_id.lock().unwrap() = validated["user_id"].as_str().map(str::to_owned);
+                        *instance.message_token.lock().unwrap() = Some(message.access_token);
+                        crate::internal::log::success("Twitch message auth validated");
+                    }
+                    Err(error) => crate::internal::log::warn(&format!("Twitch message auth unavailable; using control auth: {error:#}")),
                 }
-                Err(e) => crate::internal::log::warn(&format!("Twitch message auth unavailable; using control auth: {e}")),
             }
+            Ok(None) => {}
+            Err(error) => crate::internal::log::warn(&format!("Twitch message auth unavailable; using control auth: {error:#}")),
         }
         let channel = instance.channels.first().context("Twitch control auth has no login")?;
-        let primary = instance.user_by_login(channel).await
+        let primary = instance.user_by_id(&instance.control_user_id).await
             .with_context(|| format!("could not load Twitch channel {channel}"))?
-            .filter(|user| user["id"].as_str().is_some_and(|id| !id.is_empty()))
-            .with_context(|| format!("Twitch channel {channel} has no broadcaster ID"))?;
+            .filter(|user| user["id"].as_str() == Some(&instance.control_user_id))
+            .with_context(|| format!("Twitch channel {channel} did not match the control account"))?;
         let _ = instance.primary.set(primary);
         Ok(Some(instance))
     }
@@ -98,9 +103,10 @@ impl TwitchClient {
     async fn refresh_token(&self, message_auth: bool) -> bool {
         let kind = if message_auth && self.message_token.lock().unwrap().is_some() { AuthKind::Message } else { AuthKind::Control };
         if !self.auth.can_refresh() { return false; }
+        let active_token = self.token(message_auth);
         let refreshed = match self.auth.token(kind).await {
-            Ok(Some(stored)) => self.auth.refresh(kind, &stored).await,
-            Ok(None) => return false,
+            Ok(Some(stored)) if stored.access_token == active_token => self.auth.refresh(kind, &stored).await,
+            Ok(_) => return false,
             Err(error) => Err(error),
         };
         match refreshed {

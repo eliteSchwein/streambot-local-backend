@@ -9,7 +9,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use reqwest::Method;
 use serde_json::{json, Value};
-use std::{sync::{atomic::{AtomicBool, Ordering}, Mutex, MutexGuard}, time::Duration};
+use std::{sync::{Mutex, MutexGuard}, time::Duration};
 use tokio::task::AbortHandle;
 
 const MAX_CLIPS: usize = 300;
@@ -88,9 +88,11 @@ async fn redis_set(key: &str, value: Value) {
 struct Streamer { initialized: bool, broadcaster_id: String, channel: String, display_name: String, updated_at: i64, clips: Vec<Value> }
 
 static STREAMER: Mutex<Streamer> = Mutex::new(Streamer { initialized: false, broadcaster_id: String::new(), channel: String::new(), display_name: String::new(), updated_at: 0, clips: Vec::new() });
-static REFRESHING: AtomicBool = AtomicBool::new(false);
+static REFRESHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn streamer() -> MutexGuard<'static, Streamer> { STREAMER.lock().unwrap_or_else(|e| e.into_inner()) }
+
+pub(super) fn clear_streamer() { *streamer() = Streamer::default(); }
 
 async fn persist() {
     let (key, value) = {
@@ -104,11 +106,12 @@ async fn persist() {
     redis_set(&key, value).await;
 }
 
-async fn restore() {
-    let key = { let streamer = streamer(); if streamer.broadcaster_id.is_empty() { return; } format!("{STREAMER_CACHE_PREFIX}{}", streamer.broadcaster_id) };
+async fn restore(client: &TwitchClient, id: &str) {
+    let key = format!("{STREAMER_CACHE_PREFIX}{id}");
     let Some(saved) = redis_get(&key).await else { return };
     let Some(clips) = saved["clips"].as_array() else { return };
     let mut streamer = streamer();
+    if streamer.broadcaster_id != id || !super::is_current(client) { return; }
     streamer.clips = clips.clone();
     streamer.updated_at = saved["updated_at"].as_f64().unwrap_or(0.0) as i64;
     streamer.initialized = true;
@@ -118,17 +121,19 @@ async fn restore() {
 /// Takes the primary channel from the Twitch client (once, or again with `force`) and restores its
 /// cache from Redis. `false` while Twitch is not connected yet.
 async fn identify(force: bool) -> bool {
-    if !force && !streamer().broadcaster_id.is_empty() { return true; }
     let Some(client) = super::client() else { return false };
     let Some(channel) = client.primary_channel() else { return false };
     let Some(id) = channel["id"].as_str().filter(|id| !id.is_empty()) else { return false };
     {
         let mut streamer = streamer();
+        if !super::is_current(&client) { return false; }
+        if streamer.broadcaster_id != id { *streamer = Streamer::default(); }
+        else if !force { return true; }
         streamer.broadcaster_id = id.to_owned();
         streamer.channel = text(channel, "login").to_lowercase();
         streamer.display_name = channel.get("display_name").filter(|name| !name.is_null()).or_else(|| channel.get("login")).map(js::to_string).unwrap_or_default();
     }
-    restore().await;
+    restore(&client, id).await;
     true
 }
 
@@ -141,11 +146,13 @@ pub async fn init() {
 pub async fn refresh() {
     let Some(client) = super::client() else { return };
     let id = streamer().broadcaster_id.clone();
-    if id.is_empty() || REFRESHING.swap(true, Ordering::SeqCst) { return; }
+    if client.primary_channel_id() != Some(id.as_str()) { return; }
+    let Ok(_refresh) = REFRESHING.try_lock() else { return };
     match fetch_clips(&client, &id, None).await {
         Ok(next) => {
             let (created, deleted) = {
                 let mut streamer = streamer();
+                if streamer.broadcaster_id != id || !super::is_current(&client) { return; }
                 let created = next.iter().filter(|clip| !streamer.clips.iter().any(|old| old["id"] == clip["id"])).count();
                 let deleted = streamer.clips.iter().filter(|old| !next.iter().any(|clip| clip["id"] == old["id"])).count();
                 streamer.clips = next;
@@ -160,7 +167,6 @@ pub async fn refresh() {
         }
         Err(error) => { log::warn("streamer clip cache refresh failed"); log::warn(&format!("{error:#}")); }
     }
-    REFRESHING.store(false, Ordering::SeqCst);
 }
 
 /// TS `upsertStreamerClip`: a clip that was just created goes to the front of the cache.

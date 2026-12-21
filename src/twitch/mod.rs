@@ -19,7 +19,7 @@ pub mod sub_months;
 pub mod user_list;
 pub mod users;
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 static CLIENT: RwLock<Option<Arc<TwitchClient>>> = RwLock::new(None);
 
@@ -34,7 +34,15 @@ fn set_client(client: Option<Arc<TwitchClient>>) {
 
 
 use std::{future::Future, io, thread, time::Duration};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
+
+static AUTHORIZATION: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::channel(()).0);
+
+pub fn authorization_saved() { AUTHORIZATION.send_replace(()); }
+
+fn is_current(expected: &TwitchClient) -> bool {
+    client().is_some_and(|active| std::ptr::eq(active.as_ref(), expected))
+}
 
 // Match the TS startup backoff, then keep retrying at the final interval.
 const CONNECT_RETRY_DELAYS: [Duration; 5] = [
@@ -65,10 +73,11 @@ pub fn init(config: &crate::config::Config) -> io::Result<TwitchService> {
     user_list::init();
     let twitch_config = config.twitch.clone();
     let cloud_config = config.cloud.clone();
+    let authorization = AUTHORIZATION.subscribe();
     let (stop, stop_rx) = oneshot::channel();
     let (exit_tx, exits) = mpsc::unbounded_channel();
     let thread = thread::Builder::new().name("streambot-twitch".into()).spawn(move || {
-        let result = run_worker(twitch_config, cloud_config, stop_rx);
+        let result = run_worker(twitch_config, cloud_config, stop_rx, authorization);
         let _ = exit_tx.send(result);
     })?;
     Ok(TwitchService { stop: Some(stop), thread: Some(thread), exits })
@@ -82,36 +91,44 @@ fn publish_connection(state: serde_json::Value) {
 }
 
 fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudConfig,
-              mut stop: oneshot::Receiver<()>) -> io::Result<()> {
+              mut stop: oneshot::Receiver<()>, mut authorization: watch::Receiver<()>) -> io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async move {
-        publish_connection(serde_json::json!({"state":"connecting","connected":false}));
-        if let Some(client) = connect_at_boot(
-            || TwitchClient::connect(&twitch, &cloud), &mut stop, CONNECT_RETRY_DELAYS,
-        ).await {
-            let client = Arc::new(client);
-            set_client(Some(client.clone()));
-            publish_connection(serde_json::json!({"state":"connected","connected":true}));
-            events::run(&client, stop).await;
+        loop {
+            publish_connection(serde_json::json!({"state":"connecting","connected":false}));
+            let session = async {
+                let client = Arc::new(connect_with_retry(
+                    || TwitchClient::connect(&twitch, &cloud), CONNECT_RETRY_DELAYS,
+                ).await);
+                set_client(Some(client.clone()));
+                publish_connection(serde_json::json!({"state":"connected","connected":true}));
+                events::run(&client).await;
+            };
+            let reconnect = tokio::select! {
+                biased;
+                _ = &mut stop => false,
+                changed = authorization.changed() => changed.is_ok(),
+                _ = session => false,
+            };
+            set_client(None);
+            if !reconnect { break; }
+            data::clear();
+            user_list::clear();
+            clips::clear_streamer();
+            channel_points::clear_runtime();
         }
-        set_client(None);
         publish_connection(serde_json::json!({"state":"disconnected","connected":false}));
         Ok(())
     })
 }
 
-async fn connect_at_boot<T, F: Future<Output = anyhow::Result<Option<T>>>>(
-    mut connect: impl FnMut() -> F, stop: &mut oneshot::Receiver<()>, delays: [Duration; 5],
-) -> Option<T> {
+async fn connect_with_retry<T, F: Future<Output = anyhow::Result<Option<T>>>>(
+    mut connect: impl FnMut() -> F, delays: [Duration; 5],
+) -> T {
     let mut attempt = 0;
     loop {
-        let result = tokio::select! {
-            biased;
-            _ = &mut *stop => return None,
-            result = connect() => result,
-        };
-        let delay = match result {
-            Ok(Some(client)) => return Some(client),
+        let delay = match connect().await {
+            Ok(Some(client)) => return client,
             Ok(None) => {
                 publish_connection(serde_json::json!({"state":"auth_required","connected":false}));
                 // With no credentials, check periodically for a saved control token.
@@ -126,10 +143,7 @@ async fn connect_at_boot<T, F: Future<Output = anyhow::Result<Option<T>>>>(
                 delay
             }
         };
-        tokio::select! {
-            _ = &mut *stop => return None,
-            _ = tokio::time::sleep(delay) => {}
-        }
+        tokio::time::sleep(delay).await;
     }
 }
 
@@ -152,9 +166,8 @@ mod tests {
 
     #[tokio::test]
     async fn startup_retries_until_credentials_and_connection_are_ready() {
-        let (_shutdown, mut stop) = oneshot::channel();
         let attempts = Cell::new(0);
-        let connected = connect_at_boot(
+        let connected = connect_with_retry(
             || {
                 let attempt = attempts.get();
                 attempts.set(attempt + 1);
@@ -164,34 +177,39 @@ mod tests {
                     _ => Ok(Some("connected")),
                 })
             },
-            &mut stop,
             [Duration::ZERO; 5],
         ).await;
-        assert_eq!(connected, Some("connected"));
+        assert_eq!(connected, "connected");
         assert_eq!(attempts.get(), 8);
     }
 
     #[tokio::test]
-    async fn shutdown_interrupts_the_retry_delay() {
-        let (shutdown, mut stop) = oneshot::channel();
+    async fn saved_authorization_interrupts_the_retry_delay() {
+        let (saved, mut authorization) = watch::channel(());
         let (attempted, attempt) = oneshot::channel();
         let mut attempted = Some(attempted);
-        let connecting = connect_at_boot(
+        let connecting = connect_with_retry(
             || {
                 attempted.take().expect("unexpected second attempt").send(()).unwrap();
                 future::ready(Err::<Option<()>, _>(anyhow::anyhow!("temporarily unavailable")))
             },
-            &mut stop,
             CONNECT_RETRY_DELAYS,
         );
-        let shutdown_after_attempt = async {
+        let save_after_attempt = async {
             attempt.await.unwrap();
-            shutdown.send(()).unwrap();
+            saved.send_replace(());
         };
-        let (connected, ()) = tokio::time::timeout(
+        let (reconnect, ()) = tokio::time::timeout(
             Duration::from_secs(2),
-            async { tokio::join!(connecting, shutdown_after_attempt) },
-        ).await.expect("shutdown should interrupt the wait");
-        assert_eq!(connected, None);
+            async {
+                tokio::join!(async {
+                    tokio::select! {
+                        changed = authorization.changed() => changed.is_ok(),
+                        _ = connecting => false,
+                    }
+                }, save_after_attempt)
+            },
+        ).await.expect("saving auth should interrupt the wait");
+        assert!(reconnect);
     }
 }

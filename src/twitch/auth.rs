@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use reqwest::Client as HttpClient;
-use std::path::PathBuf;
+use crate::config::integrations;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthKind { Control, Message }
@@ -23,55 +23,35 @@ pub struct StoredToken {
 
 #[derive(Debug, Clone)]
 pub struct TwitchAuth {
-    path: PathBuf,
     pub client_id: String,
     pub cloud_url: String,
 }
 
 impl TwitchAuth {
     pub fn new(config: &crate::config::TwitchConfig, cloud: &crate::config::CloudConfig) -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-        Self { path: home.join(".config/streambot/integrations.json"), client_id: config.client_id.clone(), cloud_url: cloud.url.trim_end_matches('/').to_owned() }
+        Self { client_id: config.client_id.trim().to_owned(), cloud_url: cloud.url.trim_end_matches('/').to_owned() }
     }
+
     pub async fn load(&mut self) -> Result<()> {
-        let contents = match tokio::fs::read_to_string(&self.path).await {
-            Ok(v) => v,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error.into()),
-        };
-        let doc: Value = serde_json::from_str(&contents).with_context(|| format!("invalid {}", self.path.display()))?;
+        let doc = integrations::read().await?;
         let twitch = &doc["twitch"];
-        // Prefer explicitly configured credentials, otherwise use the client ID
-        // embedded in cloud-issued OAuth tokens (Twurple integrations.json format).
-        fn first_nonempty<'a>(values: &[Option<&'a str>]) -> Option<&'a str> {
-            values.iter().flatten().copied().find(|value| !value.trim().is_empty())
-        }
-        if let Some(id) = first_nonempty(&[
-            twitch["client_id"].as_str(),
-            twitch["clientId"].as_str(),
-            twitch["control"]["clientId"].as_str(),
-            twitch["control"]["client_id"].as_str(),
-            twitch["message"]["clientId"].as_str(),
-            twitch["message"]["client_id"].as_str(),
-        ]) {
-            // An explicit [twitch] .env client_id wins; otherwise the cloud token supplies it.
-            if self.client_id.trim().is_empty() {
-                self.client_id = id.to_owned();
-            }
+        // The cloud-issued control account owns the app identity and channel.
+        if let Some(id) = [
+            twitch["control"]["clientId"].as_str(), twitch["control"]["client_id"].as_str(),
+            twitch["clientId"].as_str(), twitch["client_id"].as_str(),
+        ].into_iter().flatten().map(str::trim).find(|id| !id.is_empty()) {
+            self.client_id = id.to_owned();
         }
         Ok(())
     }
+
     pub async fn token(&self, kind: AuthKind) -> Result<Option<StoredToken>> {
-        let contents = match tokio::fs::read_to_string(&self.path).await {
-            Ok(v) => v,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        let doc: Value = serde_json::from_str(&contents)?;
-        let Some(raw) = doc.get("twitch").and_then(|v| v.get(kind.as_str())) else { return Ok(None) };
+        let doc = integrations::read().await?;
+        let Some(raw) = doc["twitch"].get(kind.as_str()).filter(|value| !value.is_null()) else { return Ok(None) };
         let token: StoredToken = serde_json::from_value(raw.clone())?;
         Ok((!token.access_token.is_empty()).then_some(token))
     }
+
     pub fn require_client_id(&self) -> Result<&str> {
         if self.client_id.is_empty() { bail!("Twitch client ID is missing (integrations.json or [twitch] in .env)") }
         Ok(&self.client_id)
@@ -88,8 +68,8 @@ impl TwitchAuth {
     /// The broker is authoritative; the locally stored token is just the resulting credential.
     pub async fn exchange_code(&self, kind: AuthKind, code: &str) -> Result<StoredToken> {
         let url = format!("{}/api/v1/twitch/exchange", self.cloud_url);
-        let response = HttpClient::builder().timeout(std::time::Duration::from_secs(15)).build()?
-            .post(url).json(&json!({"code": code})).send().await?;
+        let http = HttpClient::builder().timeout(std::time::Duration::from_secs(15)).build()?;
+        let response = http.post(url).json(&json!({"code": code})).send().await?;
         let status = response.status();
         let body: Value = response.json().await?;
         if !status.is_success() { bail!("Cloud exchange failed (HTTP {status})") }
@@ -100,10 +80,10 @@ impl TwitchAuth {
         if token.client_id.as_deref().unwrap_or("").is_empty() {
             token.client_id = root.get("clientId").or_else(||root.get("client_id")).and_then(Value::as_str).map(str::to_owned);
         }
-        if token.client_id.as_deref().unwrap_or("").is_empty() { token.client_id = Some(self.require_client_id()?.to_owned()); }
+        if token.client_id.as_deref().is_none_or(|id| id.trim().is_empty()) { bail!("Cloud exchange returned no Twitch client ID"); }
         // Cloud may provide an access token without user identity; resolve it via Twitch validate.
         if token.user_id.as_deref().unwrap_or("").is_empty() {
-            let res = HttpClient::new().get("https://id.twitch.tv/oauth2/validate")
+            let res = http.get("https://id.twitch.tv/oauth2/validate")
                 .header("Authorization", format!("OAuth {}", token.access_token)).send().await?;
             if !res.status().is_success() { bail!("could not validate cloud-issued Twitch token") }
             let validation: Value = res.json().await?;
@@ -114,24 +94,14 @@ impl TwitchAuth {
         Ok(token)
     }
 
-    pub async fn store_token(&self, kind: AuthKind, token: &StoredToken) -> Result<()> {
-        let contents = match tokio::fs::read_to_string(&self.path).await {
-            Ok(v) => v,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".into(),
-            Err(e) => return Err(e.into()),
-        };
-        let mut doc: Value = serde_json::from_str(&contents)?;
-        if !doc.is_object() { bail!("integrations.json root is not an object") }
-        if doc.get("twitch").is_none_or(Value::is_null) { doc["twitch"] = json!({}); }
-        doc["twitch"][kind.as_str()] = serde_json::to_value(token)?;
-        if let Some(parent) = self.path.parent() { tokio::fs::create_dir_all(parent).await?; }
-        // Persist atomically and avoid leaving partial JSON behind after interruption.
-        let tmp = self.path.with_extension(format!("json.{}.tmp", std::process::id()));
-        tokio::fs::write(&tmp, serde_json::to_vec_pretty(&doc)?).await?;
-        if let Err(e) = tokio::fs::rename(&tmp, &self.path).await {
-            let _ = tokio::fs::remove_file(&tmp).await;
-            return Err(e.into());
-        }
+    async fn store_token(&self, kind: AuthKind, token: &StoredToken) -> Result<()> {
+        let stored = serde_json::to_value(token)?;
+        integrations::update(|root| {
+            let twitch = root.entry("twitch").or_insert_with(|| json!({}));
+            if !twitch.is_object() { *twitch = json!({}); }
+            twitch[kind.as_str()] = stored;
+            true
+        }).await?;
         Ok(())
     }
 
@@ -162,19 +132,30 @@ impl TwitchAuth {
         if !status.is_success() { bail!("Cloud token refresh failed (HTTP {status})"); }
         let refreshed = apply_refresh(token, &body, &self.client_id, now_ms())?;
         let (stored, name) = (serde_json::to_value(&refreshed)?, kind.as_str());
-        crate::config::integrations::update(|root| {
-            let twitch = root.entry("twitch").or_insert_with(|| json!({}));
-            if !twitch.is_object() { *twitch = json!({}); }
-            // Merge so fields this struct does not model survive.
-            let target = twitch[name].take();
-            let mut merged = target.as_object().cloned().unwrap_or_default();
-            if let Value::Object(fields) = stored { merged.extend(fields); }
-            twitch[name] = Value::Object(merged);
-            true
+        let mut saved = false;
+        integrations::update(|root| {
+            let Some(current) = root.get_mut("twitch").and_then(|twitch| twitch.get_mut(name)) else { return false };
+            if !same_credentials(current, token) { return false; }
+            // Refresh preserves metadata stored by older clients.
+            if let (Some(target), Value::Object(fields)) = (current.as_object_mut(), stored) {
+                for alias in ["access_token", "refresh_token", "expires_in", "obtainment_timestamp", "user_id", "client_id"] {
+                    target.remove(alias);
+                }
+                target.extend(fields);
+                saved = true;
+            }
+            saved
         }).await?;
+        if !saved { bail!("Twitch authorization changed during refresh"); }
         crate::internal::log::success(&format!("Twitch {} token refreshed", kind.as_str()));
         Ok(refreshed)
     }
+}
+
+fn same_credentials(value: &Value, token: &StoredToken) -> bool {
+    let access = value.get("accessToken").or_else(|| value.get("access_token")).and_then(Value::as_str);
+    let refresh = value.get("refreshToken").or_else(|| value.get("refresh_token")).and_then(Value::as_str);
+    access == Some(token.access_token.as_str()) && refresh == Some(token.refresh_token.as_str())
 }
 
 fn now_ms() -> u64 {
@@ -243,7 +224,7 @@ mod tests {
 
     #[test]
     fn refresh_needs_the_cloud() {
-        let mut auth = TwitchAuth { path: "x".into(), client_id: "c".into(), cloud_url: String::new() };
+        let mut auth = TwitchAuth { client_id: "c".into(), cloud_url: String::new() };
         assert!(!auth.can_refresh());
         auth.cloud_url = "https://cloud".into();
         assert!(auth.can_refresh());
@@ -254,5 +235,12 @@ mod tests {
         let response = json!({"client_id": "cc", "access_token": "new", "refresh_token": "r2", "expires_in": 100, "obtainment_timestamp": 7_000, "scope": ["x"], "auth_type": "control"});
         let refreshed = apply_refresh(&token(Some(1), Some(1)), &response, "fallback", 9).unwrap();
         assert_eq!((refreshed.obtainment_timestamp, refreshed.client_id.as_deref()), (Some(7_000), Some("cc")));
+    }
+
+    #[test]
+    fn a_refresh_must_still_match_the_stored_authorization() {
+        let old = token(None, None);
+        assert!(same_credentials(&json!({"access_token":"old", "refresh_token":"r"}), &old));
+        assert!(!same_credentials(&json!({"accessToken":"new-login", "refreshToken":"replacement"}), &old));
     }
 }

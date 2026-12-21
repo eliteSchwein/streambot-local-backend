@@ -1,6 +1,7 @@
 pub mod apis;
 mod api_handlers;
 pub mod rest;
+mod twitch_auth;
 pub mod response;
 pub mod websocket;
 pub mod rpc;

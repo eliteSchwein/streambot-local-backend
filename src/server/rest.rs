@@ -1,9 +1,7 @@
-use axum::{middleware::Next, body::{to_bytes, Body}, extract::{DefaultBodyLimit, FromRequest, Multipart, Query, State}, http::{header, Method, Request, StatusCode}, response::{IntoResponse, Redirect}, routing::{get, post}, Router};
-use serde::Deserialize;
-use crate::twitch::auth::{AuthKind, TwitchAuth};
+use axum::{middleware::Next, body::{to_bytes, Body}, extract::{DefaultBodyLimit, FromRequest, Multipart, State}, http::{header, Method, Request, StatusCode}, response::{IntoResponse, Redirect}, routing::{get, post}, Router};
 use std::{net::SocketAddr, path::PathBuf};
 use tower_http::{cors::{Any, CorsLayer}, services::{ServeDir, ServeFile}};
-use crate::{config::{Config, ServerConfig}, internal::log, status};
+use crate::{config::ServerConfig, internal::log, status};
 use axum::Json;
 use serde_json::{json, Value};
 use super::response::respond;
@@ -87,66 +85,6 @@ fn public_config(server: &ServerConfig) -> Value {
         "webserver": {"port": server.restport},
         "language": crate::config::settings::language(),
     })
-}
-
-#[derive(Deserialize)]
-struct TwitchCallbackParams {
-    code: Option<String>, exchange_code: Option<String>, auth_code: Option<String>,
-    #[serde(rename="type")] auth_type: Option<String>,
-    cloud_auth: Option<String>, status: Option<String>, error: Option<String>,
-}
-
-async fn twitch_auth_control() -> impl IntoResponse { cloud_auth_redirect(AuthKind::Control) }
-async fn twitch_auth_message() -> impl IntoResponse { cloud_auth_redirect(AuthKind::Message) }
-fn cloud_auth_redirect(kind: AuthKind) -> axum::response::Response {
-    let config = match Config::load() {
-        Ok(v) => v, Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response()
-    };
-    let auth = TwitchAuth::new(&config.twitch, &config.cloud);
-    // Relative callback URL is intentionally NOT constructed from an untrusted Host header.
-    // Set STREAMDING_PUBLIC_URL to the externally reachable backend base URL (http://localhost:8105 by default).
-    let origin = std::env::var("STREAMDING_PUBLIC_URL")
-        .unwrap_or_else(|_| format!("http://localhost:{}", config.server.restport));
-    let callback = format!("{}/auth/twitch/callback?type={}", origin.trim_end_matches('/'), kind.as_str());
-    match auth.cloud_auth_url(kind, &callback) {
-        Ok(url) => Redirect::temporary(&url).into_response(),
-        Err(err) => { log::warn(&format!("Twitch cloud authorization URL failed: {err}")); StatusCode::INTERNAL_SERVER_ERROR.into_response() }
-    }
-}
-
-async fn twitch_auth_callback(Query(params): Query<TwitchCallbackParams>) -> impl IntoResponse {
-    if params.status.as_deref().is_some_and(|s| s != "success") || params.error.is_some() {
-        return (StatusCode::BAD_REQUEST, "Twitch cloud authentication failed").into_response();
-    }
-    let Some(code) = params.code.or(params.exchange_code).or(params.auth_code) else {
-        return (StatusCode::BAD_REQUEST, "Missing cloud Twitch exchange code").into_response();
-    };
-    let kind = if params.auth_type.as_deref() == Some("message") || matches!(params.cloud_auth.as_deref(), Some("message" | "message-bot")) {
-        AuthKind::Message
-    } else { AuthKind::Control };
-    let config = match Config::load() {
-        Ok(v) => v, Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response()
-    };
-    let mut auth = TwitchAuth::new(&config.twitch, &config.cloud);
-    if let Err(err) = auth.load().await {
-        log::warn(&format!("Failed reading Twitch integration: {err}"));
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    }
-    match auth.exchange_code(kind, &code).await {
-        Ok(_) => {
-            log::success(&format!("Cloud Twitch {} authorization saved", kind.as_str()));
-            let next_step = if kind == AuthKind::Control && crate::twitch::client().is_none() {
-                "The backend will retry the connection automatically."
-            } else {
-                "Restart the backend to activate the new authorization."
-            };
-            (StatusCode::OK, format!("Twitch {} authentication successful. {next_step}", kind.as_str())).into_response()
-        }
-        Err(err) => {
-            log::warn(&format!("Cloud Twitch exchange failed: {err}"));
-            StatusCode::BAD_GATEWAY.into_response()
-        }
-    }
 }
 
 // Size limits apply to each request (including non-file form fields).
@@ -250,9 +188,7 @@ pub async fn run(config: ServerConfig) -> std::io::Result<()> {
         .merge(api_router)
         .route("/status", get(|| async { respond(StatusCode::OK, status()) }))
         .route("/config.json", get(move || async move { Json(browser_config) }))
-        .route("/auth/twitch/control", get(twitch_auth_control))
-        .route("/auth/twitch/message", get(twitch_auth_message))
-        .route("/auth/twitch/callback", get(twitch_auth_callback))
+        .merge(super::twitch_auth::routes(crate::config::get()))
         .merge(crate::system::backup::routes())
         .merge(crate::yolobox::preview::routes())
         .merge(crate::twitch::clip_media::routes())

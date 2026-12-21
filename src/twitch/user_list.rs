@@ -18,9 +18,10 @@ impl Entry {
 struct Lists { channel: String, total: usize, streamer: Vec<Entry>, moderator: Vec<Entry>, vips: Vec<Entry>, normal: Vec<Entry> }
 
 #[derive(Default)]
-struct State { chatters: Vec<Entry>, lists: Lists, updated_at: u64, refreshing: bool }
+struct State { chatters: Vec<Entry>, lists: Lists, updated_at: u64 }
 
-static STATE: Mutex<State> = Mutex::new(State { chatters: Vec::new(), lists: Lists { channel: String::new(), total: 0, streamer: Vec::new(), moderator: Vec::new(), vips: Vec::new(), normal: Vec::new() }, updated_at: 0, refreshing: false });
+static STATE: Mutex<State> = Mutex::new(State { chatters: Vec::new(), lists: Lists { channel: String::new(), total: 0, streamer: Vec::new(), moderator: Vec::new(), vips: Vec::new(), normal: Vec::new() }, updated_at: 0 });
+static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|error| error.into_inner()) }
 
@@ -62,6 +63,7 @@ fn publish_if_changed(client: &TwitchClient) {
     let broadcaster = client.primary_channel_id().unwrap_or_default().to_owned();
     let changed = {
         let mut state = state();
+        if !super::is_current(client) { return; }
         let next = build(&state.chatters, &channel, &broadcaster, |id| permissions::has_moderator(&channel.to_lowercase(), id), |id| permissions::has_vip(&channel.to_lowercase(), id));
         state.updated_at = now_ms();
         let changed = next != state.lists;
@@ -75,17 +77,16 @@ fn publish_if_changed(client: &TwitchClient) {
 pub async fn refresh() {
     let Some(client) = super::client() else { return };
     if client.primary_channel_id().is_none() { return; }
-    {
-        let mut state = state();
-        if state.refreshing { return; }
-        state.refreshing = true;
-    }
+    let Ok(_refresh) = REFRESH.try_lock() else { return };
     let result = chatters(&client).await;
-    state().refreshing = false;
     match result {
         Ok(chatters) => {
             let count = chatters.len();
-            state().chatters = chatters;
+            {
+                let mut state = state();
+                if !super::is_current(&client) { return; }
+                state.chatters = chatters;
+            }
             publish_if_changed(&client);
             log::debug(&format!("twitch user list refreshed: {count} chatter(s)"));
         }
@@ -113,6 +114,11 @@ pub fn refresh_roles() {
 
 /// Subscribers get the (still empty) list right away (TS `initialSend`).
 pub fn init() { registry::notify("notify_twitch_user_list", payload()); }
+
+pub(super) fn clear() {
+    *state() = State::default();
+    init();
+}
 
 /// Reconciles every 30 seconds until dropped (TS `SchedulerHelper`).
 pub async fn keep_fresh() {

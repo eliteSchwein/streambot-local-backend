@@ -28,6 +28,11 @@ pub fn init() {
     notify(true); // panels get the empty payload from the start, also without Twitch
 }
 
+pub(super) fn clear() {
+    *cache() = Cache::default();
+    notify(true);
+}
+
 /// TS `getCachedTwitchData`: only the parts that are known.
 pub fn cached() -> Value {
     let cache = cache();
@@ -107,27 +112,24 @@ pub fn parse_category(game: &Value) -> Value {
 
 pub async fn update_channel(client: &TwitchClient) -> Result<Option<Value>> {
     log::regular("update twitch channel data");
-    let Some(channel) = client.channels.first() else {
-        log::notice("twitch channel update skipped: no primary channel configured");
-        return Ok(cache().channel.clone());
-    };
-    let user = client.user_by_login(channel).await?.map(|user| parse_user(&user));
-    cache().channel = user.clone();
+    let user = client.user_by_id(&client.control_user_id).await?.map(|user| parse_user(&user));
+    {
+        let mut cache = cache();
+        if !super::is_current(client) { return Ok(None); }
+        cache.channel = user.clone();
+    }
     notify(false);
     Ok(user)
 }
 
 pub async fn update_stream(client: &TwitchClient) -> Result<Option<Value>> {
     log::regular("update twitch stream data");
-    if cache().channel.as_ref().is_none_or(|channel| channel["id"].as_str().unwrap_or_default().is_empty()) {
-        update_channel(client).await?;
+    let stream = client.stream_by_user_id(&client.control_user_id).await?.map(|stream| parse_stream(&stream));
+    {
+        let mut cache = cache();
+        if !super::is_current(client) { return Ok(None); }
+        cache.stream = stream.clone();
     }
-    let Some(id) = cache().channel.as_ref().and_then(|channel| channel["id"].as_str().map(str::to_owned)) else {
-        log::notice("twitch stream update skipped: no cached channel");
-        return Ok(None);
-    };
-    let stream = client.stream_by_user_id(&id).await?.map(|stream| parse_stream(&stream));
-    cache().stream = stream.clone();
     notify(false);
     Ok(stream)
 }
@@ -137,13 +139,15 @@ pub async fn update_category(client: &TwitchClient) -> Result<Option<Value>> {
     let has_game = |cache: &Cache| cache.stream.as_ref().and_then(|stream| stream["game_id"].as_str()).is_some_and(|id| !id.is_empty());
     if !has_game(&cache()) { update_stream(client).await?; }
     let game_id = cache().stream.as_ref().and_then(|stream| stream["game_id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned));
-    let Some(game_id) = game_id else {
-        cache().category = None;
-        notify(false);
-        return Ok(None);
+    let category = match game_id {
+        Some(game_id) => client.game_by_id(&game_id).await?.map(|game| parse_category(&game)),
+        None => None,
     };
-    let category = client.game_by_id(&game_id).await?.map(|game| parse_category(&game));
-    cache().category = category.clone();
+    {
+        let mut cache = cache();
+        if !super::is_current(client) { return Ok(None); }
+        cache.category = category.clone();
+    }
     notify(false);
     Ok(category)
 }

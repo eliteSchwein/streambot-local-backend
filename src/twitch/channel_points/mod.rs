@@ -77,6 +77,17 @@ fn notify_update() {
     registry::notify("notify_channel_point_update", update_payload());
 }
 
+pub(super) fn clear_runtime() {
+    {
+        let mut state = state();
+        state.rewards.clear();
+        state.active.clear();
+        state.all.clear();
+        state.macros.clear();
+    }
+    notify_update();
+}
+
 // --- Twitch rewards (Helix channel_points/custom_rewards) -----------------------------------------
 
 fn title_of(reward: &Value) -> &str { reward["title"].as_str().unwrap_or_default() }

@@ -69,6 +69,13 @@ pub fn register_entry(config_name: &str, simulation_fields: Value) {
 /// The Twitch events register when the connection is made (TS `BaseEvent.register`);
 /// the ones that need monetization only for affiliates and partners.
 pub fn register_twitch_entries(monetized: bool) {
+    if !monetized {
+        let mut state = state();
+        for (_, entries) in &mut state.channels {
+            entries.retain(|entry| !ENTRIES["twitch"].as_array().into_iter().flatten().any(|source|
+                source["monetization"] == json!(true) && source["configName"] == entry["configName"]));
+        }
+    }
     for entry in ENTRIES["twitch"].as_array().into_iter().flatten() {
         if entry["monetization"] == json!(true) && !monetized { continue; }
         register_entry(entry["configName"].as_str().unwrap_or_default(), entry["simulationFields"].clone());
