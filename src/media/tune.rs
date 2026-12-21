@@ -149,9 +149,10 @@ async fn init_tools(exec: &Exec, tune: &Value) -> Tools {
     // A failing tool still prints its list on one of the streams; either is taken.
     let capture = |args: &[&str]| { let (exec, ffmpeg, args) = (exec.clone(), ffmpeg.clone(), strings(args)); async move { exec(ffmpeg, args).await.unwrap_or_else(|error| error) } };
     let (encoders, accels) = tokio::join!(capture(&["-hide_banner", "-v", "error", "-encoders"]), capture(&["-hide_banner", "-v", "error", "-hwaccels"]));
-    let (intel_gpu, nvidia_gpu) = gpu_vendors(Path::new("/sys/class/drm"));
+    let (intel_gpu, nvidia_gpu) = tokio::task::spawn_blocking(|| gpu_vendors(Path::new("/sys/class/drm")))
+        .await.unwrap_or_default();
     let vaapi_device = first_non_empty(&[env("VAAPI_DEVICE")], "/dev/dri/renderD128");
-    let vaapi_device_ok = std::fs::File::open(&vaapi_device).is_ok();
+    let vaapi_device_ok = tokio::fs::File::open(&vaapi_device).await.is_ok();
     let disabled = Disabled { nvenc: js::truthy(&tune["disable_nv"]), amf: js::truthy(&tune["disable_amf"]), qsv: js::truthy(&tune["disable_qsv"]), vaapi: js::truthy(&tune["disable_vaapi"]) };
     let (input_args, output_args) = choose_encoder(&codec, &Capabilities { encoders, accels, intel_gpu, nvidia_gpu, vaapi_device, vaapi_device_ok }, disabled);
     Tools { ffmpeg, ffprobe, input_args, output_args }
@@ -208,16 +209,30 @@ pub async fn compress_assets(force: bool, file: Option<&Path>) -> bool { compres
 
 pub async fn compress_with(exec: &Exec, root: &Path, tune: &Value, force: bool, file: Option<&Path>) -> bool {
     let (assets, compressed) = (root.join("assets"), root.join("compressed_assets"));
-    let mut jobs: Vec<(Kind, PathBuf)> = Vec::new();
-    if let Some(file) = file {
-        if !file.exists() { log::warn(&format!("File not found: {}", file.display())); return false; }
+    let jobs: Vec<(Kind, PathBuf)> = if let Some(file) = file {
+        if !tokio::fs::try_exists(file).await.unwrap_or(false) { log::warn(&format!("File not found: {}", file.display())); return false; }
         if !file.starts_with(&assets) { log::warn(&format!("File must be inside assets directory: {}", assets.display())); return false; }
-        match kind_of(&file.to_string_lossy()) { Some(kind) => jobs.push((kind, file.to_path_buf())), None => { log::warn(&format!("Unsupported file type: {}", file.display())); return false; } }
+        let Some(kind) = kind_of(&file.to_string_lossy()) else {
+            log::warn(&format!("Unsupported file type: {}", file.display()));
+            return false;
+        };
+        vec![(kind, file.to_path_buf())]
     } else {
-        for kind in [Kind::Video, Kind::Image, Kind::Audio] {
-            jobs.extend(files_below(&assets, &|name| kind_of(name) == Some(kind)).into_iter().map(|path| (kind, path)));
+        // A recovery request can walk a large library. Keep that work off the REST
+        // event loop and visit the directory once for all three media kinds.
+        let directory = assets.clone();
+        match tokio::task::spawn_blocking(move || {
+            files_below(&directory, &|name| kind_of(name).is_some()).into_iter()
+                .filter_map(|path| kind_of(&path.to_string_lossy()).map(|kind| (kind, path)))
+                .collect()
+        }).await {
+            Ok(jobs) => jobs,
+            Err(error) => {
+                log::warn(&format!("Could not scan assets for compression: {error}"));
+                return false;
+            }
         }
-    }
+    };
 
     let tools = init_tools(exec, tune).await;
     let force = force || file.is_some();
@@ -234,9 +249,11 @@ pub async fn compress_with(exec: &Exec, root: &Path, tune: &Value, force: bool, 
             let Ok(relative) = source.strip_prefix(&assets) else { continue };
             let Some(relative) = compressed_relative(&relative.to_string_lossy()) else { continue };
             let target = compressed.join(relative);
-            if let Some(parent) = target.parent() { let _ = std::fs::create_dir_all(parent); }
-            if target.exists() && !force { continue; }
-            if target.exists() { let _ = std::fs::remove_file(&target); }
+            if let Some(parent) = target.parent() { let _ = tokio::fs::create_dir_all(parent).await; }
+            if tokio::fs::try_exists(&target).await.unwrap_or(false) {
+                if !force { continue; }
+                let _ = tokio::fs::remove_file(&target).await;
+            }
             log::notice(&format!("Compressing {} to {}", source.display(), target.display()));
 
             let (input, output) = (source.to_string_lossy().into_owned(), target.to_string_lossy().into_owned());
@@ -251,8 +268,8 @@ pub async fn compress_with(exec: &Exec, root: &Path, tune: &Value, force: bool, 
                 log::error(&error);
             }
             // A failed run can leave an empty file behind; it would count as "already compressed".
-            if std::fs::metadata(&target).is_ok_and(|meta| meta.len() == 0) {
-                let _ = std::fs::remove_file(&target);
+            if tokio::fs::metadata(&target).await.is_ok_and(|meta| meta.len() == 0) {
+                let _ = tokio::fs::remove_file(&target).await;
                 log::notice(&format!("Deleted empty compressed asset: {}", target.display()));
             }
         }
