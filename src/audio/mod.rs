@@ -9,7 +9,7 @@ pub mod virtual_cable;
 
 pub use sink::sync_cable_routing;
 
-use crate::{config::file::config_root, internal::log, macros::js, server::registry};
+use crate::{internal::log, macros::js, server::registry};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, path::PathBuf, sync::{LazyLock, Mutex, MutexGuard}, time::{Duration, Instant}};
 
@@ -38,7 +38,7 @@ pub fn presets() -> Value { Value::Object(audio().presets.clone()) }
 
 /// Where the state files live; tests point it at a temp folder.
 #[cfg(not(test))]
-fn root() -> PathBuf { config_root() }
+fn root() -> PathBuf { crate::config::file::config_root() }
 #[cfg(test)]
 static TEST_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 #[cfg(test)]

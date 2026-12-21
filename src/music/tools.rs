@@ -6,7 +6,8 @@ pub type RunFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>
 /// `(program, args)` -> stdout; the error carries stderr (or the reason the tool did not start).
 pub type Runner = Arc<dyn Fn(String, Vec<String>) -> RunFuture + Send + Sync>;
 
-fn process_runner() -> Runner {
+#[cfg(not(test))]
+fn default_runner() -> Runner {
     Arc::new(|program, args| Box::pin(async move {
         let output = tokio::process::Command::new(&program).args(&args).stdin(std::process::Stdio::null()).output().await.map_err(|error| error.to_string())?;
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -17,8 +18,6 @@ fn process_runner() -> Runner {
 
 #[cfg(test)]
 fn default_runner() -> Runner { Arc::new(|program, _| Box::pin(async move { Err(format!("{program} is disabled in tests")) })) }
-#[cfg(not(test))]
-fn default_runner() -> Runner { process_runner() }
 
 static RUNNER: LazyLock<RwLock<Runner>> = LazyLock::new(|| RwLock::new(default_runner()));
 

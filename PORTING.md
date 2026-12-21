@@ -12,7 +12,7 @@ Target: this crate. This file is the contract every ported module follows.
 | Push state to panels (TS `websocket.send(method, data)`) | `server::registry::notify("notify_x", data)` — keeps a snapshot and sends deltas. |
 | Macro task channel (TS `BaseMacroTask`) | `impl MacroTask` (`abstracts::macro_task`), `macros::register_task(...)`. Store results with `variables.set(key, value)`. |
 | `channel: function` methods owned by a module (speak, send_message, ...) | `macros::tasks::register_function("method", \|data, vars\| Box::pin(async move { ... }))` |
-| Trigger a macro | `macros::trigger(name, vars).await` or fire-and-forget `macros::spawn_trigger(name, vars)`; `macros::store::is_present(name)` |
+| Trigger a macro | `macros::trigger(name, vars).await`; `macros::store::is_present(name)` |
 | Template roots (`${music...}`, `${obs...}`) | `macros::context::register("music", \|data\| ...)` — synchronous and cheap, return cached state |
 | `${...}` interpolation | `macros::template::{interpolate_value, fill, lookup, to_js_string}` |
 | Background work | `internal::runtime::spawn(fut)` (main runtime, not the server threads) |

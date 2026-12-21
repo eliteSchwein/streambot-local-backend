@@ -1,14 +1,5 @@
 //! JSON-RPC 2.0 framing shared by all WebSocket handlers.
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-// IDs are only for requests WE initiate; responses always echo the caller's ID.
-static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
-
-pub fn request(method: &str, params: Value) -> Value {
-    let id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
-    json!({"jsonrpc": "2.0", "method": method, "params": params, "id": id})
-}
 
 pub fn notification(method: &str, params: Value) -> Value {
     json!({"jsonrpc": "2.0", "method": method, "params": params})
@@ -54,35 +45,13 @@ fn dispatch(value: Value) -> Option<Value> {
     Some(response)
 }
 
-pub fn handle_text(text: &str) -> Option<Value> {
-    let value = match serde_json::from_str::<Value>(text) {
-        Ok(value) => value,
-        Err(_) => return Some(error(Value::Null, -32700, "Parse error")),
-    };
-    match value {
-        Value::Array(batch) => {
-            if batch.is_empty() { return Some(error(Value::Null, -32600, "Invalid Request")); }
-            let replies: Vec<_> = batch.into_iter().filter_map(dispatch).collect();
-            if replies.is_empty() { None } else { Some(Value::Array(replies)) }
-        }
-        other => dispatch(other),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn request_ids_increase() {
-        let a = request("status", json!({}))["id"].as_u64().unwrap();
-        let b = request("status", json!({}))["id"].as_u64().unwrap();
-        assert_eq!(b, a + 1);
-    }
-
-    #[test]
-    fn caller_ids_are_preserved() {
-        let result = handle_text(r#"{"jsonrpc":"2.0","method":"status","id":"abc"}"#).unwrap();
+    #[tokio::test]
+    async fn caller_ids_are_preserved() {
+        let result = handle_text_async(r#"{"jsonrpc":"2.0","method":"status","id":"abc"}"#).await.unwrap();
         assert_eq!(result["id"], "abc");
         assert!(result.get("result").is_some());
     }
@@ -93,21 +62,21 @@ mod tests {
         assert_eq!(reply, json!({"jsonrpc": "2.0", "method": "result_alert", "params": {"error": "invalid state"}, "id": 7}));
     }
 
-    #[test]
-    fn notifications_receive_no_response() {
-        assert!(handle_text(r#"{"jsonrpc":"2.0","method":"status"}"#).is_none());
+    #[tokio::test]
+    async fn notifications_receive_no_response() {
+        assert!(handle_text_async(r#"{"jsonrpc":"2.0","method":"status"}"#).await.is_none());
     }
 
-    #[test]
-    fn invalid_json_uses_parse_error() {
-        let result = handle_text("{").unwrap();
+    #[tokio::test]
+    async fn invalid_json_uses_parse_error() {
+        let result = handle_text_async("{").await.unwrap();
         assert_eq!(result["error"]["code"], -32700);
         assert!(result["id"].is_null());
     }
 
-    #[test]
-    fn batch_excludes_notifications() {
-        let result = handle_text(r#"[{"jsonrpc":"2.0","method":"status","id":2},{"jsonrpc":"2.0","method":"status"}]"#).unwrap();
+    #[tokio::test]
+    async fn batch_excludes_notifications() {
+        let result = handle_text_async(r#"[{"jsonrpc":"2.0","method":"status","id":2},{"jsonrpc":"2.0","method":"status"}]"#).await.unwrap();
         assert_eq!(result.as_array().unwrap().len(), 1);
         assert_eq!(result[0]["id"], 2);
     }

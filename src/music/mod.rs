@@ -63,7 +63,6 @@ pub(crate) struct State {
     pub shuffle: bool,
     pub last_pos: Option<i64>,
     pub suppress_navigation: bool,
-    pub playlist_payload: Value,
     cached_volume: Option<(f64, Instant)>,
     file_counts: HashMap<PathBuf, (SystemTime, usize)>,
     last_state_signature: Option<String>,
@@ -76,7 +75,6 @@ impl Default for State {
             music_path: expand_path(DEFAULT_MUSIC_PATH), song_request_enabled: false, mpris_enabled: true, mpris_script: String::new(), overlay_duration: Duration::from_millis(15_000),
             status: Value::Null, requests: song_request::Requests::default(), pending_crash: None, suppress_state_write: true, overlay_timer: None, update_task: None,
             thumbnail_key: None, thumbnail: Value::Null, shuffle: false, last_pos: None, suppress_navigation: true,
-            playlist_payload: json!({"files": [], "playlist_length": 0, "current_index": -1, "window_start": 0, "window_end": -1}),
             cached_volume: None, file_counts: HashMap::new(), last_state_signature: None, last_state_write: None,
         }
     }
@@ -381,8 +379,6 @@ async fn playlist_pos() -> Option<i64> {
     parsed.is_finite().then_some(parsed as i64)
 }
 
-pub fn playlist_update_payload() -> Value { state().playlist_payload.clone() }
-
 /// TS `notifyPlaylistUpdate`: a window of 21 entries around the current one.
 pub async fn notify_playlist_update() {
     let playlist = playlist().await;
@@ -390,7 +386,6 @@ pub async fn notify_playlist_update() {
     let current = playlist_pos().await.map_or(-1, |raw| raw.min(length - 1).max(0));
     let (start, end) = if current >= 0 { ((current - 10).max(0), length.min(current + 11)) } else { (0, length.min(21)) };
     let payload = json!({"files": &playlist[start as usize..end as usize], "playlist_length": length, "current_index": current, "window_start": start, "window_end": (start - 1).max(end - 1)});
-    state().playlist_payload = payload.clone();
     registry::notify("notify_playlist_update", payload);
 }
 
@@ -425,7 +420,7 @@ fn crash_state_of(status: &Value, state: &State) -> Value {
 
 fn write_crash_state(status: &Value) {
     let (document, signature) = {
-        let mut state = state();
+        let state = state();
         if state.suppress_state_write { return; }
         let document = crash_state_of(status, &state);
         let mut stable = document.clone();
@@ -939,7 +934,8 @@ pub(crate) mod tests {
         start_player(false).await;
         assert_eq!((status()["status"].clone(), status()["title"].clone(), status()["playlist_length"].clone()), (json!("playing"), json!(""), json!(1)));
         // TS reads the missing position as `Number(null)` = 0, so even an empty playlist reports index 0.
-        assert_eq!((playlist_update_payload()["current_index"].clone(), playlist_update_payload()["playlist_length"].clone()), (json!(0), json!(0)));
+        let playlist = registry::get().snapshot("notify_playlist_update").unwrap();
+        assert_eq!((&playlist["current_index"], &playlist["playlist_length"]), (&json!(0), &json!(0)));
         assert!(!state().suppress_state_write);
     }
 
@@ -951,7 +947,7 @@ pub(crate) mod tests {
         let _fake = fake_mpv(json!({"playlist": items, "playlist-pos": 25}), vec![]);
         mpv::install_dummy_player();
         notify_playlist_update().await;
-        let payload = playlist_update_payload();
+        let payload = registry::get().snapshot("notify_playlist_update").unwrap();
         assert_eq!((payload["playlist_length"].clone(), payload["current_index"].clone(), payload["window_start"].clone(), payload["window_end"].clone()), (json!(40), json!(25), json!(15), json!(35)));
         assert_eq!((payload["files"].as_array().unwrap().len(), payload["files"][0]["filename"].clone()), (21, json!("/m/15.mp3")));
     }

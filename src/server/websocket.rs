@@ -74,7 +74,7 @@ fn forget(sent: &mut HashMap<String, Value>, method: &str) {
 async fn handle_socket(mut socket: WebSocket, client: String) {
     if !*state::BACKEND_READY.read().unwrap() {
         log::debug(&format!("connection denied, backend not ready: {client}"));
-        refuse(&mut socket, &state::unready_message()).await;
+        refuse(&mut socket, state::unready_message()).await;
         return;
     }
     log::notice(&format!("new client connected: {client}"));

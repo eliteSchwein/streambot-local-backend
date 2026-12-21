@@ -194,7 +194,7 @@ mod tests {
     #[tokio::test]
     async fn panicking_execute_fails_the_interaction_and_frees_the_queue() {
         let options = |name: &str, panics: bool| Options {
-            uuid: Some(name.to_owned()), name: name.to_owned(), source: Source::Other, estimated_duration: 0.0,
+            uuid: Some(name.to_owned()), name: name.to_owned(), source: Source::Api, estimated_duration: 0.0,
             execute: move |_| async move { if panics { panic!("task exploded"); } Ok(()) },
         };
         enqueue(options("boom", true));

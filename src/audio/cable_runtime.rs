@@ -3,13 +3,14 @@
 use super::{pulse, virtual_cable::{self, Cable}};
 use crate::{internal::{log, runtime}, server::registry};
 use serde_json::{json, Value};
-use std::{sync::{Mutex, MutexGuard}, time::{Duration, Instant}};
+use std::{sync::{Mutex, MutexGuard}, time::Duration};
 use tokio::task::AbortHandle;
 
 const SAMPLE_RATE: u32 = 48_000;
 const CHANNELS: u32 = 2;
 const OPUS_BITRATE: u32 = 320_000;
 const PUBLISHER_RESTART_DELAY: Duration = Duration::from_millis(1_500);
+#[cfg(not(test))]
 const PUBLISHER_RESTART_LOG_INTERVAL: Duration = Duration::from_secs(30);
 
 struct CableRuntime {
@@ -20,7 +21,8 @@ struct CableRuntime {
     stopping: bool,
     sink_ready: bool,
     published: bool,
-    last_restart_log: Option<Instant>,
+    #[cfg(not(test))]
+    last_restart_log: Option<std::time::Instant>,
 }
 
 static RUNTIMES: Mutex<Vec<CableRuntime>> = Mutex::new(Vec::new());
@@ -72,7 +74,17 @@ fn sync_definitions() {
                 existing.sink_name = virtual_cable::sink_name(&config.id);
                 existing.config = config;
             }
-            None => runtimes.push(CableRuntime { sink_name: virtual_cable::sink_name(&config.id), config, publisher: None, restart_timer: None, stopping: false, sink_ready: false, published: false, last_restart_log: None }),
+            None => runtimes.push(CableRuntime {
+                sink_name: virtual_cable::sink_name(&config.id),
+                config,
+                publisher: None,
+                restart_timer: None,
+                stopping: false,
+                sink_ready: false,
+                published: false,
+                #[cfg(not(test))]
+                last_restart_log: None,
+            }),
         }
     }
 }
@@ -223,7 +235,7 @@ async fn watch_publisher(id: String, mut child: tokio::process::Child) {
         runtime.publisher = None;
         runtime.published = false;
         let log_it = !runtime.stopping && runtime.last_restart_log.is_none_or(|at| at.elapsed() >= PUBLISHER_RESTART_LOG_INTERVAL);
-        if log_it { runtime.last_restart_log = Some(Instant::now()); }
+        if log_it { runtime.last_restart_log = Some(std::time::Instant::now()); }
         (runtime.stopping, log_it)
     };
     emit_state();

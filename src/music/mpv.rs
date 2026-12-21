@@ -3,7 +3,7 @@
 use super::{runtime_path, SOCKET};
 use crate::internal::log;
 use serde_json::{json, Value};
-use std::{path::PathBuf, process::Stdio, sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex}, time::Duration};
+use std::{path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex}, time::Duration};
 use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, net::UnixStream, sync::{watch, Notify}, task::AbortHandle};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(1);
@@ -61,6 +61,7 @@ pub async fn get_property(name: &str) -> Value {
 async fn spawn_process(_args: &[String]) -> std::io::Result<tokio::process::Child> { Err(std::io::Error::other("mpv is disabled in tests")) }
 #[cfg(not(test))]
 async fn spawn_process(args: &[String]) -> std::io::Result<tokio::process::Child> {
+    use std::process::Stdio;
     tokio::process::Command::new("mpv").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn()
 }
 

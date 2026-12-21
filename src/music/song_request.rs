@@ -208,8 +208,10 @@ async fn resolve_redirect(input: &str) -> String {
     Url::parse(input).and_then(|base| base.join(location)).map_or_else(|_| input.to_owned(), |url| url.to_string())
 }
 
-pub fn is_blocked(input: &str) -> bool { normalize_url(input).is_ok_and(|url| state().requests.blocklist.contains(&url)) }
-pub fn is_already_present(input: &str) -> bool { normalize_url(input).is_ok_and(|url| state().requests.queue.contains(&url)) }
+#[cfg(test)]
+fn is_blocked(input: &str) -> bool { normalize_url(input).is_ok_and(|url| state().requests.blocklist.contains(&url)) }
+#[cfg(test)]
+fn is_already_present(input: &str) -> bool { normalize_url(input).is_ok_and(|url| state().requests.queue.contains(&url)) }
 
 // --- downloads ------------------------------------------------------------------------------------------------
 
@@ -405,9 +407,6 @@ pub fn register_apis() -> Result<(), String> {
     crate::macros::tasks::register_function("song_request_toggle", |_, variables| Box::pin(async move { toggle_task(variables).await; Ok(()) }));
     Ok(())
 }
-
-/// What a request download does to the playlist, for the callers outside this module.
-pub async fn refresh_playlist() { notify_playlist_update().await; notify_update(); sync().await; }
 
 #[cfg(test)]
 mod tests {

@@ -9,11 +9,6 @@ pub struct RedisCache {
 }
 
 impl RedisCache {
-    /// Connects to Redis. Uses the local server and streamding: prefix by default.
-    pub async fn new() -> CacheResult<Self> {
-        Self::connect("redis://127.0.0.1:6379/", "streamding:").await
-    }
-
     pub async fn connect(url: &str, prefix: &str) -> CacheResult<Self> {
         let client = redis::Client::open(url)?;
         let connection = ConnectionManager::new(client).await?;

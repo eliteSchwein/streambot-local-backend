@@ -4,23 +4,12 @@ use std::path::{Path, PathBuf};
 use tokio::{fs, sync::Mutex};
 use crate::abstracts::cache::{Cache, CacheResult};
 
-pub const FILE_CACHE_NAME: &str = "streamding-cache.json";
-
-/// The default cache file in the current operating system's temporary directory.
-pub fn file_cache_path() -> PathBuf {
-    std::env::temp_dir().join(FILE_CACHE_NAME)
-}
-
 pub struct FileCache {
     path: PathBuf,
     values: Mutex<Map<String, Value>>,
 }
 
 impl FileCache {
-    pub async fn new() -> CacheResult<Self> {
-        Self::open(file_cache_path()).await
-    }
-
     pub async fn open(path: impl AsRef<Path>) -> CacheResult<Self> {
         let path = path.as_ref().to_owned();
         let values = match fs::read_to_string(&path).await {

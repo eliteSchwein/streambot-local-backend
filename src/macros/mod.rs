@@ -15,7 +15,7 @@ pub mod tasks;
 pub mod template;
 pub mod variable;
 
-pub use engine::{cancel_event, register_task, spawn_trigger, trigger};
+pub use engine::{cancel_event, register_task, trigger};
 
 use crate::{abstracts::api::{api_error, FnApi}, server::apis::register};
 use serde_json::{json, Map, Value};

@@ -38,6 +38,14 @@ fn spi_frame(pixels: &[Rgb]) -> Vec<u8> {
     frame
 }
 
+fn spi_options() -> spidev::SpidevOptions {
+    spidev::SpidevOptions::new()
+        .bits_per_word(8)
+        .max_speed_hz(3_200_000)
+        .mode(spidev::SpiModeFlags::SPI_MODE_0)
+        .build()
+}
+
 #[cfg(not(test))]
 pub(super) enum Device {
     Pio(super::rp1::Pio),
@@ -52,12 +60,7 @@ impl Device {
             Target::Pio(gpio) => Ok(Self::Pio(super::rp1::Pio::open(*gpio)?)),
             Target::Spi(path) => {
                 let mut spi = spidev::Spidev::open(path.as_ref()).with_context(|| format!("open {path}"))?;
-                let options = spidev::SpidevOptions::new()
-                    .bits_per_word(8)
-                    .max_speed_hz(3_200_000)
-                    .mode(spidev::SpiModeFlags::SPI_MODE_0)
-                    .build();
-                spi.configure(&options).with_context(|| format!("configure {path}"))?;
+                spi.configure(&spi_options()).with_context(|| format!("configure {path}"))?;
                 Ok(Self::Spi(spi))
             }
         }
@@ -100,6 +103,10 @@ mod tests {
 
     #[test]
     fn spi_sends_grb_symbols_with_a_reset_on_each_side() {
+        let options = spi_options();
+        assert_eq!(options.bits_per_word, Some(8));
+        assert_eq!(options.max_speed_hz, Some(3_200_000));
+        assert_eq!(options.spi_mode, Some(spidev::SpiModeFlags::SPI_MODE_0));
         let frame = spi_frame(&[(255, 0, 0)]);
         assert_eq!(frame.len(), 292);
         assert!(frame[..140].iter().chain(&frame[152..]).all(|&byte| byte == 0));

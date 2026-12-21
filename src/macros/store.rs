@@ -83,16 +83,8 @@ pub fn is_present(name: &str) -> bool {
     !name.is_empty() && macros().read().unwrap_or_else(|e| e.into_inner()).contains_key(name)
 }
 
-pub fn has_tasks(name: &str) -> bool {
-    get(name).and_then(|config| config.get("tasks").and_then(Value::as_array).map(|tasks| !tasks.is_empty())).unwrap_or(false)
-}
-
 pub fn insert(name: String, config: Value) {
     macros().write().unwrap_or_else(|e| e.into_inner()).insert(name, config);
-}
-
-pub fn remove(name: &str) -> Option<Value> {
-    macros().write().unwrap_or_else(|e| e.into_inner()).remove(name)
 }
 
 /// Finds a macro file whose `name:` or file stem matches.

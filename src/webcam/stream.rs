@@ -310,29 +310,18 @@ fn pick_encoder(encoders: &[Encoder], setting: &str, codec: Codec) -> Option<Enc
     for_codec.first().map(|encoder| (*encoder).clone())
 }
 
-/// How a process is started; the tests replace it with a harmless one.
-pub type Spawner = Arc<dyn Fn(&str, &[String], &[(String, String)]) -> std::io::Result<Child> + Send + Sync>;
-
-fn real_spawner() -> Spawner {
-    Arc::new(|program, args, env| {
-        let mut command = tokio::process::Command::new(program);
-        // Its own process group: the stop signal reaches the blur worker and the ffmpeg processes it started.
-        command.args(args).envs(env.iter().map(|(key, value)| (key, value))).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true).process_group(0);
-        command.spawn()
-    })
+#[cfg(not(test))]
+fn spawn_child(program: &str, args: &[String], env: &[(String, String)]) -> std::io::Result<Child> {
+    let mut command = tokio::process::Command::new(program);
+    // Keep the worker and any ffmpeg children in the same process group.
+    command.args(args).envs(env.iter().map(|(key, value)| (key, value))).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true).process_group(0);
+    command.spawn()
 }
 
 #[cfg(test)]
-fn default_spawner() -> Spawner { Arc::new(|program, _, _| Err(std::io::Error::other(format!("{program} is disabled in tests")))) }
-#[cfg(not(test))]
-fn default_spawner() -> Spawner { real_spawner() }
-
-static SPAWNER: std::sync::RwLock<Option<Spawner>> = std::sync::RwLock::new(None);
-
-fn spawner() -> Spawner { SPAWNER.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(default_spawner) }
-
-#[cfg(test)]
-pub fn set_spawner(spawner: Option<Spawner>) { *SPAWNER.write().unwrap() = spawner; }
+fn spawn_child(program: &str, _args: &[String], _env: &[(String, String)]) -> std::io::Result<Child> {
+    Err(std::io::Error::other(format!("{program} is disabled in tests")))
+}
 
 /// A program for the pipeline: the blur worker (config file with the publish password, owner only) or one ffmpeg.
 fn command_for(camera: &Camera, options: &pipeline::Options, accelerator: &Effective, capture_fps: u64, encoder: &Encoder) -> Result<(String, Vec<String>, Vec<(String, String)>), String> {
@@ -411,7 +400,7 @@ fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, accelerator: &Effe
         publish_rtsp_url: credentials.as_ref().map(|credentials| credentials.publish_rtsp_url.clone()).unwrap_or_default(),
         local_rtsp_url: local_publish_url(&camera.id),
     };
-    let spawned = command_for(camera, &options, accelerator, capture.fps, &encoder).and_then(|(program, args, env)| spawner()(&program, &args, &env).map_err(|error| error.to_string()));
+    let spawned = command_for(camera, &options, accelerator, capture.fps, &encoder).and_then(|(program, args, env)| spawn_child(&program, &args, &env).map_err(|error| error.to_string()));
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => {

@@ -12,7 +12,7 @@ pub type Execute = Box<dyn FnOnce(Interaction) -> Pin<Box<dyn Future<Output = an
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Source { Command, Event, ChannelPoint, Api, Other }
+pub enum Source { Command, Event, ChannelPoint, Api }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -377,7 +377,7 @@ mod tests {
     fn reserved_duration_holds_until_alert_started_and_elapsed() {
         let mut queue = Queue::default();
         queue.enqueue(request("a", 5.0), 0);
-        queue.start_next(0).unwrap();
+        let (_, _execute) = queue.start_next(0).unwrap();
         queue.execution_done("a", Ok(()), 100);
         // Alert not shown yet: stays active at full ETA, even past the reserved time.
         queue.tick(10_000);
@@ -396,7 +396,7 @@ mod tests {
     fn pending_work_blocks_finish_until_ended() {
         let mut queue = Queue::default();
         queue.enqueue(request("a", 0.0), 0);
-        queue.start_next(0).unwrap();
+        let (_, _execute) = queue.start_next(0).unwrap();
         assert!(queue.begin_work("a", "tts", 1));
         queue.execution_done("a", Ok(()), 2);
         queue.tick(1_000);
@@ -409,7 +409,7 @@ mod tests {
     fn extend_does_not_double_count_reserved_time() {
         let mut queue = Queue::default();
         queue.enqueue(request("a", 10.0), 0);
-        queue.start_next(0).unwrap();
+        let (_, _execute) = queue.start_next(0).unwrap();
         assert!(queue.extend("a", 10.0, None, 500));
         assert_eq!(queue.snapshot(500)[0].duration, 10.0, "first alert uses the reservation");
         assert!(queue.extend("a", 4.0, None, 600));
@@ -423,7 +423,7 @@ mod tests {
         let mut queue = Queue::default();
         queue.enqueue(request("a", 5.0), 0);
         queue.enqueue(request("b", 0.0), 0);
-        queue.start_next(0).unwrap();
+        let (_, _execute) = queue.start_next(0).unwrap();
         queue.outbox.clear();
         queue.execution_done("a", Err(anyhow::anyhow!("boom")), 1);
         let Out::Interaction(action, item) = &queue.outbox[0] else { panic!("expected interaction event") };
@@ -437,7 +437,7 @@ mod tests {
         queue.enqueue(request("a", 0.0), 0);
         queue.enqueue(request("b", 0.0), 0);
         queue.enqueue(request("c", 0.0), 0);
-        queue.start_next(0).unwrap();
+        let (_, _execute) = queue.start_next(0).unwrap();
         assert!(queue.cancel("b", 1));
         assert!(!queue.cancel("b", 1));
         assert!(queue.cancel("a", 2));
@@ -454,7 +454,7 @@ mod tests {
         queue.enqueue(request("a", 4.0), 0);
         queue.enqueue(request("b", 2.5), 0);
         queue.enqueue(request("c", 1.0), 0);
-        queue.start_next(0).unwrap();
+        let (_, _execute) = queue.start_next(0).unwrap();
         let etas: Vec<i64> = queue.snapshot(0).iter().map(|i| i.eta_seconds).collect();
         assert_eq!(etas, [4, 7, 8]);
     }

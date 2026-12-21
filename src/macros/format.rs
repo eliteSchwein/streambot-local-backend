@@ -302,7 +302,8 @@ fn unit_text(lang: Lang, unit: usize, value: f64, short: bool) -> String {
 
 fn format_duration(data: &Value) -> Result<String> {
     let (parts, total) = duration_parts(data)?;
-    let style = Some(text(data, "style").trim().to_owned()).filter(|s| data.get("style").is_some_and(|v| !v.is_null())).unwrap_or_else(|| "long".into());
+    let style = text(data, "style");
+    let style = style.trim();
     if style == "clock" {
         let total = total.floor();
         let (hours, minutes, seconds) = ((total / 3600.0).floor(), ((total % 3600.0) / 60.0).floor(), total % 60.0);

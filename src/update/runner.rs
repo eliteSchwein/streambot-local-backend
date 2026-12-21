@@ -20,12 +20,10 @@ pub struct Command {
 pub type RunFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
 pub type Runner = Arc<dyn Fn(Command) -> RunFuture + Send + Sync>;
 
-fn process_runner() -> Runner { Arc::new(|command| Box::pin(run_process(command))) }
-
 #[cfg(test)]
 fn default_runner() -> Runner { Arc::new(|command| Box::pin(async move { Err(format!("{} is disabled in tests", command.program)) })) }
 #[cfg(not(test))]
-fn default_runner() -> Runner { process_runner() }
+fn default_runner() -> Runner { Arc::new(|command| Box::pin(run_process(command))) }
 
 static RUNNER: LazyLock<RwLock<Runner>> = LazyLock::new(|| RwLock::new(default_runner()));
 

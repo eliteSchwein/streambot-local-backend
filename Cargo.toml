@@ -4,13 +4,10 @@ version = "0.0.1"
 edition = "2024"
 
 [dependencies]
-obws = { version = "0.15.0", features = ["events", "builder", "tls"] }
 owo-colors = "4.4.0"
 serde-saphyr = { version = "2.0.0", features = ["serialize", "deserialize"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 spidev = "0.7.1"
-twitch_api = "0.8.0"
-twitch_oauth2 = "0.17.1"
 chrono = "0.4.45"
 redis = { version = "1.8.0", features = ["tokio-comp", "connection-manager"] }
 tokio = { version = "1.54.1", features = ["fs", "rt", "rt-multi-thread", "macros", "signal", "time", "sync", "net", "process", "io-util"] }
@@ -27,7 +24,7 @@ futures-util = "0.3"
 url = "2"
 rand = "0.9"
 regex = "1"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["serde", "v4"] }
 chrono-tz = "0.10.4"
 percent-encoding = "2.3.2"
 libc = "0.2"

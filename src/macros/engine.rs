@@ -7,12 +7,6 @@ use std::{collections::{HashMap, HashSet}, sync::{Arc, Mutex, OnceLock, RwLock}}
 
 static TASKS: OnceLock<RwLock<HashMap<&'static str, Arc<dyn MacroTask>>>> = OnceLock::new();
 static CANCELLED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-static ENRICHER: OnceLock<Enricher> = OnceLock::new();
-
-/// Adds data to the variables before a run, e.g. `${user}` Twitch details.
-/// Receives the variables and the raw task list so it can skip unused lookups.
-pub type Enricher = Box<dyn Fn(Map<String, Value>, Arc<Vec<Value>>) -> BoxFuture<'static, Map<String, Value>> + Send + Sync>;
-
 fn tasks() -> &'static RwLock<HashMap<&'static str, Arc<dyn MacroTask>>> { TASKS.get_or_init(Default::default) }
 fn cancelled() -> &'static Mutex<HashSet<String>> { CANCELLED.get_or_init(Default::default) }
 
@@ -21,17 +15,9 @@ pub fn register_task(task: impl MacroTask) {
     tasks().write().unwrap_or_else(|e| e.into_inner()).insert(task.channel(), Arc::new(task));
 }
 
-pub fn set_enricher(enricher: Enricher) {
-    if ENRICHER.set(enricher).is_err() { log::warn("macro variable enricher already set"); }
-}
-
 pub fn cancel_event(event_uuid: &str) {
     if event_uuid.is_empty() { return; }
     cancelled().lock().unwrap_or_else(|e| e.into_inner()).insert(event_uuid.to_owned());
-}
-
-pub fn clear_cancelled_event(event_uuid: &str) {
-    cancelled().lock().unwrap_or_else(|e| e.into_inner()).remove(event_uuid);
 }
 
 fn is_cancelled(variables: &Variables) -> bool {
@@ -39,26 +25,17 @@ fn is_cancelled(variables: &Variables) -> bool {
     cancelled().lock().unwrap_or_else(|e| e.into_inner()).contains(&uuid)
 }
 
-/// Fire-and-forget on the main runtime.
-pub fn spawn_trigger(name: impl Into<String>, variables: Map<String, Value>) {
-    let name = name.into();
-    crate::internal::runtime::spawn(async move { trigger(&name, variables).await; });
-}
-
 /// Runs a macro. Returns false if it does not exist or was cancelled.
 pub fn trigger(name: &str, variables: Map<String, Value>) -> BoxFuture<'_, bool> {
     Box::pin(async move {
         let Some(macro_config) = store::get_or_load(name).await else { return false };
-        let tasks: Arc<Vec<Value>> = Arc::new(macro_config.get("tasks").and_then(Value::as_array).cloned().unwrap_or_default());
+        let tasks = macro_config["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
 
         let mut merged = context::template_variables(&Value::Null);
         merged.extend(crate::variables::cached());
         merged.extend(variables);
-        if let Some(enricher) = ENRICHER.get() {
-            merged = enricher(merged, tasks.clone()).await;
-        }
         log::notice(&format!("trigger {} tasks from {name} macro", tasks.len()));
-        run_tasks(name, &tasks, Variables::new(merged)).await
+        run_tasks(name, tasks, Variables::new(merged)).await
     })
 }
 

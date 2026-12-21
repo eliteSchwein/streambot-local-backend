@@ -46,12 +46,6 @@ pub fn cached() -> Value {
 pub fn cached_stream() -> Option<Value> { cache().stream.clone() }
 pub fn cached_category() -> Option<Value> { cache().category.clone() }
 
-/// TS `getTwitchDataPayload`: what panels receive.
-pub fn payload() -> Value {
-    let cache = cache();
-    payload_of(&cache)
-}
-
 fn payload_of(cache: &Cache) -> Value {
     let live = cache.stream.as_ref().map(|stream| {
         let mut live = stream.as_object().cloned().unwrap_or_default();
