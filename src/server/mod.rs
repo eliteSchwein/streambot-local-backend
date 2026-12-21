@@ -20,9 +20,9 @@ pub struct ServerService {
     exits: mpsc::UnboundedReceiver<(&'static str, io::Result<()>)>,
 }
 
-fn run_server<F>(name: &'static str, future: F, mut shutdown: oneshot::Receiver<()>) -> io::Result<()>
+fn run_server<F>(role: &'static str, future: F, mut shutdown: oneshot::Receiver<()>) -> io::Result<()>
 where F: Future<Output=io::Result<()>> {
-    let runtime = crate::internal::runtime::network_pool(name)?;
+    let runtime = crate::internal::runtime::network_pool(role)?;
     runtime.block_on(async move {
         tokio::select! { result = future => result, _ = &mut shutdown => Ok(()) }
     })
@@ -34,15 +34,15 @@ pub fn init(config: &crate::config::Config) -> io::Result<ServerService> {
     let (rest_stop, rest_rx) = oneshot::channel();
     let rest_config = config.server.clone();
     let rest_exits = exit_tx.clone();
-    let rest_thread = thread::Builder::new().name("streambot-rest".into()).spawn(move || {
-        let result = run_server("streambot-rest-worker", rest::run(rest_config), rest_rx);
+    let rest_thread = thread::Builder::new().name("sbbe-rest-l".into()).spawn(move || {
+        let result = run_server("rest", rest::run(rest_config), rest_rx);
         let _ = rest_exits.send(("REST", result));
     })?;
 
     let (websocket_stop, websocket_rx) = oneshot::channel();
     let websocket_config = config.server.clone();
-    let websocket_thread = match thread::Builder::new().name("streambot-websocket".into()).spawn(move || {
-        let result = run_server("streambot-ws-worker", websocket::run(websocket_config), websocket_rx);
+    let websocket_thread = match thread::Builder::new().name("sbbe-ws-l".into()).spawn(move || {
+        let result = run_server("ws", websocket::run(websocket_config), websocket_rx);
         let _ = exit_tx.send(("WebSocket", result));
     }) {
         Ok(thread) => thread,

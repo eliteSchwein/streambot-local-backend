@@ -688,7 +688,7 @@ impl Drop for CloudService {
 
 /// Starts the state mirror; the moderator cache syncs the cloud whenever it changes.
 pub fn init() -> io::Result<CloudService> {
-    let transport = runtime::network_pool("streambot-cloud-worker")?;
+    let transport = runtime::network_pool("cloud")?;
     let handle = transport.handle().clone();
     let service = CloudService { transport: Some(transport) };
     TRANSPORT.set(handle).map_err(|_| io::Error::other("cloud runtime already initialized"))?;
@@ -764,10 +764,14 @@ mod tests {
             state.out = Some(out);
             state.generation
         };
-        let service = CloudService { transport: Some(runtime::network_pool("streambot-cloud-test").unwrap()) };
+        let service = CloudService { transport: Some(runtime::network_pool("cloud").unwrap()) };
         let transport = service.transport.as_ref().unwrap();
         let client = transport.spawn(async move {
-            assert_eq!(std::thread::current().name(), Some("streambot-cloud-test"));
+            let current_thread = std::thread::current();
+            let worker_name = current_thread.name().unwrap();
+            let id = worker_name.strip_prefix("sbbe-cloud-").expect("cloud worker thread name");
+            assert!(!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()), "{worker_name}");
+            assert!(worker_name.len() <= 15, "{worker_name}");
             socket_loop(&url, generation, outgoing).await
         });
 

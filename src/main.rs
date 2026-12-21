@@ -41,8 +41,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Used by the existing REST and WebSocket status endpoints.
 pub fn status() -> serde_json::Value { state::status() }
 
-#[tokio::main]
-async fn main() -> crate::abstracts::cache::CacheResult<()> {
+fn main() -> crate::abstracts::cache::CacheResult<()> {
+    internal::runtime::main_pool()?.block_on(run())
+}
+
+async fn run() -> crate::abstracts::cache::CacheResult<()> {
     log::success(&format!("Starting Streamding Backend V{}...", VERSION));
     crate::internal::runtime::init();
     let config = Config::load()?;

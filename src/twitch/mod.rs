@@ -76,7 +76,7 @@ pub fn init(config: &crate::config::Config) -> io::Result<TwitchService> {
     let authorization = AUTHORIZATION.subscribe();
     let (stop, stop_rx) = oneshot::channel();
     let (exit_tx, exits) = mpsc::unbounded_channel();
-    let thread = thread::Builder::new().name("streambot-twitch".into()).spawn(move || {
+    let thread = thread::Builder::new().name("sbbe-twitch-s".into()).spawn(move || {
         let result = run_worker(twitch_config, cloud_config, stop_rx, authorization);
         let _ = exit_tx.send(result);
     })?;
@@ -92,7 +92,7 @@ fn publish_connection(state: serde_json::Value) {
 
 fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudConfig,
               mut stop: oneshot::Receiver<()>, mut authorization: watch::Receiver<()>) -> io::Result<()> {
-    let runtime = crate::internal::runtime::network_pool("streambot-twitch-worker")?;
+    let runtime = crate::internal::runtime::network_pool("twitch")?;
     runtime.block_on(async move {
         loop {
             publish_connection(serde_json::json!({"state":"connecting","connected":false}));
