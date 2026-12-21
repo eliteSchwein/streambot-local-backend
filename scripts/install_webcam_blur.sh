@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Installs the webcam privacy blur (face + license plate) for Streambot:
-#  - a Python venv with OpenCV and onnxruntime (CPU detectors)
+#  - native ONNX Runtime libraries delivered through the vendor wheels
 #  - the detection models
 #  - Coral Edge TPU runtime when a Coral is connected
-#  - Rockchip NPU runtime + a converted face model on Rockchip SoCs
+#  - Rockchip NPU runtime for an existing or supplied compiled face model
 #
 # Progress lines start with "Step:" so the backend can show them.
 # Exit codes: 0 = installed, 1 = failed, 2 = system packages missing and
@@ -129,16 +129,14 @@ if (( ${#missing[@]} > 0 )); then
     system_install "${missing[@]}"
 fi
 
-# --- python environment -------------------------------------------------------
+# --- native library distribution ----------------------------------------------
 
-echo "Step: python environment"
+echo "Step: inference library environment"
 if [[ ! -x "${VENV}/bin/python" ]]; then
     python3 -m venv "${VENV}"
 fi
 "${VENV}/bin/pip" install --quiet --upgrade pip
-# onnxruntime is installed by the GPU runtime step below (CPU, CUDA,
-# OpenVINO or ROCm variant; they cannot be installed side by side).
-"${VENV}/bin/pip" install --quiet numpy opencv-python-headless
+# The wheels supply shared libraries. Inference is run by the native backend.
 
 # --- GPU runtime ----------------------------------------------------------------
 
@@ -327,8 +325,18 @@ setup_coral() {
 
     ensure_coral_udev_rule
 
-    "${VENV}/bin/pip" install --quiet ai-edge-litert \
-        || { echo "ai-edge-litert is not available for this Python." >&2; return 1; }
+    if [[ -n "${TFLITE_C_LIBRARY:-}" ]]; then
+        local native_tflite
+        native_tflite="$(realpath "${TFLITE_C_LIBRARY}")" || return 1
+        if [[ "${native_tflite}" != "${LIB_DIR}/libtensorflowlite_c.so" ]]; then
+            install -m 0644 "${native_tflite}" "${LIB_DIR}/libtensorflowlite_c.so" || return 1
+        fi
+    elif [[ ! -s "${LIB_DIR}/libtensorflowlite_c.so" ]] && ! ldconfig -p 2>/dev/null | grep -q 'libtensorflowlite_c\.so'; then
+        echo "Coral needs the native TensorFlow Lite C library. Set TFLITE_C_LIBRARY to its path." >&2
+        return 1
+    fi
+    download "https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/haarcascade_profileface.xml" \
+        "${MODELS}/haarcascade_profileface.xml" || true
 }
 
 if has_coral; then
@@ -342,26 +350,15 @@ fi
 # --- Rockchip NPU ---------------------------------------------------------------
 
 setup_rknn() {
+    if [[ ! -s "${MODELS}/face_yunet.rknn" ]]; then
+        if [[ -z "${WEBCAM_RKNN_MODEL:-}" || ! -s "${WEBCAM_RKNN_MODEL}" ]]; then
+            echo "No compiled YuNet RKNN model for ${PLATFORM}; supply it with WEBCAM_RKNN_MODEL. Faces use the CPU until it is available." >&2
+            return 1
+        fi
+        install -m 0644 "${WEBCAM_RKNN_MODEL}" "${MODELS}/face_yunet.rknn" || return 1
+    fi
     if ! ldconfig -p 2>/dev/null | grep -q 'librknnrt\.so'; then
         download "${LIBRKNNRT_URL}" "${LIB_DIR}/librknnrt.so"
-    fi
-    "${VENV}/bin/pip" install --quiet rknn-toolkit-lite2
-
-    if [[ ! -s "${MODELS}/face_yunet.rknn" ]]; then
-        echo "Step: converting face model for ${PLATFORM}"
-        # The converter is large (pulls in torch); use a throwaway venv.
-        local CONVERT_VENV
-        CONVERT_VENV="${DATA_DIR}/convert-venv"
-        python3 -m venv "${CONVERT_VENV}"
-        if "${CONVERT_VENV}/bin/pip" install --quiet rknn-toolkit2 \
-            && "${CONVERT_VENV}/bin/python" "${SCRIPT_DIR}/webcam/convert_rknn.py" \
-                "${MODELS}/face_yunet.onnx" "${MODELS}/face_yunet.rknn" "${PLATFORM}"; then
-            echo "Face model converted for the ${PLATFORM} NPU."
-        else
-            echo "Face model conversion failed, faces are detected on the CPU." >&2
-            rm -f "${MODELS}/face_yunet.rknn"
-        fi
-        rm -rf "${CONVERT_VENV}"
     fi
 }
 

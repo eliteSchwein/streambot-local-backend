@@ -1,0 +1,33 @@
+name: Release Assets
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v8
+        with:
+          pattern: streambot-backend-trixie-*
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Attach packages and binaries to the release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist-artifacts/streambot-backend_*
+          fail_on_unmatched_files: true

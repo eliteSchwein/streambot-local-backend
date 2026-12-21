@@ -18,6 +18,21 @@ pub fn try_get() -> Option<&'static Config> { GLOBAL.get() }
 
 pub fn set_global(config: Config) { let _ = GLOBAL.set(config); }
 
+pub(crate) fn env_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("STREAMBOT_CONFIG").filter(|path| !path.is_empty()) {
+        return PathBuf::from(path);
+    }
+
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let installed = std::env::current_exe()
+        .is_ok_and(|path| path.starts_with("/usr/lib/streambot-backend"));
+    if !installed && source.join("Cargo.toml").is_file() {
+        source.join(".env")
+    } else {
+        file::config_root().join("backend.env")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CacheBackend {
     Redis,
@@ -99,9 +114,9 @@ impl Config {
 }
 
 impl Config {
-    /// Loads optional .env from the project root; absent file => defaults.
+    /// Loads the optional backend configuration; absent file => defaults.
     pub fn load() -> io::Result<Self> {
-        Self::from_path(Path::new(env!("CARGO_MANIFEST_DIR")).join(".env"))
+        Self::from_path(env_path())
     }
 
     pub fn from_path(path: impl AsRef<Path>) -> io::Result<Self> {

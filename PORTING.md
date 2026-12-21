@@ -176,7 +176,7 @@ Cava: the feeds start with the first listener (`src/cava.rs`), so the TS music-p
 - `notify_webcam_update` is a stateful notify: a panel that connects late gets the snapshot (the card was stuck on "loading" without it).
 - Streams stop with SIGTERM to the process group and SIGKILL after 5 s (the blur worker owns two ffmpeg children); shutdown waits for them. The worker config (publish password) is written 0600 in a 0700 dir. Publish URLs are redacted in every log line.
 - Blur cameras never stream without the blur installed (fail closed).
-- Scripts and `blur_worker.py` are copied from the TS repo under `scripts/`.
+- The webcam blur worker is a native Rust subprocess of the backend. It uses OpenCV for image processing and optical flow, ONNX Runtime for CPU/GPU inference, and the native delegates for Coral and Rockchip. The installer uses vendor wheels to provision ONNX shared libraries. For Rockchip, keep an existing compiled YuNet model or supply one for the host SoC via `WEBCAM_RKNN_MODEL`. For Coral, provide the TensorFlow Lite C shared library via `TFLITE_C_LIBRARY` if it is unavailable on the system.
 - Not verified against a real camera, ffmpeg, MediaMTX, or the cloud's `webcam_stream_*` messages.
 
 ## Ollama (`src/ollama/`)

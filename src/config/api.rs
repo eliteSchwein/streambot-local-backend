@@ -1,11 +1,8 @@
 //! Settings and `.env` APIs (TS `api/Settings/*`, `api/Common/UpdateConfigApi`).
 //! The `.env` is only read at startup, so a change through `config/update` is saved at once but
 //! used after the next start (TS reloaded it on the fly).
-use crate::{abstracts::api::{api_error, FnApi}, config::{self, integrations, settings}, macros::js, server::{apis::register, registry}};
+use crate::{abstracts::api::{api_error, FnApi}, config::{self, env_path, integrations, settings}, macros::js, server::{apis::register, registry}};
 use serde_json::{json, Map, Value};
-use std::path::{Path, PathBuf};
-
-fn env_path() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join(".env") }
 
 /// TS `getRawConfig`: `{raw, parsed, system_config}`.
 pub fn raw() -> Value {

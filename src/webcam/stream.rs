@@ -4,7 +4,7 @@
 //! Every change goes through `sync_streams`, which brings each camera to the state its settings, the cloud
 //! connection and the connected devices allow. A camera that blurs faces or plates never streams without the
 //! blur: if it is unavailable the camera does not stream at all.
-use super::{blur_python, blur_root, cameras, devices::Device, emit_update, encoders::{Codec, Encoder, Kind}, ffmpeg, find_device, is_blur_installed, local_publish_url, pipeline, runtime_state, Camera, Credentials, Runtime};
+use super::{blur_root, cameras, devices::Device, emit_update, encoders::{Codec, Encoder, Kind}, ffmpeg, find_device, is_blur_installed, local_publish_url, pipeline, runtime_state, Camera, Credentials, Runtime};
 use crate::{internal::{log, runtime}, macros::js};
 use regex::Regex;
 use serde::Serialize;
@@ -310,26 +310,27 @@ fn pick_encoder(encoders: &[Encoder], setting: &str, codec: Codec) -> Option<Enc
     for_codec.first().map(|encoder| (*encoder).clone())
 }
 
-#[cfg(not(test))]
-fn spawn_child(program: &str, args: &[String], env: &[(String, String)]) -> std::io::Result<Child> {
-    let mut command = tokio::process::Command::new(program);
+fn spawn_child(pipeline: PipelineCommand) -> std::io::Result<Child> {
+    let mut command = tokio::process::Command::new(&pipeline.program);
     // Keep the worker and any ffmpeg children in the same process group.
-    command.args(args).envs(env.iter().map(|(key, value)| (key, value))).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true).process_group(0);
+    command.args(pipeline.args).envs(pipeline.env).stdin(Stdio::null())
+        .stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true).process_group(0);
     command.spawn()
 }
 
-#[cfg(test)]
-fn spawn_child(program: &str, _args: &[String], _env: &[(String, String)]) -> std::io::Result<Child> {
-    Err(std::io::Error::other(format!("{program} is disabled in tests")))
+struct PipelineCommand {
+    program: String,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
 }
 
 /// A program for the pipeline: the blur worker (config file with the publish password, owner only) or one ffmpeg.
-fn command_for(camera: &Camera, options: &pipeline::Options, accelerator: &Effective, capture_fps: u64, encoder: &Encoder) -> Result<(String, Vec<String>, Vec<(String, String)>), String> {
+fn command_for(camera: &Camera, options: &pipeline::Options, accelerator: &Effective, capture_fps: u64, encoder: &Encoder) -> Result<PipelineCommand, String> {
     let mut env: Vec<(String, String)> = encoder.env.iter().map(|(key, value)| (key.clone(), value.clone())).collect();
     if !camera.blur() {
         let mut command = pipeline::build_direct_command(options)?;
         let program = command.remove(0);
-        return Ok((program, command, env));
+        return Ok(PipelineCommand { program, args: command, env });
     }
     let commands = pipeline::build_blur_commands(options)?;
     let run_dir = blur_root().join("run");
@@ -343,10 +344,14 @@ fn command_for(camera: &Camera, options: &pipeline::Options, accelerator: &Effec
         "models_dir": blur_root().join("models"), "capture_args": commands.capture, "encode_args": commands.encode,
     });
     write_private_file(&config_path, config.to_string().as_bytes()).map_err(|error| error.to_string())?;
-    let script = crate::update::install_script("webcam/blur_worker.py")?;
-    let library = [blur_root().join("lib").to_string_lossy().into_owned(), std::env::var("LD_LIBRARY_PATH").unwrap_or_default()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(":");
-    env.push(("LD_LIBRARY_PATH".into(), library));
-    Ok((blur_python().to_string_lossy().into_owned(), vec![script.to_string_lossy().into_owned(), config_path.to_string_lossy().into_owned()], env))
+    let root = blur_root();
+    let library = super::blur::library_search_path(&root).map_err(|error| error.to_string())?;
+    env.push(("LD_LIBRARY_PATH".into(), library.to_string_lossy().into_owned()));
+    Ok(PipelineCommand {
+        program: std::env::current_exe().map_err(|error| error.to_string())?.to_string_lossy().into_owned(),
+        args: vec!["--webcam-blur-worker".into(), config_path.to_string_lossy().into_owned()],
+        env,
+    })
 }
 
 fn create_private_dir(path: &std::path::Path) -> std::io::Result<()> {
@@ -400,7 +405,13 @@ fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, accelerator: &Effe
         publish_rtsp_url: credentials.as_ref().map(|credentials| credentials.publish_rtsp_url.clone()).unwrap_or_default(),
         local_rtsp_url: local_publish_url(&camera.id),
     };
-    let spawned = command_for(camera, &options, accelerator, capture.fps, &encoder).and_then(|(program, args, env)| spawn_child(&program, &args, &env).map_err(|error| error.to_string()));
+    let spawned = command_for(camera, &options, accelerator, capture.fps, &encoder)
+        .and_then(|command| {
+            if cfg!(test) {
+                return Err(format!("{} is disabled in tests", command.program));
+            }
+            spawn_child(command).map_err(|error| error.to_string())
+        });
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => {

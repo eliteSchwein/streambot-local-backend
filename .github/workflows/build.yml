@@ -1,0 +1,52 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Trixie (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    container: rust:trixie
+
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install native build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends clang cmake dpkg-dev libclang-dev libopencv-dev pkg-config python3
+
+      - name: Build Debian package
+        run: bash packaging/build-deb.sh
+
+      - name: Test backend
+        run: cargo test --locked --release
+
+      - name: Smoke-test the installed backend
+        run: |
+          apt-get install -y --no-install-recommends ./dist-artifacts/*.deb
+          python3 packaging/smoke-test.py /usr/bin/streambot-local-backend
+
+      - name: Upload package and binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: streambot-backend-trixie-${{ matrix.arch }}
+          path: dist-artifacts/streambot-backend_*
+          if-no-files-found: error

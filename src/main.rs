@@ -44,6 +44,16 @@ const STARTUP_CONNECTION_TIMEOUT: Duration = Duration::from_secs(8);
 pub fn status() -> serde_json::Value { state::status() }
 
 fn main() -> crate::abstracts::cache::CacheResult<()> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--webcam-blur-worker") {
+        let config = args.next().ok_or_else(|| std::io::Error::other("missing blur worker configuration"))?;
+        if let Err(error) = webcam::run_blur_worker(&config) {
+            let message = format!("{error:#}");
+            eprintln!("STATUS {}", serde_json::json!({"state": "error", "error": message}));
+            return Err(std::io::Error::other(message).into());
+        }
+        return Ok(());
+    }
     internal::runtime::main_pool()?.block_on(run())
 }
 

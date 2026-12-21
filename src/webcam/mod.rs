@@ -3,6 +3,7 @@
 //! Every configured camera is its own stream: the cloud hands out a stream key per bot instance and
 //! camera plus an SRT publish URL for its MediaMTX relay. Cameras are addressed by their stable udev
 //! path (`/dev/v4l/by-id`, or `by-path`), so they keep their settings when `/dev/videoN` changes.
+mod blur;
 pub mod devices;
 pub mod encoders;
 pub mod hotplug;
@@ -14,6 +15,7 @@ use crate::{abstracts::api::FnApi, config::integrations, internal::{log, runtime
 use devices::{Accelerators, AudioSource, Device, Roots};
 use encoders::{Codec, Encoder, Kind};
 pub use stream::{sync_streams, Effective, Stream, StreamState};
+pub(crate) use blur::run as run_blur_worker;
 use stream::sync_now;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -198,8 +200,7 @@ fn home() -> PathBuf { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_els
 /// Install dir of the privacy blur (the storage overview reads its size).
 pub fn blur_root() -> PathBuf { home().join(".local/share/streambot/webcam") }
 
-pub(crate) fn blur_python() -> PathBuf { blur_root().join("venv/bin/python") }
-pub(crate) fn is_blur_installed() -> bool { blur_root().join(".installed").exists() && blur_python().exists() }
+pub(crate) fn is_blur_installed() -> bool { blur_root().join(".installed").exists() }
 /// Installed before the better plate model existed: the installer has to run again.
 fn is_blur_update_available() -> bool { is_blur_installed() && !blur_root().join("models/plate_640.onnx").exists() }
 
@@ -456,7 +457,13 @@ fn install_step(line: &str) -> Option<String> {
 pub async fn install_blur() -> Result<Value, String> {
     use std::sync::atomic::Ordering::SeqCst;
     if INSTALLING.swap(true, SeqCst) { return Ok(webcam_update().await); }
-    let script = match crate::update::install_script("install_webcam_blur.sh") { Ok(script) => script, Err(error) => { INSTALLING.store(false, SeqCst); return Err(error); } };
+    let script = match crate::update::install_script("install_webcam_blur.sh") {
+        Ok(script) => script,
+        Err(error) => {
+            INSTALLING.store(false, SeqCst);
+            return Err(error);
+        }
+    };
     {
         let mut state = runtime_state();
         state.blur_install = Some("preparing".into());
@@ -468,7 +475,8 @@ pub async fn install_blur() -> Result<Value, String> {
             if let Some(step) = install_step(line) { runtime_state().blur_install = Some(step); emit_update(); } else { log::regular(&format!("webcam blur install: {line}")); }
         });
         let root = blur_root().to_string_lossy().into_owned();
-        let result = crate::update::runner::run_streaming("bash", &[&script.to_string_lossy()], None, &[("WEBCAM_BLUR_ROOT", &root)], on_line).await;
+        let result = crate::update::runner::run_streaming("bash", &[&script.to_string_lossy()], None,
+            &[("WEBCAM_BLUR_ROOT", &root)], on_line).await;
         match result {
             Ok(_) => {
                 log::success("webcam privacy blur installed");

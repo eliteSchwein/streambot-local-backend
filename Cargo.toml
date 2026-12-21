@@ -35,3 +35,6 @@ sha2 = "0.11.3"
 base64 = "0.23.1"
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-chrono-0_4"] }
 deadpool-postgres = "0.15"
+opencv = { version = "0.102.0", default-features = false, features = ["imgproc", "objdetect", "video"] }
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "load-dynamic", "api-18", "cuda", "rocm", "migraphx", "openvino"] }
+libloading = "0.8"
