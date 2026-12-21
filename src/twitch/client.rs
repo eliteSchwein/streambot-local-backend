@@ -42,10 +42,7 @@ impl TwitchClient {
     pub async fn connect(config: &crate::config::TwitchConfig, cloud: &crate::config::CloudConfig) -> Result<Option<Self>> {
         let mut auth = TwitchAuth::new(config, cloud);
         auth.load().await?;
-        let Some(control) = auth.usable_token(AuthKind::Control).await? else {
-            crate::internal::log::warn("Twitch control auth is missing; skipping Twitch initialization");
-            return Ok(None);
-        };
+        let Some(control) = auth.usable_token(AuthKind::Control).await? else { return Ok(None) };
         auth.require_client_id()?;
         let http = HttpClient::builder().timeout(std::time::Duration::from_secs(15)).build()?;
         let mut instance = Self {
@@ -67,17 +64,12 @@ impl TwitchClient {
                 Err(e) => crate::internal::log::warn(&format!("Twitch message auth unavailable; using control auth: {e}")),
             }
         }
-        match instance.channels.first() {
-            Some(channel) => match instance.user_by_login(channel).await {
-                Ok(Some(user)) => { let _ = instance.primary.set(user); }
-                Ok(None) => crate::internal::log::warn(&format!("Twitch channel {channel} not found")),
-                Err(error) => crate::internal::log::warn(&format!("could not load Twitch channel {channel}: {error:#}")),
-            },
-            None => crate::internal::log::warn("Twitch control auth has no login; cannot determine the channel"),
-        }
-        // TODO: Chat listener and command registration (TwitchCommands.ts).
-        // TODO: EventSub WebSocket and subscription/event registrations (Client.ts).
-        // TODO: Reconnect generation, retry/backoff, permission refresh and event lifecycle.
+        let channel = instance.channels.first().context("Twitch control auth has no login")?;
+        let primary = instance.user_by_login(channel).await
+            .with_context(|| format!("could not load Twitch channel {channel}"))?
+            .filter(|user| user["id"].as_str().is_some_and(|id| !id.is_empty()))
+            .with_context(|| format!("Twitch channel {channel} has no broadcaster ID"))?;
+        let _ = instance.primary.set(primary);
         Ok(Some(instance))
     }
     pub async fn validate_token(&self, token: &str) -> Result<Value> {
@@ -330,9 +322,6 @@ impl TwitchClient {
         self.with_message_fallback("send dm", account, |sender_id| Outgoing::post("whispers",
             &[("from_user_id", sender_id), ("to_user_id", &target)], json!({"message": message}))).await
     }
-    // TODO: Bans, timeouts, chat settings, VIP/moderator operations.
-    // TODO: Twitch data polling, chatter lists, follower/subscription info, user permissions.
-    // TODO: Chat commands, channel point and other EventSub handlers are intentionally not active.
 }
 
 #[cfg(test)]

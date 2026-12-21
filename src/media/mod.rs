@@ -361,7 +361,11 @@ pub fn register_apis() -> std::result::Result<(), String> {
     register(FnApi::post("assets/media/compress", "media_compress", |data| async move { respond(compress_asset(&text(&data, "path")).await, true) }))?;
     register(FnApi::post("assets/media/delete-compressed", "media_delete_compressed", |data| async move { respond(delete_compressed(&text(&data, "path")).await, true) }))?;
     // The recovery page's "compress everything again" (REST only).
-    register(FnApi::new(Some("recovery/compress_assets"), false, None, |_| async move { tune::compress_assets(true, None).await; emit_asset_update().await; Value::Null }))?;
+    register(FnApi::new(Some("recovery/compress_assets"), false, None, |_| async {
+        tune::compress_assets(true, None).await;
+        emit_asset_update().await;
+        json!({"status": "okay"})
+    }))?;
     Ok(())
 }
 

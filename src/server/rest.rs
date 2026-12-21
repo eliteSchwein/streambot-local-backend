@@ -135,8 +135,12 @@ async fn twitch_auth_callback(Query(params): Query<TwitchCallbackParams>) -> imp
     match auth.exchange_code(kind, &code).await {
         Ok(_) => {
             log::success(&format!("Cloud Twitch {} authorization saved", kind.as_str()));
-            // TODO: Notify/reconnect the running Twitch client without restarting the backend.
-            (StatusCode::OK, format!("Twitch {} authentication successful. Restart the backend to connect.", kind.as_str())).into_response()
+            let next_step = if kind == AuthKind::Control && crate::twitch::client().is_none() {
+                "The backend will retry the connection automatically."
+            } else {
+                "Restart the backend to activate the new authorization."
+            };
+            (StatusCode::OK, format!("Twitch {} authentication successful. {next_step}", kind.as_str())).into_response()
         }
         Err(err) => {
             log::warn(&format!("Cloud Twitch exchange failed: {err}"));

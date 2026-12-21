@@ -33,8 +33,14 @@ fn set_client(client: Option<Arc<TwitchClient>>) {
 }
 
 
-use std::{io, thread};
+use std::{future::Future, io, thread, time::Duration};
 use tokio::sync::{mpsc, oneshot};
+
+// Match the TS startup backoff, then keep retrying at the final interval.
+const CONNECT_RETRY_DELAYS: [Duration; 5] = [
+    Duration::from_secs(5), Duration::from_secs(10), Duration::from_secs(20),
+    Duration::from_secs(30), Duration::from_secs(60),
+];
 
 pub struct TwitchService {
     stop: Option<oneshot::Sender<()>>,
@@ -80,34 +86,51 @@ fn run_worker(twitch: crate::config::TwitchConfig, cloud: crate::config::CloudCo
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async move {
         publish_connection(serde_json::json!({"state":"connecting","connected":false}));
-        let client = tokio::select! {
-            result = TwitchClient::connect(&twitch, &cloud) => match result {
-                Ok(Some(client)) => {
-                    let client = Arc::new(client);
-                    set_client(Some(client.clone()));
-                    publish_connection(serde_json::json!({"state":"connected","connected":true}));
-                    Some(client)
-                }
-                Ok(None) => {
-                    publish_connection(serde_json::json!({"state":"auth_required","connected":false}));
-                    None
-                }
-                Err(error) => {
-                    crate::internal::log::warn(&format!("Twitch initialization failed: {error:#}"));
-                    publish_connection(serde_json::json!({"state":"error","connected":false,"message":error.to_string()}));
-                    None
-                }
-            },
-            _ = &mut stop => return Ok(()),
-        };
-        match &client {
-            Some(client) => events::run(client, stop).await,
-            None => { let _ = stop.await; }
+        if let Some(client) = connect_at_boot(
+            || TwitchClient::connect(&twitch, &cloud), &mut stop, CONNECT_RETRY_DELAYS,
+        ).await {
+            let client = Arc::new(client);
+            set_client(Some(client.clone()));
+            publish_connection(serde_json::json!({"state":"connected","connected":true}));
+            events::run(&client, stop).await;
         }
         set_client(None);
         publish_connection(serde_json::json!({"state":"disconnected","connected":false}));
         Ok(())
     })
+}
+
+async fn connect_at_boot<T, F: Future<Output = anyhow::Result<Option<T>>>>(
+    mut connect: impl FnMut() -> F, stop: &mut oneshot::Receiver<()>, delays: [Duration; 5],
+) -> Option<T> {
+    let mut attempt = 0;
+    loop {
+        let result = tokio::select! {
+            biased;
+            _ = &mut *stop => return None,
+            result = connect() => result,
+        };
+        let delay = match result {
+            Ok(Some(client)) => return Some(client),
+            Ok(None) => {
+                publish_connection(serde_json::json!({"state":"auth_required","connected":false}));
+                // With no credentials, check periodically for a saved control token.
+                delays[delays.len() - 1]
+            }
+            Err(error) => {
+                let delay = delays[attempt];
+                attempt = (attempt + 1).min(delays.len() - 1);
+                let message = format!("Twitch initialization failed: {error:#}. Retrying in {}s", delay.as_secs());
+                crate::internal::log::warn(&message);
+                publish_connection(serde_json::json!({"state":"connecting","connected":false,"message":message}));
+                delay
+            }
+        };
+        tokio::select! {
+            _ = &mut *stop => return None,
+            _ = tokio::time::sleep(delay) => {}
+        }
+    }
 }
 
 impl TwitchService {
@@ -119,5 +142,56 @@ impl TwitchService {
                 .await.map_err(io::Error::other)??;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, future};
+
+    #[tokio::test]
+    async fn startup_retries_until_credentials_and_connection_are_ready() {
+        let (_shutdown, mut stop) = oneshot::channel();
+        let attempts = Cell::new(0);
+        let connected = connect_at_boot(
+            || {
+                let attempt = attempts.get();
+                attempts.set(attempt + 1);
+                future::ready(match attempt {
+                    0 => Ok(None),
+                    1..=6 => Err(anyhow::anyhow!("temporarily unavailable")),
+                    _ => Ok(Some("connected")),
+                })
+            },
+            &mut stop,
+            [Duration::ZERO; 5],
+        ).await;
+        assert_eq!(connected, Some("connected"));
+        assert_eq!(attempts.get(), 8);
+    }
+
+    #[tokio::test]
+    async fn shutdown_interrupts_the_retry_delay() {
+        let (shutdown, mut stop) = oneshot::channel();
+        let (attempted, attempt) = oneshot::channel();
+        let mut attempted = Some(attempted);
+        let connecting = connect_at_boot(
+            || {
+                attempted.take().expect("unexpected second attempt").send(()).unwrap();
+                future::ready(Err::<Option<()>, _>(anyhow::anyhow!("temporarily unavailable")))
+            },
+            &mut stop,
+            CONNECT_RETRY_DELAYS,
+        );
+        let shutdown_after_attempt = async {
+            attempt.await.unwrap();
+            shutdown.send(()).unwrap();
+        };
+        let (connected, ()) = tokio::time::timeout(
+            Duration::from_secs(2),
+            async { tokio::join!(connecting, shutdown_after_attempt) },
+        ).await.expect("shutdown should interrupt the wait");
+        assert_eq!(connected, None);
     }
 }
