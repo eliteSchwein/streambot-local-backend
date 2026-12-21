@@ -59,7 +59,7 @@ Ported (`src/twitch/`, `src/interactions/`, `src/macros/`, `src/locale/`, `src/t
 - chat commands (`commands/`): easy-bot matching and cooldowns over EventSub `channel.chat.message` (no IRC), file commands (`~/.config/streambot/commands`) with runtime overrides, built-ins info/setgame/toggleerror/followage/subtime, `commands` overview.
 Verified with a mock EventSub server and unit tests; **not verified against live Twitch** (stored tokens are expired).
 
-The admin signs in through `/api/auth/twitch`. The legacy connection routes and the Rust `/auth/twitch/*` routes use the same cloud broker. The broker supplies the Twitch client ID, and the validated control token identifies the broadcaster. A saved authorization restarts the Twitch session in the background. The message account is optional and is used for outgoing messages. Legacy configured client IDs remain a fallback for older stored control tokens. The local backend does not need a Twitch client secret or a channel list.
+The admin starts cloud sign-in through `/auth/twitch/control` or `/auth/twitch/message`. The cloud returns to `/auth/twitch/callback`. The broker supplies the Twitch client ID, and the validated control token identifies the broadcaster. A saved authorization restarts the Twitch session in the background. The message account is optional and is used for outgoing messages. Legacy configured client IDs remain a fallback for older stored control tokens. The local backend does not need a Twitch client secret or a channel list.
 
 Open the backend at localhost or its LAN IP address for browser sign-in. For a reverse proxy, `STREAMDING_PUBLIC_URL` supplies the browser-facing callback origin, which must be accepted by the cloud broker.
 

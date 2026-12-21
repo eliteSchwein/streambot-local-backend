@@ -2,7 +2,7 @@
 use crate::{config::Config, internal::log, twitch::auth::{AuthKind, TwitchAuth}};
 use axum::{
     Router,
-    extract::{OriginalUri, Query, State},
+    extract::{Query, State},
     http::{HeaderMap, StatusCode, header, uri::Authority},
     response::{IntoResponse, Redirect, Response},
     routing::get,
@@ -16,8 +16,6 @@ const SESSION_COOKIE: &str = "streambot_twitch_auth";
 const SESSION_TTL: Duration = Duration::from_secs(600);
 const DEFAULT_RETURN: &str = "/commander/";
 const CALLBACK: &str = "/auth/twitch/callback";
-const LEGACY: &str = "/api/auth/twitch";
-const CONNECTION_CALLBACK: &str = "/api/connection/callback/twitch";
 
 #[derive(Clone)]
 struct Routes {
@@ -30,7 +28,6 @@ struct Routes {
 struct Pending {
     browser: Uuid,
     kind: AuthKind,
-    callback: &'static str,
     return_to: Option<String>,
     expires: Instant,
 }
@@ -39,8 +36,6 @@ struct Pending {
 struct Params {
     #[serde(rename = "type")]
     kind: Option<String>,
-    account: Option<String>,
-    auth: Option<String>,
     #[serde(rename = "returnTo", alias = "return_to")]
     return_to: Option<String>,
     state: Option<Uuid>,
@@ -59,11 +54,6 @@ impl Params {
             .filter_map(|field| field.as_deref().map(str::trim))
             .find(|value| !value.is_empty())
     }
-
-    fn is_callback(&self) -> bool {
-        self.state.is_some() || self.code().is_some() || self.status.is_some() ||
-            self.error.is_some() || self.error_description.is_some()
-    }
 }
 
 pub(super) fn routes(config: &Config) -> Router {
@@ -80,52 +70,27 @@ fn router(routes: Routes) -> Router {
         .route("/auth/twitch/control", get(control))
         .route("/auth/twitch/message", get(message))
         .route(CALLBACK, get(callback))
-        .route(LEGACY, get(legacy))
-        .route("/api/connection/auth", get(connection))
-        .route(CONNECTION_CALLBACK, get(callback))
         .with_state(routes)
 }
 
 async fn control(State(routes): State<Routes>, headers: HeaderMap, Query(params): Query<Params>) -> Response {
-    start(&routes, &headers, params, AuthKind::Control, CALLBACK, false)
+    start(&routes, &headers, params, AuthKind::Control)
 }
 
 async fn message(State(routes): State<Routes>, headers: HeaderMap, Query(params): Query<Params>) -> Response {
-    start(&routes, &headers, params, AuthKind::Message, CALLBACK, false)
+    start(&routes, &headers, params, AuthKind::Message)
 }
 
-async fn legacy(State(routes): State<Routes>, headers: HeaderMap, Query(params): Query<Params>) -> Response {
-    if params.is_callback() { return finish(&routes, &headers, params, LEGACY).await; }
-    let kind = if params.kind.as_deref() == Some("message") { AuthKind::Message } else { AuthKind::Control };
-    start(&routes, &headers, params, kind, LEGACY, true)
-}
-
-async fn connection(State(routes): State<Routes>, headers: HeaderMap, Query(params): Query<Params>) -> Response {
-    if !params.kind.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("twitch")) {
-        return super::response::respond(StatusCode::BAD_REQUEST, serde_json::json!({
-            "error": true, "message": "invalid connection type", "allowed": ["twitch"],
-        })).into_response();
-    }
-    let kind = if params.account.as_deref() == Some("message") || params.auth.as_deref() == Some("message") {
-        AuthKind::Message
-    } else { AuthKind::Control };
-    start(&routes, &headers, params, kind, CONNECTION_CALLBACK, true)
-}
-
-async fn callback(State(routes): State<Routes>, headers: HeaderMap, OriginalUri(uri): OriginalUri, Query(params): Query<Params>) -> Response {
-    finish(&routes, &headers, params, uri.path()).await
-}
-
-fn start(routes: &Routes, headers: &HeaderMap, params: Params, kind: AuthKind, callback: &'static str, legacy: bool) -> Response {
+fn start(routes: &Routes, headers: &HeaderMap, params: Params, kind: AuthKind) -> Response {
     let Some(origin) = browser_origin(routes, headers) else {
         return failure(StatusCode::BAD_REQUEST, "Open the backend at localhost or its LAN IP address to sign in to Twitch.");
     };
     let browser = browser_cookie(headers).unwrap_or_else(Uuid::new_v4);
     let nonce = Uuid::new_v4();
-    let mut callback_url = origin.join(callback).expect("fixed callback path");
+    let mut callback_url = origin.join(CALLBACK).expect("fixed callback path");
     callback_url.query_pairs_mut().append_pair("type", kind.as_str()).append_pair("state", &nonce.to_string());
-    let return_to = params.return_to.as_deref().and_then(|value| admin_return(&origin, value))
-        .or_else(|| (legacy || params.return_to.is_some()).then(|| DEFAULT_RETURN.to_owned()));
+    let return_to = params.return_to.as_deref()
+        .map(|value| admin_return(&origin, value).unwrap_or_else(|| DEFAULT_RETURN.to_owned()));
     let Ok(url) = routes.auth.cloud_auth_url(kind, callback_url.as_str()) else {
         return failure(StatusCode::INTERNAL_SERVER_ERROR, "Twitch cloud authorization is unavailable");
     };
@@ -136,16 +101,16 @@ fn start(routes: &Routes, headers: &HeaderMap, params: Params, kind: AuthKind, c
         if pending.len() >= 256 {
             return failure(StatusCode::TOO_MANY_REQUESTS, "Too many pending Twitch authorizations");
         }
-        pending.insert(nonce, Pending { browser, kind, callback, return_to, expires: now + SESSION_TTL });
+        pending.insert(nonce, Pending { browser, kind, return_to, expires: now + SESSION_TTL });
     }
     let secure = if origin.scheme() == "https" { "; Secure" } else { "" };
     let cookie = format!("{SESSION_COOKIE}={browser}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{secure}", SESSION_TTL.as_secs());
     no_store(([(header::SET_COOKIE, cookie)], Redirect::temporary(&url)).into_response())
 }
 
-async fn finish(routes: &Routes, headers: &HeaderMap, params: Params, callback: &str) -> Response {
-    let flow = match (params.state, browser_cookie(headers)) {
-        (Some(state), Some(browser)) => take_flow(routes, state, browser, callback),
+async fn callback(State(routes): State<Routes>, headers: HeaderMap, Query(params): Query<Params>) -> Response {
+    let flow = match (params.state, browser_cookie(&headers)) {
+        (Some(state), Some(browser)) => take_flow(&routes, state, browser),
         _ => None,
     };
     let Some(flow) = flow else {
@@ -181,10 +146,10 @@ async fn finish(routes: &Routes, headers: &HeaderMap, params: Params, callback: 
     }
 }
 
-fn take_flow(routes: &Routes, state: Uuid, browser: Uuid, callback: &str) -> Option<Pending> {
+fn take_flow(routes: &Routes, state: Uuid, browser: Uuid) -> Option<Pending> {
     let mut pending = routes.pending.lock().unwrap_or_else(|error| error.into_inner());
     let flow = pending.get(&state)?;
-    (flow.expires > Instant::now() && flow.browser == browser && flow.callback == callback)
+    (flow.expires > Instant::now() && flow.browser == browser)
         .then(|| pending.remove(&state)).flatten()
 }
 
@@ -281,9 +246,8 @@ mod tests {
         serve(local, router(routes)).await;
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
 
-        let mut start = origin.join(LEGACY).unwrap();
-        start.query_pairs_mut().append_pair("type", "control")
-            .append_pair("returnTo", origin.join("/commander/integrations?tab=twitch#controls").unwrap().as_str());
+        let mut start = origin.join("/auth/twitch/control").unwrap();
+        start.query_pairs_mut().append_pair("returnTo", origin.join("/commander/integrations?tab=twitch#controls").unwrap().as_str());
         let reply = http.get(start).send().await.unwrap();
         assert_eq!(reply.status(), StatusCode::TEMPORARY_REDIRECT);
         let cookie = reply.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
@@ -292,7 +256,7 @@ mod tests {
         let return_url = cloud_start.query_pairs().find(|(key, _)| key == "return_url").unwrap().1;
         let mut callback = Url::parse(&return_url).unwrap();
         assert_eq!(callback.origin(), origin.origin());
-        assert_eq!(callback.path(), LEGACY);
+        assert_eq!(callback.path(), CALLBACK);
         callback.query_pairs_mut().append_pair("cloud_auth", "bot").append_pair("status", "success")
             .append_pair("code", "example-exchange").append_pair("returnTo", "https://example.net/");
         assert_eq!(http.get(callback.clone()).send().await.unwrap().status(), StatusCode::BAD_REQUEST);
@@ -311,12 +275,17 @@ mod tests {
         let integrations: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(integrations["obs"]["main"]["ip"], "localhost");
 
-        let message = http.get(origin.join("/api/connection/auth?type=twitch&account=message").unwrap()).send().await.unwrap();
+        let message = http.get(origin.join("/auth/twitch/message").unwrap()).send().await.unwrap();
         assert_eq!(message.status(), StatusCode::TEMPORARY_REDIRECT);
         let url = Url::parse(message.headers()[header::LOCATION].to_str().unwrap()).unwrap();
         assert_eq!(url.path(), "/auth/message-bot");
         let callback = url.query_pairs().find(|(key, _)| key == "return_url").unwrap().1;
-        assert_eq!(Url::parse(&callback).unwrap().path(), CONNECTION_CALLBACK);
+        assert_eq!(Url::parse(&callback).unwrap().path(), CALLBACK);
+
+        for removed in ["/api/auth/twitch", "/api/connection/auth", "/api/connection/callback/twitch"] {
+            let response = http.get(origin.join(removed).unwrap()).send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{removed}");
+        }
     }
 
     #[test]
