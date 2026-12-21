@@ -427,10 +427,11 @@ mod tests {
         assert_eq!(settings().await, (false, vec![]));
     }
 
-    #[test]
-    fn data_messages_need_code_200() {
+    #[tokio::test]
+    async fn data_messages_need_code_200() {
+        let _serial = TEST_SERIAL.lock().await;
         let mut state = client();
-        state.generation = 77;
+        *state = Client { generation: 77, ..Client::default() };
         drop(state);
         store(77, "1.2.3.4", &json!({"code": 500, "data": {"api": "/remote/controller/getMixerList", "result": 1}}));
         store(76, "1.2.3.4", &json!({"code": 200, "data": {"api": "/remote/controller/getMixerList", "result": 1}}));
