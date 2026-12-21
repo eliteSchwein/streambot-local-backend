@@ -299,12 +299,17 @@ pub async fn set_output_volume(interface: &str, volume: f64) {
     apply_inputs_volume(interface, &ids, safe).await;
 }
 
+/// Forces the volume until the loopback sink-inputs exist and were set twice in a row with the
+/// same streams: a later retry would only repeat the same command.
 async fn force_output_volume_retry(interface: &str, volume: f64, attempts: u32, delay: Duration) {
     let safe = normalize_volume(volume);
+    let mut previous: Option<Vec<String>> = None;
     for attempt in 0..attempts {
         let ids = find_input_ids(interface).await;
         if !ids.is_empty() {
             apply_inputs_volume(interface, &ids, safe).await;
+            if previous.as_ref() == Some(&ids) { return; }
+            previous = Some(ids);
         }
         if attempt + 1 < attempts { sleep(delay).await; }
     }
@@ -337,13 +342,19 @@ async fn link_volumes(interface: &str) -> HashMap<String, f64> {
     result
 }
 
-/// TS `initializePipewireAudioSink`.
+/// TS `initializePipewireAudioSink`. The sink keeps being forced alive while the loopback volume is
+/// applied: the two are independent, so the boot only waits for the longer one.
 pub async fn initialize(interface: &str, outputs: &[String], volume: f64) {
-    setup(interface, outputs, true).await;
+    setup(interface, outputs, false).await;
+    let sink = sink_name(interface);
+    let loopback_volume = async {
+        if outputs.is_empty() { return; }
+        set_output_volume(interface, volume).await;
+        // The loopback sink-input can appear late; force the volume again so it does not stay at 0%.
+        force_output_volume_retry(interface, volume, 8, settle(150)).await;
+    };
+    tokio::join!(force_alive_with_retry(&sink, 12, settle(150)), loopback_volume);
     if outputs.is_empty() { return; }
-    set_output_volume(interface, volume).await;
-    // The loopback sink-input can appear late; force the volume again so it does not stay at 0%.
-    force_output_volume_retry(interface, volume, 8, settle(150)).await;
     let actual = output_volume(interface).await;
     apply_volume_state(&mut audio().data, interface, actual.unwrap_or(volume));
 }

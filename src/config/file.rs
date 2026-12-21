@@ -120,6 +120,24 @@ impl ConfigFiles {
         Ok(value)
     }
 
+    /// Always reads the disk (a file edited by hand wins over an older cached copy) and only touches
+    /// the cache when the content differs; a file that cannot be read drops its cached copy.
+    pub async fn reload_config(&self, file: impl AsRef<Path>) -> CacheResult<Value> {
+        let file = file.as_ref();
+        let key = self.cache_key(file)?;
+        let cache = get_cache();
+        match self.read_disk(file).await {
+            Ok(value) => {
+                if cache.get(&key).await?.as_ref() != Some(&value) { cache.set(&key, value.clone()).await?; }
+                Ok(value)
+            }
+            Err(error) => {
+                cache.delete(&key).await?;
+                Err(error)
+            }
+        }
+    }
+
     pub async fn list_configs(&self, folder: impl AsRef<Path>) -> CacheResult<Vec<PathBuf>> {
         let folder = folder.as_ref();
         // Empty path means root.

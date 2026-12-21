@@ -1,5 +1,5 @@
 use axum::{
-    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, ConnectInfo, Path},
+    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, ConnectInfo, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::any,
@@ -47,8 +47,11 @@ async fn refuse(socket: &mut WebSocket, reason: &str) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
-async fn upgrade(ws: WebSocketUpgrade, ConnectInfo(peer): ConnectInfo<SocketAddr>) -> Response {
-    ws.on_upgrade(move |socket| handle_socket(socket, peer.to_string()))
+#[derive(serde::Deserialize)]
+struct UpgradeOptions { dashboard: Option<bool> }
+
+async fn upgrade(ws: WebSocketUpgrade, ConnectInfo(peer): ConnectInfo<SocketAddr>, Query(options): Query<UpgradeOptions>) -> Response {
+    ws.on_upgrade(move |socket| handle_socket(socket, peer.to_string(), options.dashboard == Some(true)))
 }
 
 async fn send_json(socket: &mut WebSocket, value: Value) -> bool {
@@ -71,8 +74,8 @@ fn forget(sent: &mut HashMap<String, Value>, method: &str) {
 }
 
 /// Connection-specific endpoint allowlist and last successfully sent baseline.
-async fn handle_socket(mut socket: WebSocket, client: String) {
-    if !*state::BACKEND_READY.read().unwrap() {
+async fn handle_socket(mut socket: WebSocket, client: String, dashboard: bool) {
+    if !(state::is_ready() || dashboard && state::dashboard_ready()) {
         log::debug(&format!("connection denied, backend not ready: {client}"));
         refuse(&mut socket, state::unready_message()).await;
         return;
@@ -271,12 +274,13 @@ mod tests {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message as Wire;
 
-    async fn connect() -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
-        state::set_ready(true);
+    static SERVER_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    async fn connect(path: &str) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, router().into_make_service_with_connect_info::<SocketAddr>()).await });
-        tokio_tungstenite::connect_async(format!("ws://{address}/")).await.unwrap().0
+        tokio_tungstenite::connect_async(format!("ws://{address}{path}")).await.unwrap().0
     }
 
     /// The next JSON message that is not the initial `status`.
@@ -290,18 +294,22 @@ mod tests {
 
     #[tokio::test]
     async fn clients_that_do_not_register_are_dropped() {
-        let mut socket = connect().await;
+        let _guard = SERVER_TEST.lock().await;
+        state::set_ready(true);
+        let mut socket = connect("/").await;
         let message = next(&mut socket).await;
         assert_eq!((message["method"].clone(), message["params"]["reason"].clone()), (json!("notify_disconnect"), json!("not registered in time!")));
     }
 
     #[tokio::test]
     async fn registration_needs_endpoints_and_reports_unknown_ones() {
-        let mut empty = connect().await;
+        let _guard = SERVER_TEST.lock().await;
+        state::set_ready(true);
+        let mut empty = connect("/").await;
         empty.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":[]}"#)).await.unwrap();
         assert_eq!(next(&mut empty).await["params"]["reason"], "array of endpoints required!");
 
-        let mut socket = connect().await;
+        let mut socket = connect("/").await;
         socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_timer","notify_connection","notify_bogus"],"id":1}"#)).await.unwrap();
         let warning = next(&mut socket).await;
         assert_eq!((warning["method"].clone(), warning["params"]["endpoints"].clone()), (json!("notify_warn"), json!(["notify_bogus"])));
@@ -318,7 +326,9 @@ mod tests {
 
     #[tokio::test]
     async fn resend_all_gives_every_client_the_current_state_again() {
-        let mut socket = connect().await;
+        let _guard = SERVER_TEST.lock().await;
+        state::set_ready(true);
+        let mut socket = connect("/").await;
         socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_test_mode"],"id":1}"#)).await.unwrap();
         loop { if next(&mut socket).await.get("result").is_some() { break; } }
         registry::notify("notify_test_mode", json!({"active": true}));
@@ -331,5 +341,37 @@ mod tests {
         let again = loop { let message = next(&mut socket).await; if message["method"] == "notify_test_mode" { break message; } };
         assert_eq!(again["params"]["active"], json!(true));
         registry::notify("notify_test_mode", json!({"active": false}));
+    }
+
+    #[tokio::test]
+    async fn dashboard_connects_before_full_startup_and_receives_component_updates() {
+        let _guard = SERVER_TEST.lock().await;
+        state::set_ready(false);
+        state::set_dashboard_ready(true);
+        state::loading("dashboard_startup_test");
+
+        let mut legacy = connect("/").await;
+        assert_eq!(next(&mut legacy).await["params"]["reason"], state::unready_message());
+
+        let mut dashboard = connect("/?dashboard=true").await;
+        let Some(Ok(Wire::Text(text))) = dashboard.next().await else { panic!("missing dashboard status") };
+        let status: Value = serde_json::from_str(text.as_str()).unwrap();
+        assert_eq!(status["params"]["ready"], false);
+        assert_eq!(status["params"]["dashboard_ready"], true);
+        dashboard.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_startup_update"],"id":1}"#)).await.unwrap();
+
+        async fn expect_component(socket: &mut (impl StreamExt<Item = Result<Wire, tokio_tungstenite::tungstenite::Error>> + Unpin), expected: &str) {
+            loop {
+                let message = next(socket).await;
+                assert!(!message.is_null(), "socket closed before the component update");
+                if message["method"] == "notify_startup_update" && message["params"].as_array().unwrap().iter()
+                    .any(|component| component["id"] == "dashboard_startup_test" && component["state"] == expected) { break; }
+            }
+        }
+
+        expect_component(&mut dashboard, "loading").await;
+        state::loaded("dashboard_startup_test");
+        tokio::time::timeout(Duration::from_secs(2), expect_component(&mut dashboard, "ready")).await.unwrap();
+        state::set_dashboard_ready(false);
     }
 }

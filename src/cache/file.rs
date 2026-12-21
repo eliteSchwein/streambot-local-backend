@@ -39,6 +39,8 @@ impl Cache for FileCache {
 
     async fn set(&self, key: &str, value: Value) -> CacheResult<()> {
         let mut values = self.values.lock().await;
+        // Every write rewrites the whole file: an unchanged value is not worth it.
+        if values.get(key) == Some(&value) { return Ok(()); }
         let mut updated = values.clone();
         updated.insert(key.to_owned(), value);
         self.persist(&updated).await?;

@@ -35,8 +35,10 @@ mod obs;
 mod integrations;
 
 use crate::{config::Config, internal::{log, state}};
+use std::time::Duration;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const STARTUP_CONNECTION_TIMEOUT: Duration = Duration::from_secs(8);
 
 // Used by the existing REST and WebSocket status endpoints.
 pub fn status() -> serde_json::Value { state::status() }
@@ -53,6 +55,23 @@ async fn run() -> crate::abstracts::cache::CacheResult<()> {
     initialize(&config).await
 }
 
+/// Waits for a component loading in the background; a panic inside it marks the component as failed.
+async fn join_boot_task<T>(id: &'static str, task: tokio::task::JoinHandle<T>) {
+    if let Err(error) = task.await {
+        state::failed(id);
+        log::warn(&format!("{id} boot task failed: {error}"));
+    }
+}
+
+async fn finish_connection_startup(id: &'static str) {
+    if connection::wait_ready(id, STARTUP_CONNECTION_TIMEOUT).await {
+        state::loaded(id);
+    } else {
+        state::failed(id);
+        log::warn(&format!("{id} did not connect during startup"));
+    }
+}
+
 async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()> {
     state::reset();
     // The servers come up before the slow parts so `/api/status` answers while booting; the
@@ -67,13 +86,19 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     config::api::emit_update();
     server::registry::notify("notify_settings_update", config::settings::get());
 
-    state::set_stage("loading_web_components");
     let cloud = cloud::init()?;
     let mut servers = server::init(config)?;
 
-    state::set_stage("loading_integrations");
     obs::init();
     integrations::emit_update().await;
+
+    // Audio sinks can take several seconds to settle. The music player needs audio initialized.
+    log::regular("load audio outputs");
+    let audio_init = internal::runtime::spawn(state::track("audio", async {
+        // The cable sinks must exist before the audio routing is restored.
+        audio::cable_runtime::init().await;
+        audio::init().await;
+    }));
 
     // Never blocks the boot: retries in the background until Postgres is up.
     database::currencies::init();
@@ -82,15 +107,22 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     reload::register("ollama", || Box::pin(ollama::init()));
     reload::register("postgres", || Box::pin(async { internal::runtime::spawn(database::connect()); }));
 
-    state::set_stage("connecting_cloud");
     connection::init();
-    if let Err(error) = cloud::connect(true).await { log::warn(&format!("cloud integration failed: {error:#}")); }
+    let cloud_connection = internal::runtime::spawn(async {
+        state::loading("cloud");
+        match cloud::connect(true).await {
+            Ok(_) if connection::all()["cloud"]["enabled"] == true => finish_connection_startup("cloud").await,
+            Ok(_) => state::loaded("cloud"),
+            Err(error) => {
+                state::failed("cloud");
+                log::warn(&format!("cloud integration failed: {error:#}"));
+            }
+        }
+    });
 
-    state::set_stage("loading_variables");
-    variables::init().await;
+    state::track("variables", variables::init()).await;
 
-    state::set_stage("initializing_macros");
-    macros::init().await;
+    state::track("macros", macros::init()).await;
     overlay::register_tasks();
     system::power::register_task();
     obs::register_task();
@@ -107,32 +139,36 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     reload::register("obs", || Box::pin(obs::connect()));
     reload::register("obs browsers", || Box::pin(obs::reload_default_browsers()));
 
-    state::set_stage("starting_ollama");
-    ollama::init().await;
+    state::set_dashboard_ready(true);
+    state::track("ollama", ollama::init()).await;
 
-    state::set_stage("loading_system_components");
-    let system_updater = system::init().await?;
+    state::loading("system");
+    let system_updater = system::init().await.inspect_err(|_| state::failed("system"))?;
+    state::loaded("system");
 
-    state::set_stage("starting_twitch_bot");
+    state::loading("twitch");
     let mut twitch = match twitch::init(config) {
         Ok(handle) => handle,
         Err(error) => {
+            state::failed("twitch");
             servers.shutdown().await?;
             return Err(error.into());
         }
     };
+    // Twitch continues retrying after startup if its first connection takes too long.
+    let twitch_connection = internal::runtime::spawn(finish_connection_startup("twitch"));
 
-    // OBS is optional: failing to connect only means it is retried every 5 seconds.
-    state::set_stage("connecting_obs");
-    obs::connect().await;
+    // OBS retries failed connections in the background. Its first attempt can run alongside startup.
+    let obs_connection = internal::runtime::spawn(state::track("obs", obs::connect()));
 
-    state::set_stage("connecting_yolobox");
     log::regular("connect yolobox");
+    state::loading("yolobox");
     yolobox::init();
     yolobox::connect().await;
+    state::loaded("yolobox");
     reload::register("yolobox", || Box::pin(yolobox::connect()));
 
-    state::set_stage("fetching_game_info");
+    state::loading("game_info");
     overlay::theme::fetch().await;
     overlay::theme::push();
     category::register_replay();
@@ -140,8 +176,9 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     // TS `initialSend("notify_service_reload", {})`: a new panel starts without a pending reload.
     server::registry::register_replay("notify_service_reload", || vec![serde_json::json!({})]);
     overlay::theme::register_context();
+    state::loaded("game_info");
 
-    state::set_stage("starting_schedulers");
+    state::loading("schedulers");
     overlay::init();
     interactions::init();
     twitch::commands::init().await;
@@ -150,61 +187,61 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     giveaway::start_scheduler();
     let neopixel_heartbeat = led::neopixel::start_heartbeat();
     yolobox::start_heartbeat();
+    state::loaded("schedulers");
 
-    state::set_stage("sending_default_wled_colors");
     log::regular("activate configured wled lamps");
-    led::wled::set_led_color(&serde_json::json!({})).await;
-
-    state::set_stage("starting_audio");
-    log::regular("load audio outputs");
-    // The cable sinks must exist before the audio routing is restored.
-    audio::cable_runtime::init().await;
-    audio::init().await;
+    state::track("wled", led::wled::set_led_color(&serde_json::json!({}))).await;
 
     update::init();
     internal::runtime::spawn(webcam::init());
 
-    state::set_stage("reading_assets_folder");
+    state::loading("assets");
     overlay::assets::load().await;
     overlay::assets::emit_update().await;
-    state::set_stage("starting_watchers");
     media::init_watcher();
     reload::register("assets", || Box::pin(overlay::assets::load()));
-
     system::storage::emit_update();
+    state::loaded("assets");
+    // Needs the macros and assets: rebuilt next to the remaining components and joined before "ready".
+    let event_index = internal::runtime::spawn(state::track("event_index", events::update_configured_index()));
 
-    state::set_stage("starting_neopixel");
+    state::loading("neopixel");
     led::neopixel::init().await;
     reload::register("neopixel", || Box::pin(led::neopixel::init()));
+    state::loaded("neopixel");
 
-    state::set_stage("loading_tts_voices");
-    tts::init();
-    tts::fetch_voices().await;
+    let tts_voices = internal::runtime::spawn(state::track("tts", async {
+        tts::init();
+        tts::fetch_voices().await;
+    }));
 
-    state::set_stage("updating_obs_filters");
-    sources::update().await;
+    join_boot_task("obs", obs_connection).await;
+    state::track("obs_filters", sources::update()).await;
 
-    state::set_stage("starting_auto_macros");
+    state::loading("auto_macros");
     macros::auto::init();
     macros::auto::start();
     reload::register("auto macros", || Box::pin(async { macros::auto::init(); }));
-
-    state::set_stage("loading_scene_rotations");
     rotating_scene::init();
     system::speedtest::init();
+    state::loaded("auto_macros");
 
-    state::set_stage("starting_music_player");
+    join_boot_task("audio", audio_init).await;
+
+    state::loading("music_player");
     music::load_config();
     music::start_player(true).await;
+    state::loaded("music_player");
 
-    state::set_stage("updating_event_index");
-    events::update_configured_index().await;
+    join_boot_task("tts", tts_voices).await;
+    join_boot_task("event_index", event_index).await;
+    join_boot_task("cloud", cloud_connection).await;
+    join_boot_task("twitch", twitch_connection).await;
     reload::register("event index", || Box::pin(async { events::update_configured_index().await; }));
 
     log::success("backend is ready");
     server::registry::notify("notify_reload_update", serde_json::json!({"finished": true}));
     state::set_ready(true);
-    state::set_stage("finished");
     // The cloud connected early during boot; send the now complete state.
     cloud::sync_moderators();
     cloud::send_snapshot();
@@ -232,8 +269,8 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
         }
     }
 
+    state::set_dashboard_ready(false);
     state::set_ready(false);
-    state::set_stage("stopping");
     reload::lifecycle("event_system_poweroff").await;
     // Stop workers before dropping config/cache resources.
     system_updater.abort();
@@ -245,6 +282,5 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     ollama::shutdown().await;
     twitch.shutdown().await?;
     servers.shutdown().await?;
-    state::set_stage("stopped");
     Ok(())
 }

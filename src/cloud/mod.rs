@@ -23,7 +23,7 @@ const FORWARDED_METHODS: &[&str] = &[
     "notify_music_update", "notify_playlist_update", "notify_giveaway_update", "notify_interaction", "notify_interaction_queue", "notify_auto_macros_update",
     "notify_macro_update", "notify_channel_point_update", "notify_rotating_scene_update", "notify_rotating_scene_runtime_update", "notify_audio_update",
     "notify_audio_outputs_update", "notify_audio_presets_update", "notify_obs_scene_update", "notify_obs_scene_update_named", "notify_obs_audio_update",
-    "notify_obs_audio_update_named", "notify_yolobox_update", "notify_connection_update", "notify_song_request_update", "notify_twitch_user_list", "notify_bootup_stage",
+    "notify_obs_audio_update_named", "notify_yolobox_update", "notify_connection_update", "notify_song_request_update", "notify_twitch_user_list",
 ];
 const OBS_METHODS: &[&str] = &["notify_obs_scene_update", "notify_obs_scene_update_named", "notify_obs_audio_update", "notify_obs_audio_update_named"];
 
@@ -528,7 +528,6 @@ fn dashboard_snapshot() -> Value {
     put("audio", Some(json!({"data": crate::audio::data(), "outputs": crate::audio::outputs(), "presets": crate::audio::presets()})));
     put("obs", Some(remote_obs_state()));
     put("connections", Some(connection::all()));
-    put("notify_bootup_stage", Some(crate::internal::state::bootup_state()));
     Value::Object(dashboard)
 }
 
@@ -596,6 +595,7 @@ async fn handle_api_request(generation: u64, request_id: String, method: String,
     let by = if by.is_empty() { String::new() } else { format!(" by {by}") };
     log::regular(&format!("cloud API request: {method}{by}"));
     let result = match apis::websocket(&method) {
+        _ if method == "status" => Ok(json!({"ready": crate::internal::state::is_ready()})),
         // Not an API of the panels: TS answers it in the dashboard actions.
         _ if method == "yolobox_preview" => crate::yolobox::preview::remote(&params).await,
         None => Err(format!("unknown websocket API method: {method}")),
@@ -784,6 +784,7 @@ mod tests {
         assert_eq!(snapshot["type"], "snapshot");
         assert_eq!(snapshot["data"]["dashboard"]["version"], DASHBOARD_VERSION);
         assert!(snapshot["data"]["status"]["connections"]["cloud"]["connected"].is_boolean());
+        assert!(snapshot["data"]["dashboard"].get("notify_bootup_stage").is_none());
 
         let ping = vec![1, 2, 3];
         cloud.send(Message::Ping(ping.clone().into())).await.unwrap();
@@ -795,6 +796,12 @@ mod tests {
         let result = next(&mut cloud).await;
         assert_eq!((result["type"].clone(), result["request_id"].clone(), result["success"].clone()), (json!("action_result"), json!("r1"), json!(false)));
         assert!(result["error"].as_str().unwrap().contains("unknown websocket API method: no_such_method"));
+
+        cloud.send(Message::text(json!({"type": "action", "request_id": "r2", "method": "status"}).to_string())).await.unwrap();
+        let result = next(&mut cloud).await;
+        assert_eq!(result["request_id"], "r2");
+        assert!(result["data"]["ready"].is_boolean());
+        assert_eq!(result["data"].as_object().unwrap().len(), 1);
 
         cloud.send(Message::Close(None)).await.unwrap();
         let (code, _) = client.await.unwrap();
