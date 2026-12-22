@@ -25,13 +25,18 @@ CONFIG_DIR="$HOME/.config/streambot"
 TOUCH_INSTALLER_URL="${STREAMBOT_TOUCH_INSTALLER_URL:-https://raw.githubusercontent.com/eliteSchwein/streambot-local-touch-frontend/main/scripts/install-remote.sh}"
 
 MIGRATE=ask
+MIGRATION_DECLINED=no
 WITH_TOUCH=ask
+BACKEND_ANSWERED=no
 
 for ARGUMENT in "$@"; do
   case "$ARGUMENT" in
     --yes | -y) ASSUME_YES=1 ;;
     --migrate) MIGRATE=yes ;;
-    --no-migrate) MIGRATE=no ;;
+    --no-migrate)
+      MIGRATE=no
+      MIGRATION_DECLINED=yes
+      ;;
     --with-touch) WITH_TOUCH=yes ;;
     --no-touch) WITH_TOUCH=no ;;
     *)
@@ -46,6 +51,7 @@ require_trixie
 
 has_legacy_install() {
   compgen -G "$HOME/.config/systemd/user/stream-overlord*.service" >/dev/null ||
+    [[ -e "$CONFIG_DIR/.migrating-from-typescript" ]] ||
     [[ -f "$HOME/stream-overlord/.env.conf" && ! -e "$CONFIG_DIR/.migrated-from-typescript" ]]
 }
 
@@ -58,6 +64,7 @@ questions() {
       ask_yes_no "Migrate it (stops its service, converts the config, keeps all your data)?" y && MIGRATE=yes || MIGRATE=no
     fi
     if [[ "$MIGRATE" == no ]]; then
+      MIGRATION_DECLINED=yes
       warn_msg "Not migrating: stop the old service yourself, or the new backend cannot bind its ports."
     fi
   else
@@ -85,7 +92,8 @@ setup_apt() {
 migrate_legacy() {
   [[ "$MIGRATE" == yes ]] || return 0
 
-  "$SCRIPTPATH/migrate-from-typescript.sh" --yes
+  # The old checkout is only deleted after the new backend has answered, see finish_migration.
+  "$SCRIPTPATH/migrate-from-typescript.sh" --yes --from-installer
 }
 
 install_dependencies() {
@@ -178,18 +186,24 @@ write_config() {
 
   mkdir -p "$CONFIG_DIR"
 
+  if [[ -e "$CONFIG_DIR/.env" ]]; then
+    ok_msg "$CONFIG_DIR/.env exists, keeping it"
+    return 0
+  fi
+
+  # A v0.0.1 backend still reads backend.env, so it is renamed together with the new unit.
   if [[ -e "$CONFIG_DIR/backend.env" ]]; then
-    ok_msg "$CONFIG_DIR/backend.env exists, keeping it"
+    ok_msg "$CONFIG_DIR/backend.env is kept as .env when the service is installed"
     return 0
   fi
 
   local example=/usr/share/doc/streambot-backend/backend.env.example
   if [[ -r "$example" ]]; then
-    install -m 600 "$example" "$CONFIG_DIR/backend.env"
+    install -m 600 "$example" "$CONFIG_DIR/.env"
   else
-    install -m 600 /dev/null "$CONFIG_DIR/backend.env"
+    install -m 600 /dev/null "$CONFIG_DIR/.env"
   fi
-  ok_msg "Created $CONFIG_DIR/backend.env"
+  ok_msg "Created $CONFIG_DIR/.env"
 }
 
 install_system_parts() {
@@ -233,6 +247,8 @@ install_service() {
   sed -e "s#MC_USER#$USER#g" -e "s#MC_UID#$uid#g" -e "s#MC_HOME#$HOME#g" "$template" |
     sudo tee "/etc/systemd/system/$SERVICE_NAME.service" >/dev/null
 
+  # Right after the unit that sets STREAMBOT_CONFIG, so the old one is never left without its file.
+  rename_backend_env "$CONFIG_DIR"
   sudo systemctl daemon-reload
   sudo systemctl enable "$SERVICE_NAME.service"
   sudo systemctl restart "$SERVICE_NAME.service"
@@ -240,19 +256,64 @@ install_service() {
   ok_msg "Installed and started $SERVICE_NAME.service"
 }
 
+# [server] restport of the backend's configuration, as the backend reads it.
+rest_port() {
+  local port=""
+  if [[ -r "$CONFIG_DIR/.env" ]]; then
+    port="$(awk '
+      { line = $0; gsub(/^[ \t\r]+|[ \t\r]+$/, "", line) }
+      line ~ /^\[.*\]$/ {
+        section = tolower(substr(line, 2, length(line) - 2))
+        gsub(/^[ \t]+|[ \t]+$/, "", section)
+        next
+      }
+      section == "server" && index(line, ":") {
+        key = tolower(substr(line, 1, index(line, ":") - 1))
+        gsub(/[ \t]+$/, "", key)
+        if (key == "restport") {
+          port = substr(line, index(line, ":") + 1)
+          gsub(/^[ \t]+|[ \t]+$/, "", port)
+          gsub(/^["\047]|["\047]$/, "", port)
+        }
+      }
+      END { print port }
+    ' "$CONFIG_DIR/.env")"
+  fi
+  [[ "$port" =~ ^[0-9]+$ ]] || port=8105
+  printf '%s' "$port"
+}
+
 wait_for_backend() {
   status_msg "Wait for the backend"
 
-  local attempt
+  local attempt port
+  port="$(rest_port)"
   for attempt in $(seq 1 30); do
-    if curl -fsS -o /dev/null "http://127.0.0.1:8105/status" 2>/dev/null; then
+    if curl -fsS -o /dev/null "http://127.0.0.1:$port/status" 2>/dev/null; then
       ok_msg "The backend is running"
+      BACKEND_ANSWERED=yes
       return 0
     fi
     sleep 2
   done
 
   warn_msg "The backend did not answer yet. Check: journalctl -u $SERVICE_NAME -n 50"
+}
+
+finish_migration() {
+  [[ "$MIGRATION_DECLINED" == no ]] || return 0
+  # Set by the migration of this run, or of an earlier run that did not get this far.
+  grep -qx 'removal=pending' "$CONFIG_DIR/.migrated-from-typescript" 2>/dev/null || return 0
+
+  if [[ "$BACKEND_ANSWERED" == yes ]]; then
+    "$SCRIPTPATH/migrate-from-typescript.sh" --remove-source --yes ||
+      warn_msg "The old checkout could not be removed."
+    return 0
+  fi
+
+  warn_msg "The old TypeScript checkout was kept, because the new backend did not answer."
+  echo "  Once it works, run the installer again, or: migrate-from-typescript.sh --remove-source"
+  echo "  (see https://github.com/eliteSchwein/streambot-local-backend/blob/main/INSTALL.md)"
 }
 
 install_touch() {
@@ -288,12 +349,17 @@ install_system_parts
 modify_user
 install_service
 wait_for_backend
+finish_migration
 install_touch
 
 echo
 ok_msg "Installation finished."
-echo "  Admin panel: http://$(uname -n):8105/commander"
-echo "  Configuration: $CONFIG_DIR (backend.env, integrations.json)"
+echo "  Admin panel: http://$(uname -n):$(rest_port)/commander"
+echo "  Configuration: $CONFIG_DIR (.env, integrations.json)"
 echo "  Logs: journalctl -u $SERVICE_NAME -f"
 [[ "$WITH_TOUCH" == yes ]] && echo "  Reboot to start the Touch kiosk."
+if [[ "$MIGRATE" == yes ]] && grep -qx 'keep=config' "$CONFIG_DIR/.migrated-from-typescript" 2>/dev/null; then
+  warn_msg "Your TypeScript configuration is NOT in use: the existing one was customised and kept."
+  echo "  Merge what you need from $CONFIG_DIR/.env.from-typescript. The old checkout was kept."
+fi
 exit 0

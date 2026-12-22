@@ -54,6 +54,22 @@ require_regular_user() {
   fi
 }
 
+# rename_backend_env CONFIG_DIR: v0.0.1 called the installed backend's config backend.env.
+# An existing .env is never overwritten.
+rename_backend_env() {
+  local old="$1/backend.env" new="$1/.env"
+
+  [[ -e "$old" || -L "$old" ]] || return 0
+  if [[ -e "$new" || -L "$new" ]]; then
+    warn_msg "Both $new and $old exist: .env is used, backend.env is left as it is."
+    return 0
+  fi
+
+  mv -n -- "$old" "$new"
+  [[ ! -f "$new" ]] || chmod 600 "$new"
+  ok_msg "Renamed $old to $new"
+}
+
 require_trixie() {
   if [[ ! -r /etc/os-release ]]; then
     warn_msg "Unable to detect the operating system."

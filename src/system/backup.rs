@@ -245,7 +245,8 @@ async fn stage_into(archive: &Path, archive_name: &str, format: Format, id: Stri
     let config_root = if expected.is_dir() { expected } else { stage_root.clone() };
     let mut options = Vec::new();
     for entry in sorted_entries(&config_root)? {
-        if entry == BACKUP_MANIFEST || entry == database::backup::BACKUP_FILE || entry.starts_with('.') { continue; }
+        // Of the dot files only the backend's own `.env` is offered.
+        if entry == BACKUP_MANIFEST || entry == database::backup::BACKUP_FILE || (entry.starts_with('.') && entry != ".env") { continue; }
         options.push(build_option(&config_root, Path::new(&entry))?);
     }
 
@@ -330,7 +331,10 @@ async fn apply_restore_to(id: &str, selected: &Value, config_dir: &Path) -> Res<
     for key in keys.iter().filter(|key| *key != database::backup::RESTORE_KEY) {
         // The keys come from the extracted tree; still, nothing may leave the config folder.
         if !is_safe_archive_entry(key) { anyhow::bail!("unsafe restore item: {key}"); }
-        let (source, target) = (source_root.join(key), config_dir.join(key));
+        // A v0.0.1 backup only has `backend.env`, which is not read while `.env` exists.
+        let replaces_env = key == "backend.env" && config_dir.join(".env").exists() && !source_root.join(".env").exists();
+        let destination = if replaces_env { ".env" } else { key };
+        let (source, target) = (source_root.join(key), config_dir.join(destination));
         if let Some(parent) = target.parent() { std::fs::create_dir_all(parent)?; }
         match std::fs::symlink_metadata(&target) {
             Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(&target)?,
@@ -552,6 +556,9 @@ mod tests {
         std::fs::write(config.join("macros/a.json"), "{\"a\":1}").unwrap();
         std::fs::write(config.join("macros/b.json"), "{\"b\":1}").unwrap();
         std::fs::write(config.join("streambot-settings.json"), "{}").unwrap();
+        std::fs::write(config.join(".env"), "[server]\n").unwrap();
+        std::fs::write(config.join(".hidden"), "x").unwrap();
+        std::fs::write(config.join("macros/.env"), "x").unwrap();
 
         let backup = create_backup_of(&config).await.unwrap();
         assert!(backup.filename.starts_with("streambot-backup-") && backup.filename.ends_with(".tar.zst"));
@@ -562,10 +569,10 @@ mod tests {
         let staged = stage_restore(&copy, "my backup.tar.zst").await.unwrap();
         assert!(!copy.exists(), "the uploaded archive is deleted");
         let id = staged["restore_id"].as_str().unwrap().to_owned();
-        assert_eq!(staged["total_files"], 3);
+        assert_eq!(staged["total_files"], 4);
         let keys: Vec<&str> = staged["options"].as_array().unwrap().iter().map(|option| option["key"].as_str().unwrap()).collect();
-        assert_eq!(keys, vec!["macros", "streambot-settings.json"]);
-        assert_eq!(staged["options"][0]["children"][1]["key"], "macros/b.json");
+        assert_eq!(keys, vec![".env", "macros", "streambot-settings.json"]);
+        assert_eq!(staged["options"][1]["children"][1]["key"], "macros/b.json");
         assert_eq!(staged_restore(&id).unwrap()["filename"], "my backup.tar.zst");
 
         let target = base.join("target");
@@ -574,12 +581,47 @@ mod tests {
         std::fs::write(target.join("streambot-settings.json"), "keep").unwrap();
         assert!(apply_restore_to(&id, &json!(["nope"]), &target).await.unwrap_err().to_string().contains("unknown restore item: nope"));
         // A selected folder covers its descendants; the other item stays untouched.
-        let result = apply_restore_to(&id, &json!(["macros", "macros/a.json"]), &target).await.unwrap();
-        assert_eq!((result["restored"].clone(), result["restart_required"].clone()), (json!(["macros"]), json!(true)));
+        let result = apply_restore_to(&id, &json!([".env", "macros", "macros/a.json"]), &target).await.unwrap();
+        assert_eq!((result["restored"].clone(), result["restart_required"].clone()), (json!([".env", "macros"]), json!(true)));
+        assert_eq!(std::fs::read_to_string(target.join(".env")).unwrap(), "[server]\n");
         assert_eq!(std::fs::read_to_string(target.join("macros/a.json")).unwrap(), "{\"a\":1}");
         assert!(!target.join("macros/old.json").exists(), "the folder is replaced");
         assert_eq!(std::fs::read_to_string(target.join("streambot-settings.json")).unwrap(), "keep");
         assert!(staged_restore(&id).is_none() && !cleanup_restore(&id, true));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_restored_backend_env_takes_effect_beside_an_env() {
+        if !command_available("tar") || !command_available("zstd") { eprintln!("tar/zstd missing: skipped"); return; }
+        let base = std::env::temp_dir().join(format!("streambot-backup-test-{}", uuid::Uuid::new_v4()));
+        // (in the backup, in the target, expected in the target); `None` is a missing file.
+        let cases = [
+            ((None, Some("old")), (Some("new"), None), (Some("old"), None)),
+            ((Some("env"), Some("old")), (Some("new"), None), (Some("env"), Some("old"))),
+            ((None, Some("old")), (None, None), (None, Some("old"))),
+        ];
+        let write = |path: &Path, content: Option<&str>| if let Some(content) = content { std::fs::write(path, content).unwrap() };
+        let read = |path: &Path| std::fs::read_to_string(path).ok();
+        for (index, ((env, legacy), (target_env, target_legacy), (expected_env, expected_legacy))) in cases.into_iter().enumerate() {
+            let (config, target) = (base.join(format!("{index}/streambot")), base.join(format!("{index}/target")));
+            std::fs::create_dir_all(&config).unwrap();
+            std::fs::create_dir_all(&target).unwrap();
+            write(&config.join(".env"), env);
+            write(&config.join("backend.env"), legacy);
+            write(&target.join(".env"), target_env);
+            write(&target.join("backend.env"), target_legacy);
+
+            let backup = create_backup_of(&config).await.unwrap();
+            let copy = base.join(format!("{index}/upload.tar.zst"));
+            std::fs::copy(&backup.path, &copy).unwrap();
+            let _ = std::fs::remove_dir_all(backup.path.parent().unwrap());
+            let staged = stage_restore(&copy, "upload.tar.zst").await.unwrap();
+            apply_restore_to(staged["restore_id"].as_str().unwrap(), &Value::Null, &target).await.unwrap();
+
+            assert_eq!(read(&target.join(".env")).as_deref(), expected_env, "case {index}: .env");
+            assert_eq!(read(&target.join("backend.env")).as_deref(), expected_legacy, "case {index}: backend.env");
+        }
         std::fs::remove_dir_all(&base).unwrap();
     }
 

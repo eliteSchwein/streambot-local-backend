@@ -8,6 +8,7 @@ Type=simple
 User=MC_USER
 Environment=XDG_RUNTIME_DIR=/run/user/MC_UID
 Environment=PATH=MC_HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=STREAMBOT_CONFIG=MC_HOME/.config/streambot/.env
 ExecStart=/usr/bin/streambot-local-backend
 
 Restart=always

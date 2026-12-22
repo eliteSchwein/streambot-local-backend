@@ -18,7 +18,7 @@ The installer can also install the Streambot Touch kiosk and migrate an existing
 cargo run --locked --release
 ```
 
-Configuration comes from `.env` in the checkout (installed package: `~/.config/streambot/backend.env`, or the path in `STREAMBOT_CONFIG`). See `.env.example` for the sections. Settings, macros, assets and `integrations.json` live in `~/.config/streambot/`. Debug logging is off until `[logging] debug: true`.
+Configuration comes from `.env` in the checkout (installed package: `~/.config/streambot/.env`, or the path in `STREAMBOT_CONFIG`). See `.env.example` for the sections. Settings, macros, assets and `integrations.json` live in `~/.config/streambot/`. Debug logging is off until `[logging] debug: true`.
 
 Redis is the default cache; PostgreSQL (socket, database `streambot`) holds users and money systems and is optional. Without them, set `[cache] backend: file` and the user features stay unavailable.
 
@@ -38,6 +38,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --locked
 python3 packaging/smoke-test.py target/release/streambot-local-backend
+python3 packaging/test-migration.py
 ```
 
 Tests only use temp directories and never start external tools. Never start the backend against your real `~/.config/streambot` while testing; use a scratch `HOME`.

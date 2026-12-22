@@ -29,8 +29,16 @@ pub(crate) fn env_path() -> PathBuf {
     if !installed && source.join("Cargo.toml").is_file() {
         source.join(".env")
     } else {
-        file::config_root().join("backend.env")
+        installed_env_path(&file::config_root())
     }
+}
+
+/// `.env` in the config folder. `backend.env` is only read while `.env` is missing: v0.0.1 installs
+/// upgraded through apt have nothing that renames it.
+fn installed_env_path(root: &Path) -> PathBuf {
+    let current = root.join(".env");
+    let legacy = root.join("backend.env");
+    if !current.exists() && legacy.exists() { legacy } else { current }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +224,21 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_env_prefers_dot_env_over_backend_env() {
+        let root = std::env::temp_dir().join(format!("streambot-env-path-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let (current, legacy) = (root.join(".env"), root.join("backend.env"));
+        assert_eq!(installed_env_path(&root), current, "neither file");
+        fs::write(&legacy, "").unwrap();
+        assert_eq!(installed_env_path(&root), legacy, "only backend.env");
+        fs::write(&current, "").unwrap();
+        assert_eq!(installed_env_path(&root), current, "both files");
+        fs::remove_file(&legacy).unwrap();
+        assert_eq!(installed_env_path(&root), current, "only .env");
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn cloud_config() {
