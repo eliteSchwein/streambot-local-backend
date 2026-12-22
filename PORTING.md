@@ -238,7 +238,7 @@ Strip definitions live under `neopixel` in `~/.config/streambot/integrations.jso
 - **Raspberry Pi 5:** Keep the existing GPIO wiring and strip definition. The kernel must expose `/dev/pio0` and the backend service user needs read/write access. On Raspberry Pi OS this can be granted through the `gpio` group and the PIO udev rule if required. Each active strip uses one RP1 PIO state machine. See [Raspberry Pi's PIO documentation](https://www.raspberrypi.com/news/piolib-a-userspace-library-for-pio-control/) and [PIO device permissions](https://github.com/adafruit/Adafruit_Blinka_Raspberry_Pi5_Neopixel#system-setup).
 - **ArmSoM CM5 Lite:** Enable an SPI controller and its spidev node using your OS image's device-tree settings. Use a dedicated SPI bus and the MOSI pin selected by the carrier's pinmux. The official CM5-IO carrier exposes SPI3 MOSI M0 on header pin 19 (GPIO 97). Add `"spi_device": "/dev/spidev3.0"` to the strip entry, using the actual node on your system, and grant the backend service user access to it. SPI uses the pinmux to select the output, while `gpio` remains in the strip definition for the panel. See the [ArmSoM CM5-IO pinout](https://docs.armsom.org/armsom-cm5#pin-definition).
 
-On an upgrade, stop and disable `stream-overlord-neopixel.service` before starting the Rust backend on the same pins. Fresh installs use the Rust backend and the kernel devices above, with no NeoPixel service to install.
+On an upgrade, stop and disable `stream-overlord-neopixel.service` before starting the Rust backend on the same pins. Fresh installs use the Rust backend and the kernel devices above, with no NeoPixel service to install; `migrate-from-typescript.sh` stops and removes the old service.
 
 ## Uploads and `recovery/remove_event`
 
@@ -288,4 +288,8 @@ Like TS `queryEvent` / `waitUntil(!isEventQueried)`, a handled event keeps its s
 Deviations: an event with no macro and no asset configured does not wait at all (TS waited the full 10 minutes for alerts that cannot come); TS waited for ever for bits, subs, gifts and raids; an event that queued no alert (nothing configured) then kept its slot until restart. Rust gives up after 10 minutes for every event (and logs it). Hype train, poll/prediction begin/end, redemptions and chat messages do not wait in TS either (goals do, with the other generic events).
 
 Test mode: leaving it re-sends the state of every endpoint to every client (`server::websocket::resend_all`, TS `sendUpdate()`).
+
+## Installation scripts (`scripts/`, `INSTALL.md`)
+
+`install-remote.sh` (curl one-liner, no clone) downloads and runs `install.sh`: APT repository, runtime tools, `streambot-backend` package, admin/overlay checkouts, PostgreSQL, Redis cache, MediaMTX, sudo/polkit rules, the `streambotbackend` system unit and an optional Streambot Touch install. `migrate-from-typescript.sh` moves a TypeScript install over (config conversion, backup, old service removal). NeoPixel needs no daemon any more; the migration only removes the old one. The scripts were tested with shimmed `sudo`/`apt-get`/`systemctl`/`curl`/`git` only: **never run on a real Debian Trixie machine**, and the APT repository has to carry `streambot-backend`.
 

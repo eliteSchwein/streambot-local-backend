@@ -1,0 +1,17 @@
+[Unit]
+Description=Streambot local backend
+Wants=network-online.target
+After=network-online.target redis-server.service postgresql.service
+
+[Service]
+Type=simple
+User=MC_USER
+Environment=XDG_RUNTIME_DIR=/run/user/MC_UID
+Environment=PATH=MC_HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/streambot-local-backend
+
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
