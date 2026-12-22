@@ -219,6 +219,8 @@ Deviations: upload bodies carry a `Content-Length` (TS sent them chunked); ping 
 
 Ported: `wled/add|remove`, the `wled` macro channel (`custom`, `off`), `setLedColor` (alerts call it with the asset's `wled` controls before the lifecycle starts), the boot stage `sending_default_wled_colors`. The request is WLED's legacy `http://<ip>/win&A=..&R=..&G=..&B=..&W=..&FX=..`; a `preset` is POSTed to `/json/state` as `{"ps": ...}`.
 
+Not in TS: the macro method `wled: get` (`name`, `key`, default `wled_state`) reads `/json/state` of a lamp into a macro variable: `{ok, name, ip, on, brightness, red, green, blue, white, effect, preset, state}`. The channels are those of the main segment and carry the names `custom` takes; `brightness` is 0 while the lamp is off, `preset` is null without an active one, `state` is WLED's unchanged answer. A failure stores `{ok: false, name, error}` and the macro goes on.
+
 TS quirks kept on purpose (owner's call):
 - `setLedColor()` without controls only logs `no wled controls`. The boot stage and the reset of the manual theme colour therefore do not send the `[wled <name>]` colours of the `.env` to the lamps.
 - A control that only has `color` (what a plain string `wled` on an asset becomes: `{default: {color}}`) is not turned into R/G/B, so the lamp goes black. Probably not intended in TS either.

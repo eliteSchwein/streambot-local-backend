@@ -1,7 +1,7 @@
 //! WLED lamps (TS WledHelper `setLedColor`, `api/Wled/*`, WledMacroTask). A lamp is `{ip}` in the
 //! `wled` section of `integrations.json`; its colours come from alerts (`wled` controls of an
 //! asset) and the `wled` macro channel. The request is WLED's legacy HTTP API (`/win&A=..&R=..`),
-//! or a `ps` preset posted to `/json/state`.
+//! or a `ps` preset posted to `/json/state`. `get` (not in TS) reads a lamp's state into a variable.
 //!
 //! Like TS, a control only has the channels `red`, `green`, `blue`, `white`, `effect`,
 //! `brightness` (and `preset`): a `color` string of an asset is not turned into channels, so a
@@ -87,10 +87,39 @@ pub async fn set_led_color(controls: &Value) {
     }
 }
 
+/// The state of a lamp for macros: the channels carry the names `custom` takes (`brightness` is 0
+/// while the lamp is off, `preset` is null without an active one), `state` is WLED's own answer.
+/// The colour and effect are those of the main segment.
+fn describe_state(name: &str, ip: &str, state: Value) -> Value {
+    let on = state["on"].as_bool().unwrap_or(false);
+    let segment = &state["seg"][state["mainseg"].as_u64().unwrap_or(0) as usize];
+    let color = |index: usize| segment["col"][0][index].as_u64().unwrap_or(0);
+    json!({
+        "ok": true, "name": name, "ip": ip, "on": on,
+        "brightness": if on { state["bri"].as_u64().unwrap_or(0) } else { 0 },
+        "red": color(0), "green": color(1), "blue": color(2), "white": color(3),
+        "effect": segment["fx"].as_u64().unwrap_or(0),
+        "preset": state["ps"].as_i64().filter(|preset| *preset > 0),
+        "state": state,
+    })
+}
+
+/// Reads the current state of a lamp from `/json/state`.
+async fn fetch_state(name: &str) -> anyhow::Result<Value> {
+    let lamps = integrations::section("wled").await;
+    let ip = lamps.get(name).and_then(|lamp| lamp.get("ip")).filter(|ip| js::truthy(ip)).map(js::to_string)
+        .ok_or_else(|| anyhow::anyhow!("unknown wled device \"{name}\""))?;
+    let response = CLIENT.get(format!("http://{ip}/json/state")).send().await.map_err(|error| anyhow::anyhow!(describe(error)))?;
+    if !response.status().is_success() { anyhow::bail!("wled \"{name}\" responded with {}", status_text(&response)); }
+    let state: Value = response.json().await.map_err(|error| anyhow::anyhow!(describe(error)))?;
+    if !state["seg"].is_array() { anyhow::bail!("wled \"{name}\" sent no state"); }
+    Ok(describe_state(name, &ip, state))
+}
+
 struct WledMacroTask;
 impl MacroTask for WledMacroTask {
     fn channel(&self) -> &'static str { "wled" }
-    fn handle<'a>(&'a self, method: &'a str, data: Value, _variables: &'a Variables) -> TaskFuture<'a> {
+    fn handle<'a>(&'a self, method: &'a str, data: Value, variables: &'a Variables) -> TaskFuture<'a> {
         Box::pin(async move {
             log::regular(&format!("trigger wled: {method}"));
             let name = data.get("name").filter(|name| js::truthy(name)).map(js::to_string);
@@ -100,6 +129,18 @@ impl MacroTask for WledMacroTask {
                     Some(name) => set_led_color(&json!({name: {"red": 0, "green": 0, "blue": 0, "white": 0, "brightness": 0, "effect": 0}})).await,
                     None => log::warn("wled off requires name"),
                 },
+                "get" => {
+                    let Some(name) = name else { log::warn("wled get requires name"); return Ok(()) };
+                    let key = Some(text(&data, "key")).filter(|key| !key.is_empty()).unwrap_or_else(|| "wled_state".into());
+                    let result = match fetch_state(&name).await {
+                        Ok(state) => { log::regular(&format!("wled get {key}: state of \"{name}\" loaded")); state }
+                        Err(error) => {
+                            log::warn(&format!("failed to get the state of wled \"{name}\": {error}"));
+                            json!({"ok": false, "name": name, "error": error.to_string()})
+                        }
+                    };
+                    variables.set(key, result);
+                }
                 other => log::warn(&format!("invalid wled method: {other}")),
             }
             Ok(())
@@ -127,7 +168,9 @@ mod tests {
     use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
 
     /// A lamp: records the head and body of each request and answers `status`.
-    async fn lamp(status: u16) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    async fn lamp(status: u16) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) { lamp_with(status, "").await }
+
+    async fn lamp_with(status: u16, answer: &'static str) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -153,7 +196,7 @@ mod tests {
                     let line = text.lines().next().unwrap_or("").to_owned();
                     let body = text.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
                     recorded.lock().unwrap().push(if body.is_empty() { line } else { format!("{line} {body}") });
-                    let _ = socket.write_all(format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await;
+                    let _ = socket.write_all(format!("HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).as_bytes()).await;
                 });
             }
         });
@@ -206,6 +249,48 @@ mod tests {
         task.handle("custom", json!({}), &variables).await.unwrap();
         task.handle("blink", json!({"name": "desk"}), &variables).await.unwrap();
         assert_eq!(seen.lock().unwrap().clone(), ["GET /win&A=0&R=0&G=0&B=0&W=0&FX=0 HTTP/1.1", "GET /win&A=20&R=10&G=0&B=0&W=0&FX=0 HTTP/1.1"]);
+    }
+
+    #[test]
+    fn a_state_becomes_the_channels_of_its_main_segment() {
+        let state = json!({"on": false, "bri": 90, "ps": -1, "mainseg": 1, "seg": [{"fx": 1, "col": [[9, 9, 9]]}, {"fx": 7, "col": [[1, 2, 3], [4, 4, 4]]}]});
+        assert_eq!(describe_state("desk", "10.0.0.2", state.clone()), json!({"ok": true, "name": "desk", "ip": "10.0.0.2", "on": false, "brightness": 0,
+            "red": 1, "green": 2, "blue": 3, "white": 0, "effect": 7, "preset": null, "state": state}));
+        let empty = describe_state("desk", "10.0.0.2", json!({"on": true, "bri": 5, "ps": 3, "seg": []}));
+        assert_eq!((&empty["brightness"], &empty["red"], &empty["preset"]), (&json!(5), &json!(0), &json!(3)));
+    }
+
+    #[tokio::test]
+    async fn get_stores_the_state_of_a_lamp_and_custom_takes_it_back() {
+        let _serial = TEST_SERIAL.lock().await;
+        let (address, seen) = lamp_with(200, r#"{"on":true,"bri":120,"ps":-1,"mainseg":0,"seg":[{"fx":4,"col":[[255,115,0,60]]}]}"#).await;
+        let _sandbox = Sandbox::new(json!({"wled": {"desk": {"ip": address}}}));
+        let variables = Variables::default();
+        WledMacroTask.handle("get", json!({"name": "desk", "key": "before"}), &variables).await.unwrap();
+        WledMacroTask.handle("get", json!({"name": "desk", "key": " "}), &variables).await.unwrap();
+        WledMacroTask.handle("get", json!({"key": "nameless"}), &variables).await.unwrap();
+        let before = variables.get("before").unwrap();
+        assert_eq!((&before["ok"], &before["ip"], &before["state"]["bri"]), (&json!(true), &json!(address), &json!(120)));
+        assert_eq!(variables.get("wled_state").as_ref(), Some(&before));
+        assert_eq!(variables.get("nameless"), None);
+        WledMacroTask.handle("custom", before, &variables).await.unwrap();
+        assert_eq!(seen.lock().unwrap().clone(), ["GET /json/state HTTP/1.1", "GET /json/state HTTP/1.1", "GET /win&A=120&R=255&G=115&B=0&W=60&FX=4 HTTP/1.1"]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_get_is_stored_as_not_ok() {
+        let _serial = TEST_SERIAL.lock().await;
+        let (broken, _) = lamp(500).await;
+        let (html, _) = lamp_with(200, "<html>").await;
+        let (other, _) = lamp_with(200, "{}").await;
+        let _sandbox = Sandbox::new(json!({"wled": {"broken": {"ip": broken}, "html": {"ip": html}, "other": {"ip": other}, "gone": {"ip": "127.0.0.1:1"}}}));
+        for name in ["broken", "html", "other", "gone", "ghost"] {
+            let variables = Variables::default();
+            WledMacroTask.handle("get", json!({"name": name, "key": "lamp"}), &variables).await.unwrap();
+            let stored = variables.get("lamp").unwrap();
+            assert_eq!((&stored["ok"], &stored["name"]), (&json!(false), &json!(name)));
+            assert!(stored["error"].as_str().is_some_and(|error| !error.is_empty()), "{name}");
+        }
     }
 
     #[tokio::test]
