@@ -2,6 +2,9 @@ name: Build
 
 on:
   push:
+    # Tags are built by release-assets.yml.
+    branches:
+      - '**'
   pull_request:
   workflow_call:
 
@@ -32,6 +35,13 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends clang cmake dpkg-dev libclang-dev libopencv-dev pkg-config python3
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: trixie-${{ matrix.arch }}
+          # Every branch, tag and pull request can restore caches saved on main.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build Debian package
         run: bash packaging/build-deb.sh
