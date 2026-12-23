@@ -60,7 +60,12 @@ async fn send_json(socket: &mut WebSocket, value: Value) -> bool {
 
 async fn send_state(socket: &mut WebSocket, method: &str, value: Value, sent: &mut HashMap<String, Value>) -> bool {
     let key = registry::state_key(method, &value);
-    let (payload, partial) = if let Some(previous) = sent.get(&key) {
+    let (payload, partial) = if registry::is_per_target(method) {
+        // The same state again changes nothing, but a bare toggle (no action) flips the element every time.
+        let is_toggle = value.get("action").is_none() && value.get("state").is_none();
+        if !is_toggle && sent.get(&key) == Some(&value) { return true; }
+        (value.clone(), false)
+    } else if let Some(previous) = sent.get(&key) {
         match registry::delta(previous, &value) { Some(d) => (d, true), None => return true }
     } else { (value.clone(), false) };
     let ok = send_json(socket, registry::notification(method, payload, partial)).await;
@@ -322,6 +327,27 @@ mod tests {
         assert_eq!(reply.unwrap()["result"]["endpoints"].as_array().map(|list| list.len()), Some(2));
         let connections = connections.unwrap();
         assert!(connections.get("params").is_some());
+    }
+
+    #[tokio::test]
+    async fn element_visibility_is_sent_in_full_for_every_element() {
+        let _guard = SERVER_TEST.lock().await;
+        state::set_ready(true);
+        let mut socket = connect("/").await;
+        socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_toggle_element"],"id":1}"#)).await.unwrap();
+        loop { if next(&mut socket).await.get("result").is_some() { break; } }
+        let disable = |target: &str| json!({"target": target, "action": "disable"});
+        let toggle = json!({"target": "full-b"});
+        // The repeated disable of full-a is dropped, both toggles are delivered.
+        for message in [disable("full-a"), disable("full-b"), disable("full-a"), toggle.clone(), toggle.clone(), disable("full-end")] { registry::notify("notify_toggle_element", message); }
+        let mut received = Vec::new();
+        while received.last() != Some(&disable("full-end")) {
+            let message = next(&mut socket).await;
+            assert!(!message.is_null(), "the connection closed early");
+            // The registry is global: only our targets are compared.
+            if message["params"]["target"].as_str().is_some_and(|target| target.starts_with("full-")) { assert!(message.get("partial").is_none()); received.push(message["params"].clone()); }
+        }
+        assert_eq!(received, [disable("full-a"), disable("full-b"), toggle.clone(), toggle, disable("full-end")]);
     }
 
     #[tokio::test]

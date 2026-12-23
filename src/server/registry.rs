@@ -215,14 +215,19 @@ pub fn replays_of(method: &str) -> Vec<Value> {
 }
 
 /// Key of the state a notification updates (TS `getStateCacheKey`): the named OBS notifies carry
-/// independent states per connection, everything else has one state per method.
+/// independent states per connection, element visibility one per element, everything else one per method.
 pub fn state_key(method: &str, data: &Value) -> String {
     match method {
         "notify_obs_scene_update_named" | "notify_obs_audio_update_named" =>
             format!("{method}:{}", data.get("connection").map_or_else(|| "default".to_owned(), crate::macros::js::to_string)),
+        _ if is_per_target(method) => format!("{method}:{}", data.get("target").map_or_else(String::new, crate::macros::js::to_string)),
         _ => method.to_owned(),
     }
 }
+
+/// Visibility of single overlay elements. Always sent in full: an overlay may have missed the
+/// element's earlier state, and it flips an element whose message has no action.
+pub fn is_per_target(method: &str) -> bool { matches!(method, "notify_toggle_element" | "notify_visible_element") }
 
 pub fn is_stateful(method: &str) -> bool { STATEFUL.contains(&method) }
 
@@ -289,6 +294,13 @@ mod tests {
         assert!(registry.list().contains(&"notify_obs_scene_update_named".to_owned()));
         assert_eq!(state_key("notify_obs_scene_update_named", &json!({})), "notify_obs_scene_update_named:default");
         assert_eq!(state_key("notify_obs_scene_update", &json!({"connection": "x"})), "notify_obs_scene_update");
+    }
+    #[test] fn element_visibility_is_kept_per_target() {
+        let registry = get();
+        for target in ["state-a", "state-b"] { registry.notify("notify_toggle_element", json!({"target": target, "action": "disable"})); }
+        // The registry is global: only our targets are compared.
+        let ours = registry.snapshots_of("notify_toggle_element").into_iter().filter(|state| state["target"].as_str().is_some_and(|target| target.starts_with("state-"))).count();
+        assert_eq!(ours, 2, "a new overlay gets the state of every element");
     }
     #[test] fn notification_has_no_id() {
         assert!(notification("notify_test", json!({}), false).get("id").is_none());
