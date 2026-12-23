@@ -76,6 +76,11 @@ pub fn list() -> Vec<Value> {
     timers().iter().map(|timer| { let mut payload = timer.payload("update"); if let Some(object) = payload.as_object_mut() { object.shift_remove("action"); } payload }).collect()
 }
 
+/// The `timers` template root: every timer under its name (`${timers.start.time}`).
+fn template_timers() -> Value {
+    Value::Object(list().into_iter().filter_map(|timer| Some((timer["name"].as_str()?.to_owned(), timer))).collect())
+}
+
 /// Starts the one-second ticker.
 pub fn init() {
     runtime::spawn(async {
@@ -191,7 +196,10 @@ impl MacroTask for TimerMacroTask {
     }
 }
 
-pub fn register_task() { macros::register_task(TimerMacroTask); }
+pub fn register_task() {
+    macros::register_task(TimerMacroTask);
+    macros::context::register("timers", |_| template_timers());
+}
 
 pub fn register_apis() -> Result<(), String> {
     register(FnApi::post("timer", "timer", |data| async move {
@@ -247,6 +255,24 @@ mod tests {
         assert_eq!(finished[0].0, "done");
         assert_eq!(finished[0].1["timer"]["name"], "t");
         assert!(tick(&mut list).0.is_empty());
+    }
+
+    #[test]
+    fn macros_can_check_a_timer_by_name() {
+        register_task();
+        let check = |expression: &str| {
+            let variables = Value::Object(macros::context::template_variables(&Value::Null));
+            macros::condition::evaluate(&macros::template::interpolate_value(&json!(expression), &variables), &variables)
+        };
+        let last_seconds = "${timers.template_root.active} === true && ${timers.template_root.time} < 30 && ${timers.template_root.time} > 0";
+        assert!(!check(last_seconds), "an unknown timer");
+        assert!(start(&json!({"name": "template_root", "time": 45})));
+        assert!(!check(last_seconds) && check("${timers.template_root.time} === 45"));
+        assert!(reduce_time("template_root", &json!({"time": 16})));
+        assert!(check(last_seconds));
+        assert!(stop("template_root"));
+        assert!(!check(last_seconds) && check("${timers.template_root.active} !== true"));
+        assert!(template_timers()["template_root"].get("action").is_none());
     }
 
     #[test]
