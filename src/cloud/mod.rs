@@ -302,6 +302,7 @@ async fn disconnect_locked() {
         state.failures = 0;
         stop_transport(&mut state);
     }
+    publish_moderators(&Value::Null);
     crate::webcam::stream::handle_cloud_state(false);
     let enabled = js::truthy(&integrations::cloud().await["enabled"]);
     connection::set("cloud", json!({"enabled": enabled, "connected": false, "state": "disconnected", "message": "disconnected"}));
@@ -424,6 +425,7 @@ async fn handle_close(generation: u64, code: u16, reason: &str) {
         state.out = None;
         state.task = None;
     }
+    publish_moderators(&Value::Null);
     crate::webcam::stream::handle_cloud_state(false);
     let suffix = if reason.is_empty() { String::new() } else { format!(": {reason}") };
     log::warn(&format!("cloud websocket closed ({code}{suffix})"));
@@ -575,6 +577,15 @@ pub fn sync_moderators() {
     send(json!({"type": "moderators", "moderators": moderators}));
 }
 
+/// The moderators that have the cloud panel open, for the local panels. Without a cloud nobody has.
+fn publish_moderators(moderators: &Value) {
+    let text = |moderator: &Value, key: &str| moderator[key].as_str().unwrap_or_default().to_owned();
+    let list: Vec<Value> = moderators.as_array().into_iter().flatten()
+        .map(|moderator| json!({"id": text(moderator, "twitch_user_id"), "login": text(moderator, "login"), "display_name": text(moderator, "display_name")}))
+        .filter(|moderator| moderator["id"] != "").collect();
+    registry::notify("notify_cloud_moderators", json!({"moderators": list}));
+}
+
 // --- incoming ----------------------------------------------------------------------------------------
 
 fn handle_message(raw: &str, generation: u64) {
@@ -584,6 +595,7 @@ fn handle_message(raw: &str, generation: u64) {
     match top_type.as_str() {
         "notify_kofi_event" => { runtime::spawn(handle_kofi(message)); return; }
         "webcam_stream_credentials" => { crate::webcam::stream::handle_cloud_message(&message); return; }
+        "notify_cloud_moderators" => { publish_moderators(&message["moderators"]); return; }
         "snapshot_request" | "snapshot.request" => { send_snapshot(); return; }
         _ => {}
     }
@@ -708,6 +720,7 @@ pub fn init() -> io::Result<CloudService> {
     let handle = transport.handle().clone();
     let service = CloudService { transport: Some(transport) };
     TRANSPORT.set(handle).map_err(|_| io::Error::other("cloud runtime already initialized"))?;
+    publish_moderators(&Value::Null);
     spawn_transport(forward_updates());
     crate::twitch::permissions::set_update_notifier(Some(Box::new(sync_moderators)));
     Ok(service)
@@ -828,6 +841,15 @@ mod tests {
         assert_eq!(result["request_id"], "r2");
         assert!(result["data"]["ready"].is_boolean());
         assert_eq!(result["data"].as_object().unwrap().len(), 1);
+
+        let moderators = json!([{"twitch_user_id": "7", "login": "mod", "display_name": "Mod", "extra": 1}, {"login": "without id"}]);
+        cloud.send(Message::text(json!({"type": "notify_cloud_moderators", "moderators": moderators}).to_string())).await.unwrap();
+        // Messages are handled in order: the answer to the next action shows that the list was taken over.
+        cloud.send(Message::text(json!({"type": "action", "request_id": "r3", "method": "status"}).to_string())).await.unwrap();
+        assert_eq!(next(&mut cloud).await["request_id"], "r3");
+        assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": [{"id": "7", "login": "mod", "display_name": "Mod"}]})));
+        publish_moderators(&Value::Null);
+        assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": []})));
 
         cloud.send(Message::Close(None)).await.unwrap();
         let (code, _) = client.await.unwrap();
