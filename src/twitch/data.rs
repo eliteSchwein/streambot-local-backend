@@ -6,7 +6,10 @@ use super::TwitchClient;
 use crate::internal::log;
 use anyhow::Result;
 use serde_json::{json, Map, Value};
-use std::sync::{Mutex, OnceLock};
+use std::{future::Future, sync::{Arc, Mutex, OnceLock}, time::Duration};
+
+/// TS `SchedulerHelper`: EventSub does not publish viewer count changes.
+const LIVE_REFRESH: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 struct Cache {
@@ -155,9 +158,40 @@ pub async fn update_all(client: &TwitchClient) -> Result<()> {
     Ok(())
 }
 
+/// Keeps the stream data (viewer count) current while live, until dropped.
+pub async fn keep_fresh(client: Arc<TwitchClient>) {
+    refresh_while_live(LIVE_REFRESH, || cached_stream().is_some(), || update_stream(&client)).await;
+}
+
+/// A failed refresh is only logged: the session ends when one of its workers returns.
+async fn refresh_while_live<F: Future<Output = Result<Option<Value>>>>(period: Duration, live: impl Fn() -> bool, refresh: impl Fn() -> F) {
+    loop {
+        tokio::time::sleep(period).await;
+        if !live() { continue; }
+        if let Err(error) = refresh().await { log::warn(&format!("twitch live data refresh failed: {error:#}")); }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_stream_is_refreshed_only_while_live_and_failures_do_not_end_it() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+        let (live, calls) = (AtomicBool::new(false), AtomicUsize::new(0));
+        let worker = refresh_while_live(Duration::from_millis(1), || live.load(SeqCst), || async { calls.fetch_add(1, SeqCst); anyhow::bail!("helix is down") });
+        let check = async {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            assert_eq!(calls.load(SeqCst), 0, "offline");
+            live.store(true, SeqCst);
+            while calls.load(SeqCst) < 3 { tokio::time::sleep(Duration::from_millis(1)).await; }
+        };
+        tokio::select! {
+            _ = worker => panic!("the refresh ended"),
+            result = tokio::time::timeout(Duration::from_secs(5), check) => result.expect("refreshed again after a failure"),
+        }
+    }
 
     #[test]
     fn helix_user_maps_to_ts_parse_user() {

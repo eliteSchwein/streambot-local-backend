@@ -241,6 +241,7 @@ pub async fn run(client: std::sync::Arc<TwitchClient>) {
         }
     });
     tasks.spawn(super::user_list::keep_fresh());
+    tasks.spawn(data::keep_fresh(client.clone()));
     if monetized {
         // A completed rewards sync should leave the session running.
         tasks.spawn(async {
