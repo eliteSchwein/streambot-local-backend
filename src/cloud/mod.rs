@@ -48,7 +48,13 @@ struct State {
     last_state: HashMap<String, Value>,
     /// What the cloud has for this socket (the baseline of the deltas).
     last_sent: HashMap<String, Value>,
+    /// Moderators that have the cloud panel open.
+    moderators: Vec<Value>,
+    /// Moderators locked out of the cloud panel until this process restarts.
+    kicked: Vec<Value>,
 }
+
+fn is_listed(list: &[Value], id: &str) -> bool { list.iter().any(|moderator| moderator["id"] == id) }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 static TRANSPORT: OnceLock<Handle> = OnceLock::new();
@@ -571,19 +577,56 @@ fn queue_snapshot(state: &mut State, mut dashboard: Value) {
 
 /// TS `syncModerators`: the cloud decides who may send actions.
 pub fn sync_moderators() {
-    let moderators = crate::twitch::permissions::moderators_for_cloud();
+    let mut moderators = crate::twitch::permissions::moderators_for_cloud();
     // While booting the list is still empty; do not lock the moderators out of the cloud.
     if moderators.is_empty() && !crate::internal::state::is_ready() { return; }
+    {
+        let state = state();
+        moderators.retain(|moderator| !is_listed(&state.kicked, &moderator.twitch_user_id));
+    }
     send(json!({"type": "moderators", "moderators": moderators}));
 }
 
-/// The moderators that have the cloud panel open, for the local panels. Without a cloud nobody has.
+/// Takes over who has the cloud panel open. Without a cloud nobody has.
 fn publish_moderators(moderators: &Value) {
     let text = |moderator: &Value, key: &str| moderator[key].as_str().unwrap_or_default().to_owned();
     let list: Vec<Value> = moderators.as_array().into_iter().flatten()
         .map(|moderator| json!({"id": text(moderator, "twitch_user_id"), "login": text(moderator, "login"), "display_name": text(moderator, "display_name")}))
         .filter(|moderator| moderator["id"] != "").collect();
-    registry::notify("notify_cloud_moderators", json!({"moderators": list}));
+    let mut state = state();
+    state.moderators = list;
+    notify_moderators(&state);
+}
+
+/// Called with the state locked, so the panels get the changes in order.
+fn notify_moderators(state: &State) {
+    registry::notify("notify_cloud_moderators", json!({"moderators": state.moderators, "kicked": state.kicked}));
+}
+
+/// Locks a moderator out of the cloud panel until the next restart, or lets them back in.
+/// The cloud closes the panel of everyone who is missing in the synced moderators.
+fn set_kicked(id: &str, kicked: bool) -> Result<(), String> {
+    {
+        let mut state = state();
+        if !kicked {
+            state.kicked.retain(|moderator| moderator["id"] != id);
+        } else if !is_listed(&state.kicked, id) {
+            let Some(index) = state.moderators.iter().position(|moderator| moderator["id"] == id) else { return Err("this moderator is not connected to the cloud panel".into()) };
+            let moderator = state.moderators.remove(index);
+            state.kicked.push(moderator);
+        }
+        notify_moderators(&state);
+    }
+    log::notice(&format!("cloud moderator {id} {}", if kicked { "kicked until the next restart" } else { "may use the cloud panel again" }));
+    sync_moderators();
+    Ok(())
+}
+
+/// Why a request from the cloud is not run: kicked moderators may not do anything, and nobody may
+/// manage the cloud connection (which includes undoing a kick) or the MCP tokens through the cloud.
+fn refusal(method: &str, requester_id: &str) -> Option<&'static str> {
+    if is_listed(&state().kicked, requester_id) { return Some("you were removed from this panel"); }
+    (method.starts_with("cloud_") || method.starts_with("mcp_")).then_some("not available through the cloud")
 }
 
 // --- incoming ----------------------------------------------------------------------------------------
@@ -611,6 +654,11 @@ fn handle_message(raw: &str, generation: u64) {
     let explicit = pick(&["method"]);
     let method = normalize_method(&section, &action, &explicit);
     if method.is_empty() { return; }
+    if let Some(reason) = refusal(&method, &first_string([requested_by.get("twitch_user_id")])) {
+        log::warn(&format!("cloud API request refused: {method} by {by}: {reason}"));
+        send_action_result(generation, json!({"type": "action_result", "request_id": request_id, "success": false, "error": reason}));
+        return;
+    }
 
     let object = |value: Option<&Value>| value.filter(|v| v.is_object()).cloned();
     let params = object(message.get("params")).or_else(|| object(message.get("payload"))).or_else(|| object(nested.get("params"))).or_else(|| object(nested.get("payload"))).unwrap_or_else(|| json!({}));
@@ -752,6 +800,12 @@ pub fn register_apis() -> Result<(), String> {
     apis::register(FnApi::post("cloud/remove", "cloud_remove", |_| async {
         match remove_registration().await { Ok(result) => result, Err(error) => api_error(error, "failed to remove cloud integration") }
     }))?;
+    apis::register(FnApi::post("cloud/moderators/kick", "cloud_kick_moderator", |data| async move {
+        let id = if data["id"].is_null() { String::new() } else { js::to_string(&data["id"]) };
+        if id.is_empty() { return json!({"error": "moderator id is required"}); }
+        let kicked = data["kicked"].is_null() || js::truthy(&data["kicked"]);
+        match set_kicked(&id, kicked) { Ok(()) => json!({"id": id, "kicked": kicked}), Err(error) => json!({"error": error}) }
+    }))?;
     apis::register(FnApi::post("cloud/toggle", "cloud_toggle", |data| async move {
         let enabled = js::truthy(if data["enabled"].is_null() { &data["enable"] } else { &data["enabled"] });
         match set_enabled(enabled).await { Ok(result) => result, Err(error) => api_error(error, "failed to toggle cloud integration") }
@@ -847,9 +901,33 @@ mod tests {
         // Messages are handled in order: the answer to the next action shows that the list was taken over.
         cloud.send(Message::text(json!({"type": "action", "request_id": "r3", "method": "status"}).to_string())).await.unwrap();
         assert_eq!(next(&mut cloud).await["request_id"], "r3");
-        assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": [{"id": "7", "login": "mod", "display_name": "Mod"}]})));
+        assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": [{"id": "7", "login": "mod", "display_name": "Mod"}], "kicked": []})));
+
+        // Nobody can undo a kick or change the cloud connection through the cloud.
+        cloud.send(Message::text(json!({"type": "action", "request_id": "r4", "action": "cloud_kick_moderator", "payload": {"id": "7", "kicked": false}, "requested_by": {"twitch_user_id": "8"}}).to_string())).await.unwrap();
+        let result = next(&mut cloud).await;
+        assert_eq!((result["success"].clone(), result["error"].clone()), (json!(false), json!("not available through the cloud")));
+
+        assert!(set_kicked("unknown", true).is_err());
+        crate::twitch::permissions::add_moderator_permission("cloud_test_chan", &json!({"userId": "7", "userName": "mod"}));
+        state().open = true;
+        set_kicked("7", true).unwrap();
+        let synced = next(&mut cloud).await;
+        assert_eq!(synced["type"], "moderators");
+        assert!(!synced["moderators"].as_array().unwrap().iter().any(|moderator| moderator["twitch_user_id"] == "7"));
+        assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": [], "kicked": [{"id": "7", "login": "mod", "display_name": "Mod"}]})));
+        cloud.send(Message::text(json!({"type": "action", "request_id": "r5", "method": "status", "requested_by": {"twitch_user_id": "7"}}).to_string())).await.unwrap();
+        let result = next(&mut cloud).await;
+        assert_eq!((result["request_id"].clone(), result["success"].clone()), (json!("r5"), json!(false)));
+
+        // A new list from the cloud does not lift the kick, only letting them back in does.
         publish_moderators(&Value::Null);
-        assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": []})));
+        assert!(is_listed(&state().kicked, "7"));
+        set_kicked("7", false).unwrap();
+        assert_eq!(next(&mut cloud).await["type"], "moderators");
+        assert_eq!(refusal("status", "7"), None);
+        assert!(refusal("mcp_token_create", "7").is_some());
+        assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": [], "kicked": []})));
 
         cloud.send(Message::Close(None)).await.unwrap();
         let (code, _) = client.await.unwrap();

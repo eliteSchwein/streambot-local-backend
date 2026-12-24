@@ -115,7 +115,7 @@ Cava: the feeds start with the first listener (`src/cava.rs`), so the TS music-p
 
 ## Cloud integration (`src/cloud/`, `src/connection.rs`)
 - Registration (PIN flow), enable/disable, reconnect policy (5 s, 5 failures), heartbeat watchdog, snapshot + per-key deltas, `moderators` sync, remote API actions (dispatched through the shared WS API registry, so an action works as soon as its API exists), Ko-fi events, `cloud/*` APIs.
-- Rust only: the cloud sends the moderators that have its panel open (`notify_cloud_moderators`); the local panels get them under the same name, empty while the cloud is disconnected.
+- Rust only: the cloud sends the moderators that have its panel open (`notify_cloud_moderators`); the local panels get them under the same name, empty while the cloud is disconnected. `cloud/moderators/kick` (`{id, kicked}`) leaves a moderator out of the synced `moderators` until the next restart, so the cloud revokes their access. The cloud may not call `cloud_*` or `mcp_*` APIs.
 - `connection.rs` is TS ConnectionHelper (`notify_connection_update`); Twitch and cloud report into it.
 - Cloud transport runs on its own two-worker Tokio pool. The reader and heartbeat watchdog continue independently of the ordered writer. Registry updates and reconnect timers also use this pool. API actions and Ko-fi macros use the main runtime. The cloud dashboard snapshot has every TS section, and `webcam_stream_credentials` goes to the webcam module.
 - REST, WebSocket, and Twitch each have their own two-worker pool. REST and WebSocket connections can run across workers. Twitch retains one ordered EventSub reader while chatter refresh, reward sync, and ordered event dispatch run as separate session tasks.
