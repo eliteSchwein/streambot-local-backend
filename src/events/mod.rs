@@ -94,6 +94,31 @@ pub fn entry(config_name: &str) -> Option<Value> {
 /// TS `notifyEventsUpdate`.
 fn notify_update(index: &Map<String, Value>) { registry::notify("notify_events_update", json!({"events": index})); }
 
+/// The Twitch events that are not registered, since Twitch is not connected or the channel is not monetized.
+pub fn unregistered_twitch_entries() -> Vec<Value> {
+    ENTRIES["twitch"].as_array().into_iter().flatten().filter_map(|source| {
+        let name = source["configName"].as_str()?;
+        if entry(name).is_some() { return None; }
+        let mut entry = create_entry(name, source["simulationFields"].clone());
+        entry["registered"] = json!(false);
+        Some(entry)
+    }).collect()
+}
+
+/// The entry with what its macro and asset say.
+pub async fn with_configuration(mut entry: Value) -> Value {
+    let name = normalize_config_name(entry["configName"].as_str().unwrap_or_default());
+    let macro_config = macros::store::get_or_load(&name).await;
+    let macro_has_tasks = macro_config.as_ref().and_then(|config| config["tasks"].as_array()).is_some_and(|tasks| !tasks.is_empty());
+    let asset_has_content = assets::has_content(&name).await;
+    let asset_config = assets::get(&name).await;
+    entry["macro"] = json!(macro_has_tasks);
+    entry["asset"] = json!(asset_has_content);
+    entry["configured"] = json!(macro_has_tasks || asset_has_content);
+    for key in ["bypass_interaction_queue", "strip_emotes", "strip_urls"] { entry[key] = json!(crate::twitch::events::event_option(macro_config.as_ref(), asset_config.as_ref(), key)); }
+    entry
+}
+
 /// TS `updateConfiguredEventIndex`: which events have a macro or an asset, and their queue and text options.
 pub async fn update_configured_index() -> Map<String, Value> {
     let channels = state().channels.clone();
@@ -101,18 +126,7 @@ pub async fn update_configured_index() -> Map<String, Value> {
     for (channel, list) in channels {
         let mut next = Vec::new();
         for entry in list {
-            let name = normalize_config_name(entry["configName"].as_str().unwrap_or_default());
-            let macro_config = macros::store::get_or_load(&name).await;
-            let macro_has_tasks = macro_config.as_ref().and_then(|config| config["tasks"].as_array()).is_some_and(|tasks| !tasks.is_empty());
-            let asset_has_content = assets::has_content(&name).await;
-            let asset_config = assets::get(&name).await;
-            let option = |option: &str| crate::twitch::events::event_option(macro_config.as_ref(), asset_config.as_ref(), option);
-            let mut next_entry = entry.clone();
-            next_entry["macro"] = json!(macro_has_tasks);
-            next_entry["asset"] = json!(asset_has_content);
-            next_entry["configured"] = json!(macro_has_tasks || asset_has_content);
-            for key in ["bypass_interaction_queue", "strip_emotes", "strip_urls"] { next_entry[key] = json!(option(key)); }
-            next.push(next_entry);
+            next.push(with_configuration(entry).await);
         }
         index.insert(channel, Value::Array(next));
     }

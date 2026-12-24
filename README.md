@@ -22,6 +22,29 @@ Configuration comes from `.env` in the checkout (installed package: `~/.config/s
 
 Redis is the default cache; PostgreSQL (socket, database `streambot`) holds users and money systems and is optional. Without them, set `[cache] backend: file` and the user features stay unavailable.
 
+## MCP server
+
+AI clients such as Claude Code can work with the bot over MCP (Streamable HTTP) at `http://<host>:8110/mcp`. It runs on its own thread, runtime and port (`[server] mcpport`, `0` turns it off); the bot runs on when it fails. Create one token per client in the admin panel under Integrations. A token is shown once, stored as a hash in `integrations.json` and stops working as soon as it is revoked. Its profile can be changed later and applies from the next request; reconnect the client so it loads its new tools. The panel also shows the setup for Claude Code, Codex, Gemini CLI, OpenCode, Cursor and VS Code; for Claude Code it is:
+
+```sh
+claude mcp add --scope user --transport http streambot http://<host>:8110/mcp --header "Authorization: Bearer <token>"
+```
+
+| Profile | Can |
+|---|---|
+| Read only | read macros, auto macros, commands, rewards, assets, overlays, events with their macro and asset, variables, OBS scenes, music, audio, viewers, money systems and the live state, list media, and look for updates |
+| Standard | also create, change, move and delete these files (no whole folders), upload media, set and delete variables, set up and delete events, change and delete viewers and their balances, and save money systems. It can only read audio and music |
+| Full access | also run macros, simulate events, control music and audio, upload and delete songs, save and delete audio presets, delete money systems, send any obs-websocket request and call every bot API except the token management and installing updates |
+
+- Standard cannot run anything itself, but what it writes runs when its event, command, reward or schedule fires.
+- What has no tool of its own is reached with `call_api`. `list_apis` shows the APIs the profile of the token allows; an API that `mcp::access` does not list needs full access.
+- Viewer data (names, notes, balances, transactions) is readable with every profile and goes to the provider of the AI model you use.
+- No profile can install updates through a tool. This is no wall against Full access, which can also write and run macros that call the REST API.
+- Uploads go through a one-time link from the `upload_file` tool (`PUT /upload/<id>` on the MCP port, valid for 10 minutes). Uploads to the REST API of the panel work without a token, so the bot cannot tell that a client made them.
+- Files are returned as they are: every profile can read secrets written into macros, such as webhook URLs.
+- The panel marks what a client read, changed, deleted or ran in the last 10 minutes, on the entry itself, in the navigation and in the top bar. The mark pulses while a client is working on the entry (until its next action, at most 5 seconds after its last read or edit), and an open editor warns when a client changed its file.
+- The connection is plain HTTP and the REST and WebSocket APIs of the panel need no login, so keep all ports inside your own network.
+
 ## Debian package
 
 ```sh

@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn public_config_advertises_the_actual_ports() {
-        let server = ServerConfig { restport: 18105, wsport: 18100 };
+        let server = ServerConfig { restport: 18105, wsport: 18100, mcpport: 18110 };
         let payload = public_config(&server);
         assert_eq!(payload["websocket"]["port"], 18100);
         assert_eq!(payload["webserver"]["port"], 18105);

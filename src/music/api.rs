@@ -107,6 +107,15 @@ async fn add_regular_file(name: &str, received: &Path) -> Result<Value, String> 
     Ok(json!({"added": true, "filename": safe}))
 }
 
+/// Where an upload from elsewhere is written first, and how large it may be.
+pub fn upload_folder() -> (PathBuf, u64) { (super::regular_path().join(".uploads"), MAX_UPLOAD_FILE_BYTES) }
+
+/// Adds a file from `upload_folder` to the music; answers its name as `path`.
+pub async fn add_upload(name: &str, received: &Path) -> Result<Value, String> {
+    let added = add_regular_file(name, received).await?;
+    Ok(json!({"path": added["filename"]}))
+}
+
 struct Received { name: String, path: PathBuf }
 
 /// Streams the allowed files into a scratch folder next to the music (a rename then costs nothing).

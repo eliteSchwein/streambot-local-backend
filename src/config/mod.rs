@@ -70,11 +70,13 @@ impl Default for CacheConfig {
 pub struct ServerConfig {
     pub restport: u16,
     pub wsport: u16,
+    /// The MCP server; 0 turns it off.
+    pub mcpport: u16,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
-        Self { restport: 8105, wsport: 8100 }
+        Self { restport: 8105, wsport: 8100, mcpport: 8110 }
     }
 }
 
@@ -190,6 +192,8 @@ impl Config {
                 match key.as_str() {
                     "restport" => result.server.restport = parsed_port()?,
                     "wsport" => result.server.wsport = parsed_port()?,
+                    "mcpport" if value == "0" => result.server.mcpport = 0,
+                    "mcpport" => result.server.mcpport = parsed_port()?,
                     _ => {}
                 }
             }

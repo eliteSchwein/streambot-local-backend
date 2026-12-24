@@ -39,5 +39,6 @@ pub fn register_all() -> Result<(), String> {
     crate::overlay::style::register_apis()?;
     crate::overlay::fonts::register_apis()?;
     crate::giveaway::register_apis()?;
+    crate::mcp::register_apis()?;
     Ok(())
 }

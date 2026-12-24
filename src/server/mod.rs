@@ -20,7 +20,7 @@ pub struct ServerService {
     exits: mpsc::UnboundedReceiver<(&'static str, io::Result<()>)>,
 }
 
-fn run_server<F>(role: &'static str, future: F, mut shutdown: oneshot::Receiver<()>) -> io::Result<()>
+pub(crate) fn run_server<F>(role: &'static str, future: F, mut shutdown: oneshot::Receiver<()>) -> io::Result<()>
 where F: Future<Output=io::Result<()>> {
     let runtime = crate::internal::runtime::network_pool(role)?;
     runtime.block_on(async move {

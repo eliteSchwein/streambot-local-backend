@@ -9,14 +9,16 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 
 def available_ports():
-    with socket.socket() as rest, socket.socket() as websocket:
-        rest.bind(("127.0.0.1", 0))
-        websocket.bind(("127.0.0.1", 0))
-        return rest.getsockname()[1], websocket.getsockname()[1]
+    with socket.socket() as rest, socket.socket() as websocket, socket.socket() as mcp:
+        sockets = (rest, websocket, mcp)
+        for item in sockets:
+            item.bind(("127.0.0.1", 0))
+        return [item.getsockname()[1] for item in sockets]
 
 
 def check_status(process, port):
@@ -36,14 +38,31 @@ def check_status(process, port):
     raise RuntimeError("Backend did not serve status on its configured port")
 
 
+def check_mcp_needs_token(port):
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            urlopen(f"http://127.0.0.1:{port}/mcp", data=b"{}", timeout=1)
+        except HTTPError as error:
+            if error.code == 401:
+                return
+            raise RuntimeError(f"MCP answered {error.code} without a token") from error
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
+            continue
+        raise RuntimeError("MCP server accepted a request without a token")
+
+
 def main(executable):
     with tempfile.TemporaryDirectory(prefix="streambot-smoke-") as directory:
         directory = Path(directory)
-        rest, websocket = available_ports()
+        rest, websocket, mcp = available_ports()
         config = directory / "backend.env"
         config.write_text(
             f"[cache]\nbackend: file\nfile_path: {directory / 'cache.json'}\n"
-            f"[server]\nrestport: {rest}\nwsport: {websocket}\n"
+            f"[server]\nrestport: {rest}\nwsport: {websocket}\nmcpport: {mcp}\n"
         )
         log_path = directory / "backend.log"
         with log_path.open("w") as log:
@@ -56,6 +75,7 @@ def main(executable):
             )
             try:
                 check_status(process, rest)
+                check_mcp_needs_token(mcp)
             except Exception:
                 print(log_path.read_text(), file=sys.stderr)
                 raise

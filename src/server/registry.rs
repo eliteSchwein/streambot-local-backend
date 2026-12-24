@@ -62,6 +62,7 @@ pub const STATEFUL: &[&str] = &[
     "notify_twitch_connection",
     "notify_startup_update",
     "notify_cloud_moderators",
+    "notify_mcp_activity",
 ];
 
 /// TS `validEndpoints`: what `register_endpoints ["all"]` expands to (together with
@@ -139,6 +140,7 @@ pub const KNOWN: &[&str] = &[
     "notify_users_changed",
     "notify_startup_update",
     "notify_cloud_moderators",
+    "notify_mcp_activity",
 ];
 
 #[derive(Clone, Debug)]

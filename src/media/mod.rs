@@ -218,6 +218,16 @@ async fn store_uploads(files: &[Received], target_path: &str) -> Result<Vec<Stri
 /// Uploads are written next to the library, not into `/tmp` (too small on a Raspberry Pi), so the final move is a rename.
 fn upload_scratch() -> PathBuf { compressed_root().join(".uploads") }
 
+/// Where an upload from elsewhere is written first, and how large it may be.
+pub fn upload_folder() -> (PathBuf, u64) { (upload_scratch(), MAX_UPLOAD_FILE_BYTES) }
+
+/// Moves a file from `upload_folder` to `path` in the library; returns its relative path.
+pub async fn add_upload(path: &str, received: &Path) -> Result<String> {
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let added = store_uploads(&[Received { name: name.to_owned(), path: received.to_owned() }], folder).await?;
+    added.into_iter().next().ok_or_else(|| anyhow!("invalid file name"))
+}
+
 async fn receive_uploads(mut multipart: Multipart) -> Result<(Vec<Received>, String)> {
     use tokio::io::AsyncWriteExt;
     let scratch = upload_scratch();

@@ -3,6 +3,7 @@ mod cache;
 pub mod abstracts;
 pub mod config;
 mod server;
+mod mcp;
 mod twitch;
 mod system;
 mod locale;
@@ -98,6 +99,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
 
     let cloud = cloud::init()?;
     let mut servers = server::init(config)?;
+    let mcp = mcp::start(config.server.mcpport);
 
     obs::init();
     integrations::emit_update().await;
@@ -291,6 +293,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     cloud.shutdown().await?;
     ollama::shutdown().await;
     twitch.shutdown().await?;
+    if let Some(mcp) = mcp { mcp.shutdown().await; }
     servers.shutdown().await?;
     Ok(())
 }

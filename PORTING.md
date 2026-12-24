@@ -25,6 +25,7 @@ Target: this crate. This file is the contract every ported module follows.
 | Variables | `variables::{get, set, delete, cached}` |
 | Run something as an interaction (TS `enqueueInteraction`) | `interactions::enqueue(Options { uuid, name, source, estimated_duration, execute })`; `begin_work`/`end_work`/`mark_alert_started` for alerts/TTS |
 | Twitch event → macro (TS `triggerConfiguredEvent`) | `twitch::events::trigger_configured_event(config_name, variables, interaction_name)`; add an `Event` to `EVENTS` (+ a handler) to subscribe to a new EventSub type |
+| MCP tool (Rust only) | an entry in `TOOLS` with its profile and an arm in `run` (`mcp::tools`); it calls the registered API. A new API needs full access until `mcp::access` lists it for a lower profile. `mcp::uploads` takes files over one-time links. `mcp::activity` shows the calls of the last 10 minutes in the panel (`notify_mcp_activity`: names and paths only; `active` until the next call of the client, at most 5 seconds after a read or edit) |
 | Paths | `config::file::config_root()` = `~/.config/streambot` |
 | Errors | `anyhow::Result` inside modules; APIs turn errors into `api_error` |
 
