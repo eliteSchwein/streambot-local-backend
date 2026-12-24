@@ -340,6 +340,7 @@ pub async fn delete(input: &str) -> Result<Value> {
     }).await?;
     load().await;
     emit_update().await;
+    crate::events::spawn_update();
     Ok(json!({"path": relative}))
 }
 

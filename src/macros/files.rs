@@ -63,6 +63,7 @@ pub async fn delete(input: &str) -> Result<Value> {
     let target = path.clone();
     blocking(move || if target.is_dir() { Ok(std::fs::remove_dir_all(&target)?) } else { Ok(std::fs::remove_file(&target)?) }).await?;
     reload().await;
+    crate::events::spawn_update();
     Ok(json!({"path": folder().relative(&path)}))
 }
 
@@ -71,6 +72,7 @@ pub async fn move_path(source: &str, target: &str) -> Result<Value> {
     let (from, _) = blocking(move || folder().rename(&from_input, &to_input)).await?;
     forget(from).await;
     reload().await;
+    crate::events::spawn_update();
     Ok(json!({"source": folder().normalize(source)?, "target": folder().normalize(target)?}))
 }
 
