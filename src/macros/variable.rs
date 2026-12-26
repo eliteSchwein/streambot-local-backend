@@ -1,7 +1,7 @@
 //! `channel: variable` (TS VariableMacroTask): get/set persistent variables and `local_set`,
 //! which evaluates an expression into the macro's own variables.
 use super::{js, template};
-use crate::{abstracts::macro_task::{MacroTask, TaskFuture, Variables}, internal::log};
+use crate::{abstracts::macro_task::{MacroTask, TaskFuture, Variables}, database::interaction_log, internal::log};
 use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -280,7 +280,11 @@ impl MacroTask for VariableMacroTask {
                 "set" => {
                     let Some(value) = data.get("value") else { log::warn("variable set requires value"); return Ok(()); };
                     let to_file = data.get("to_file") == Some(&Value::Bool(true)) || data.get("toFile") == Some(&Value::Bool(true));
-                    crate::variables::set(&key, value.clone(), to_file).await?;
+                    let change = crate::variables::set(&key, value.clone(), to_file);
+                    match interaction_log::interaction_of(variables) {
+                        Some(interaction) => interaction_log::track_variable(&key, "", Some(interaction), change).await?,
+                        None => change.await?,
+                    }
                     log::regular(&format!("variable set {key}={value}"));
                     variables.set(key, value.clone());
                 }

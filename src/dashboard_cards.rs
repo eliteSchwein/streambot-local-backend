@@ -2,6 +2,7 @@
 //! controls. A control stores its value in a bot variable, so overlays and macros see it and it
 //! survives a restart, and can run a macro. Cards contain no code.
 use crate::{
+    database::interaction_log::track_variable,
     abstracts::api::{api_error, FnApi},
     config::managed::{normalize_path, write_atomic, Folder, Spec},
     internal::log,
@@ -261,10 +262,13 @@ async fn run(card: &str, control: &str, value: &Value) -> Result<Value> {
     if let Some(macro_name) = &control.macro_name && macros::store::get_or_load(macro_name).await.is_none() {
         bail!("macro not found: {macro_name:?}");
     }
-    if let Some(variable) = &control.variable { variables::set(variable, value.clone(), true).await?; }
+    let event_uuid = format!("dashboard_card_{}", uuid::Uuid::new_v4());
+    if let Some(variable) = &control.variable {
+        track_variable(variable, &format!("dashboard card: {name}"), Some(event_uuid.clone()), variables::set(variable, value.clone(), true)).await?;
+    }
     if let Some(macro_name) = &control.macro_name {
         let mut arguments = Map::new();
-        arguments.insert("eventUuid".into(), json!(format!("dashboard_card_{}", uuid::Uuid::new_v4())));
+        arguments.insert("eventUuid".into(), json!(event_uuid));
         arguments.insert("card".into(), json!(name));
         arguments.insert("control".into(), json!(control.id));
         arguments.insert("value".into(), value.clone());

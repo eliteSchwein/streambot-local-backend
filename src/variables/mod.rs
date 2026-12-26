@@ -2,7 +2,7 @@
 //!
 //! Values live in memory and in the cache under `variable:<key>`; persistent
 //! ("static") variables are additionally stored in streambot-static-variables.json.
-use crate::{abstracts::api::{api_error, FnApi}, cache::try_get_cache, config::file::config_root, internal::log, server::{apis::register, registry}};
+use crate::{abstracts::api::{api_error, FnApi}, cache::try_get_cache, config::file::config_root, database::interaction_log::track_variable, internal::log, server::{apis::register, registry}};
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeSet, path::PathBuf, sync::{OnceLock, RwLock}};
 use tokio::sync::Mutex;
@@ -143,7 +143,7 @@ pub fn register_apis() -> Result<(), String> {
         let Some(key) = key_of(&data) else { return api_error("variable key missing") };
         let Some(value) = data.get("value").cloned() else { return api_error("variable value missing") };
         let to_file = flag(&data, "to_file", "toFile");
-        match set(&key, value.clone(), to_file).await {
+        match track_variable(&key, "admin panel", None, set(&key, value.clone(), to_file)).await {
             Ok(()) => json!({"key": key, "value": value, "to_file": to_file}),
             Err(error) => api_error(error),
         }
@@ -153,7 +153,7 @@ pub fn register_apis() -> Result<(), String> {
         // TS used `!!data.fromFile` here (any truthy value).
         let from_file = data.get("fromFile").is_some_and(|v| !matches!(v, Value::Null | Value::Bool(false)))
             || flag(&data, "from_file", "fromFile");
-        match delete(&key, from_file).await {
+        match track_variable(&key, "admin panel", None, delete(&key, from_file)).await {
             Ok(()) => json!({"success": true, "key": key}),
             Err(error) => api_error(error),
         }

@@ -1,13 +1,16 @@
-//! The interaction log: what ran for whom, the money it moved, and taking such a change back.
+//! The interaction log: what ran for whom, the money it moved and the variables it changed, and taking
+//! a money change back.
 //! Chat message and watch time rewards are not in it, they are never stored as transactions.
 use super::{currencies, events, notify, query, rows_json, users::UserIdentity, Client};
-use crate::{abstracts::api::FnApi, interactions::queue::Interaction, internal::{log, runtime}, macros::js, server::{apis::register, registry}};
+use crate::{abstracts::{api::FnApi, macro_task::Variables}, interactions::queue::Interaction, internal::{log, runtime}, macros::js, server::{apis::register, registry}, variables};
 use anyhow::{bail, Result};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, future::Future};
 
-/// Older interactions are forgotten; their money changes stay.
+/// Older interactions and variable changes are forgotten; money changes stay.
 const KEEP_DAYS: i32 = 90;
+/// Longer values are cut in the log.
+const MAX_VALUE: usize = 2_000;
 
 // ---- what caused a money change -------------------------------------------------------------
 
@@ -57,34 +60,71 @@ async fn store(interaction: &Interaction) -> Result<()> {
     Ok(())
 }
 
+/// Runs `change`, which sets or deletes the variable `key`, and logs what became of it. Automatic writes
+/// (auto macros, poll results) do not come through here: they would bury everything else.
+pub async fn track_variable(key: &str, reason: &str, interaction: Option<String>, change: impl Future<Output = Result<()>>) -> Result<()> {
+    if !super::is_ready() { return change.await; }
+    let old = variables::get(key).await;
+    change.await?;
+    let new = variables::get(key).await;
+    if old == new { return Ok(()); }
+    let (key, reason, created_at) = (key.to_owned(), reason.to_owned(), chrono::Utc::now());
+    runtime::spawn(async move {
+        let stored: Result<()> = async {
+            let client = super::connection().await?;
+            client.execute("INSERT INTO variable_changes (key, old_value, new_value, reason, interaction_uuid, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
+                &[&key, &old.map(shortened), &new.map(shortened), &reason, &interaction, &created_at]).await?;
+            client.execute("DELETE FROM variable_changes WHERE created_at < now() - make_interval(days => $1)", &[&KEEP_DAYS]).await?;
+            Ok(())
+        }.await;
+        match stored {
+            Ok(()) => registry::notify("notify_interaction_log_update", json!({"uuid": interaction})),
+            Err(error) => log::warn(&format!("logging the change of variable {key} failed: {}", super::error_message(&error))),
+        }
+    });
+    Ok(())
+}
+
+fn shortened(value: Value) -> Value {
+    let text = js::to_string(&value);
+    let text = if value.is_object() || value.is_array() { value.to_string() } else { text };
+    if text.chars().count() <= MAX_VALUE { return value; }
+    json!(format!("{}…", text.chars().take(MAX_VALUE).collect::<String>()))
+}
+
 // ---- reading --------------------------------------------------------------------------------
 
 /// Changes of one interaction or transfer are one entry; any other change is its own. A revert has the
 /// interaction and transfer of the change it takes back, so it lands in the same entry.
 const ENTRY_KEY: &str = "COALESCE(t.interaction_uuid, t.transfer_id, 'transaction_' || COALESCE(t.reverts, t.id))";
+const VARIABLE_KEY: &str = "COALESCE(v.interaction_uuid, 'variable_' || v.id)";
 
-/// Newest first: `{entries: [{key, name, source, state, ..., transactions}], more}`. A money change without
-/// a stored interaction (admin panel, Twitch reward, ...) is an entry with the source `money`.
+/// Newest first: `{entries: [{key, name, source, state, ..., transactions, variables}], more}`. Changes without
+/// a stored interaction (admin panel, Twitch reward, ...) are an entry with the source `money` or `variable`.
 pub async fn list(data: &Value) -> Result<Value> {
     let number = |key: &str, fallback: i64| data[key].as_f64().map_or(fallback, |number| number as i64);
     let (limit, offset) = (number("limit", 25).clamp(1, 100), number("offset", 0).max(0));
     let search = data["search"].as_str().unwrap_or_default().trim().to_lowercase();
-    let only_money = data.get("only_money").is_some_and(js::truthy);
+    let flag = |key: &str| data.get(key).is_some_and(js::truthy);
+    let (only_money, only_variables) = (flag("only_money"), flag("only_variables"));
     let mut entries = query(&format!("
         WITH changes AS (
-            SELECT {ENTRY_KEY} AS key, t.created_at, lower(t.reason || ' ' || u.login || ' ' || u.display_name) AS text
+            SELECT {ENTRY_KEY} AS key, t.created_at, lower(t.reason || ' ' || u.login || ' ' || u.display_name) AS text, true AS money
             FROM currency_transactions t JOIN users u ON u.id = t.user_id
+            UNION ALL
+            SELECT {VARIABLE_KEY}, v.created_at, lower(v.key || ' ' || v.reason), false FROM variable_changes v
         ), entries AS (
             SELECT uuid AS key, name, source, state, user_id, user_name, error, created_at, finished_at FROM interaction_log
             UNION ALL
-            SELECT key, '', 'money', 'finished', NULL, '', NULL, min(created_at), NULL FROM changes
+            SELECT key, '', CASE WHEN bool_or(money) THEN 'money' ELSE 'variable' END, 'finished', NULL, '', NULL, min(created_at), NULL FROM changes
             WHERE key NOT IN (SELECT uuid FROM interaction_log) GROUP BY key
         )
         SELECT * FROM entries
-        WHERE (NOT $1 OR key IN (SELECT key FROM changes))
+        WHERE (NOT $1 OR key IN (SELECT key FROM changes WHERE money))
+          AND (NOT $5 OR key IN (SELECT key FROM changes WHERE NOT money))
           AND ($2 = '' OR strpos(lower(name || ' ' || user_name), $2) > 0 OR key IN (SELECT key FROM changes WHERE strpos(text, $2) > 0))
         ORDER BY created_at DESC, key DESC
-        LIMIT $3 OFFSET $4"), &[&only_money, &search, &(limit + 1), &offset]).await?;
+        LIMIT $3 OFFSET $4"), &[&only_money, &search, &(limit + 1), &offset, &only_variables]).await?;
     let more = entries.len() as i64 > limit;
     entries.truncate(limit as usize);
 
@@ -102,7 +142,17 @@ pub async fn list(data: &Value) -> Result<Value> {
         let key = change.as_object_mut().and_then(|change| change.shift_remove("key")).unwrap_or_default();
         changes.entry(js::to_string(&key)).or_default().push(change);
     }
-    for (entry, key) in entries.iter_mut().zip(&keys) { entry["transactions"] = json!(changes.remove(key).unwrap_or_default()); }
+    let mut variables: HashMap<String, Vec<Value>> = HashMap::new();
+    for mut change in query(&format!("
+        SELECT {VARIABLE_KEY} AS entry, v.id, v.key, v.old_value, v.new_value, v.reason, v.created_at
+        FROM variable_changes v WHERE {VARIABLE_KEY} = ANY($1) ORDER BY v.created_at, v.id"), &[&keys]).await? {
+        let entry = change.as_object_mut().and_then(|change| change.shift_remove("entry")).unwrap_or_default();
+        variables.entry(js::to_string(&entry)).or_default().push(change);
+    }
+    for (entry, key) in entries.iter_mut().zip(&keys) {
+        entry["transactions"] = json!(changes.remove(key).unwrap_or_default());
+        entry["variables"] = json!(variables.remove(key).unwrap_or_default());
+    }
     Ok(json!({"entries": entries, "more": more}))
 }
 
@@ -181,6 +231,11 @@ pub async fn revert(id: i64, partial: bool) -> Result<Value> {
 
 fn name_of(user: &UserIdentity) -> &str { [&user.display_name, &user.login, &user.id].into_iter().find(|name| !name.is_empty()).map_or("", String::as_str) }
 
+/// The interaction (or other cause) a macro runs for; auto macros have none.
+pub fn interaction_of(variables: &Variables) -> Option<String> {
+    ["interactionUuid", "eventUuid"].iter().find_map(|key| variables.get(key).filter(|uuid| !uuid.is_null())).map(|uuid| js::to_string(&uuid)).filter(|uuid| !uuid.is_empty())
+}
+
 /// Who started an event, from its macro variables: `user...`, of the event or of the channel point.
 pub fn user_of(variables: &Map<String, Value>) -> Option<UserIdentity> {
     let read = |object: &Map<String, Value>| {
@@ -228,6 +283,21 @@ mod tests {
             as_transfer(async { assert!(cause().interaction.is_some() && cause().transfer.is_some()); }).await;
             assert!(cause().transfer.is_none());
         }).await;
+    }
+
+    #[test]
+    fn long_values_are_cut() {
+        assert_eq!(shortened(json!({"a": 1})), json!({"a": 1}));
+        let text = shortened(json!(["x".repeat(MAX_VALUE)]));
+        assert!(text.as_str().is_some_and(|text| text.chars().count() == MAX_VALUE + 1 && text.starts_with("[\"x")));
+    }
+
+    #[tokio::test]
+    async fn without_a_database_the_variable_still_changes() {
+        let mut ran = false;
+        track_variable("log_test", "", None, async { ran = true; Ok(()) }).await.unwrap();
+        assert!(ran);
+        assert!(track_variable("log_test", "", None, async { bail!("no") }).await.is_err());
     }
 
     #[test]

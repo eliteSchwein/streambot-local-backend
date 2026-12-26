@@ -12,9 +12,9 @@ pub const RESTORE_KEY: &str = "postgres_database";
 
 const FORMAT: &str = "streambot-database";
 /// Insert order respects the foreign keys.
-const TABLES: [&str; 6] = ["users", "currencies", "user_assets", "balances", "currency_transactions", "interaction_log"];
+const TABLES: [&str; 7] = ["users", "currencies", "user_assets", "balances", "currency_transactions", "interaction_log", "variable_changes"];
 /// Tables with a SERIAL id whose sequence must continue after the restored ids.
-const SERIAL_TABLES: [&str; 4] = ["currencies", "user_assets", "currency_transactions", "interaction_log"];
+const SERIAL_TABLES: [&str; 5] = ["currencies", "user_assets", "currency_transactions", "interaction_log", "variable_changes"];
 const INSERT_CHUNK: usize = 1_000;
 
 /// Full export.

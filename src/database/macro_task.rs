@@ -21,8 +21,7 @@ impl MacroTask for CurrencyTask {
             // A macro started by a currency event must not start currency events again,
             // otherwise "on change -> add currency" would loop forever.
             let from_currency_event = variables.get("currencyEvent") == Some(json!(true)) || variables.get("event").is_some_and(|event| event["currencyEvent"] == json!(true));
-            let interaction = ["interactionUuid", "eventUuid"].iter().find_map(|key| text(variables.get(key).as_ref())).filter(|uuid| !uuid.is_empty());
-            interaction_log::caused_by(interaction, async {
+            interaction_log::caused_by(interaction_log::interaction_of(variables), async {
                 if from_currency_event { events::without_currency_events(execute(method, &data, variables)).await } else { execute(method, &data, variables).await };
             }).await;
             Ok(())

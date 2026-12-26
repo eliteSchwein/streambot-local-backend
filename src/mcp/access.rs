@@ -14,7 +14,7 @@ const APIS: &[(&str, Profile, &str)] = &[
     ("currencies_list", ReadOnly, ""), ("currencies_top", ReadOnly, "currency, limit"),
     ("variables_list", ReadOnly, ""), ("variables_get", ReadOnly, "key"),
     ("music_status", ReadOnly, ""), ("music_playlist", ReadOnly, "search, show_all"), ("music_song_requests", ReadOnly, ""),
-    ("events_list", ReadOnly, ""), ("interaction_list", ReadOnly, ""), ("interaction_log", ReadOnly, "search, only_money, limit, offset"), ("obs_scenes", ReadOnly, ""),
+    ("events_list", ReadOnly, ""), ("interaction_list", ReadOnly, ""), ("interaction_log", ReadOnly, "search, only_money, only_variables, limit, offset"), ("obs_scenes", ReadOnly, ""),
     ("channel_points", ReadOnly, ""), ("rotating_scene_status", ReadOnly, ""), ("macro_template_variables", ReadOnly, "context, name"),
     ("category_library_list", ReadOnly, ""), ("category_library_get", ReadOnly, "id"),
     ("overlay_custom_style_list", ReadOnly, ""), ("overlay_custom_style_get", ReadOnly, "path"), ("overlay_fonts_list", ReadOnly, ""),

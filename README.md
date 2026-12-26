@@ -88,12 +88,13 @@ controls:
 
 ## Interaction log
 
-The page "Log" of the admin panel shows the commands, events, channel points and API calls that ran, who started them, and the money changes they made. It needs the PostgreSQL database. Interactions are kept for 90 days, money changes stay. Money changes without an interaction (admin panel, Twitch rewards, chat transfers) are listed on their own; chat message and watch time rewards are never stored, so they are not listed.
+The page "Log" of the admin panel shows the commands, events, channel points and API calls that ran, who started them, and the money and variables they changed. It needs the PostgreSQL database. Interactions and variable changes are kept for 90 days, money changes stay. Money changes without an interaction (admin panel, Twitch rewards, chat transfers) are listed on their own; chat message and watch time rewards are never stored, so they are not listed.
 
+- Variable changes are logged with the old and new value when an interaction, a dashboard card, the admin panel or an API client makes them. Changes by auto macros and poll results are not logged.
 - Reverting a money change books the opposite amount, so everything that happened since stays. It works once per change, and a transfer is always reverted on both sides.
 - When the user has already spent the money, the revert is refused unless `partial` is set. Then it takes what is left, and the sender of a transfer gets only that back.
 - A revert fires `event_currency_changed` like any other balance change.
-- APIs: `interaction_log` (`search`, `only_money`, `limit`, `offset`) and `interaction_log_revert` (`id`, `partial`). MCP clients reach them through `call_api`: reading needs the profile Read only, reverting Standard. Neither is available through the cloud.
+- APIs: `interaction_log` (`search`, `only_money`, `only_variables`, `limit`, `offset`) and `interaction_log_revert` (`id`, `partial`). MCP clients reach them through `call_api`: reading needs the profile Read only, reverting Standard. Neither is available through the cloud.
 
 ## Debian package
 

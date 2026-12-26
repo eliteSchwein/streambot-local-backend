@@ -128,6 +128,23 @@ pub const MIGRATIONS: &[Migration] = &[
             FROM pairs WHERE t.id IN (pairs.sent, pairs.received);
         "#,
     },
+    Migration {
+        version: 4,
+        name: "variable changes in the interaction log",
+        sql: r#"
+            CREATE TABLE variable_changes (
+                id BIGSERIAL PRIMARY KEY,
+                key TEXT NOT NULL,
+                old_value JSONB,                           -- NULL = did not exist
+                new_value JSONB,                           -- NULL = deleted
+                reason TEXT NOT NULL DEFAULT '',
+                interaction_uuid TEXT,
+                created_at TIMESTAMPTZ NOT NULL
+            );
+
+            CREATE INDEX variable_changes_created_idx ON variable_changes (created_at DESC);
+        "#,
+    },
 ];
 
 pub fn latest_version() -> i32 { MIGRATIONS.iter().map(|migration| migration.version).max().unwrap_or(0) }
