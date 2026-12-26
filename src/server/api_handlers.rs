@@ -33,6 +33,7 @@ pub fn register_all() -> Result<(), String> {
     crate::webcam::register_apis()?;
     crate::ollama::register_apis()?;
     crate::rotating_scene::register_apis()?;
+    crate::dashboard_cards::register_apis()?;
     crate::led::register_apis()?;
     crate::yolobox::api::register_apis()?;
     crate::system::speedtest::register_apis()?;

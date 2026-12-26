@@ -623,10 +623,11 @@ fn set_kicked(id: &str, kicked: bool) -> Result<(), String> {
 }
 
 /// Why a request from the cloud is not run: kicked moderators may not do anything, and nobody may
-/// manage the cloud connection (which includes undoing a kick) or the MCP tokens through the cloud.
+/// manage the cloud connection (which includes undoing a kick), the MCP tokens or the dashboard cards
+/// (they are only for the owner, and the cloud does not tell who that is) through the cloud.
 fn refusal(method: &str, requester_id: &str) -> Option<&'static str> {
     if is_listed(&state().kicked, requester_id) { return Some("you were removed from this panel"); }
-    (method.starts_with("cloud_") || method.starts_with("mcp_")).then_some("not available through the cloud")
+    ["cloud_", "mcp_", "dashboard_card_"].iter().any(|prefix| method.starts_with(prefix)).then_some("not available through the cloud")
 }
 
 // --- incoming ----------------------------------------------------------------------------------------
@@ -927,6 +928,7 @@ mod tests {
         assert_eq!(next(&mut cloud).await["type"], "moderators");
         assert_eq!(refusal("status", "7"), None);
         assert!(refusal("mcp_token_create", "7").is_some());
+        for method in ["run", "save", "delete", "cards"] { assert!(refusal(&normalize_method("macros", &format!("Dashboard_Card_{method}"), ""), "7").is_some(), "{method}"); }
         assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": [], "kicked": []})));
 
         cloud.send(Message::Close(None)).await.unwrap();

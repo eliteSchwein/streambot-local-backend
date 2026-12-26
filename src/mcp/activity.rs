@@ -35,6 +35,9 @@ fn describe(tool: &str, changes: bool, arguments: &Map<String, Value>) -> Value 
         "delete_variable" => json!({"action": "delete", "kind": "variable", "path": text("key")}),
         "set_variable" => json!({"action": "change", "kind": "variable", "path": text("key")}),
         "run_macro" => json!({"action": "run", "kind": "macro", "path": text("macro")}),
+        "list_dashboard_cards" => json!({"action": "read", "kind": "dashboard_card"}),
+        "save_dashboard_card" => json!({"action": "change", "kind": "dashboard_card", "path": text("path").or(arguments.get("card").and_then(|card| card["name"].as_str()))}),
+        "use_dashboard_card" => json!({"action": "run", "kind": "dashboard_card", "path": text("card"), "detail": text("control")}),
         "get_state" => json!({"action": "read", "kind": text("area").and_then(area), "detail": text("area")}),
         "get_music" => json!({"action": "read", "kind": "music"}),
         "control_music" => json!({"action": "run", "kind": "music", "detail": text("action")}),
@@ -84,6 +87,7 @@ fn area(name: &str) -> Option<&'static str> {
 fn describe_api(method: &str, params: &Value) -> Value {
     if method == "trigger_macro" { return json!({"action": "run", "kind": "macro", "path": params["macro"].as_str()}); }
     if method == "events_simulate" { return json!({"action": "run", "kind": "events", "path": params["configName"].as_str().or(params["name"].as_str())}); }
+    if method == "dashboard_card_run" { return json!({"action": "run", "kind": "dashboard_card", "path": params["card"].as_str()}); }
     if method == "toggle_auto_macro" { return json!({"action": "change", "kind": "auto_macro", "path": params["name"].as_str()}); }
     let path = ["target", "path", "file", "filename", "name", "key", "id"].iter().find_map(|key| params[*key].as_str());
     let kinds = super::tools::KINDS.iter().copied().chain(["variables"]);
@@ -92,9 +96,9 @@ fn describe_api(method: &str, params: &Value) -> Value {
         return json!({"action": action, "kind": area(method), "path": path.filter(|_| action != "run")});
     };
     let action = match operation {
-        "read" | "list" | "get" | "exists" | "metadata" | "template_variables" => "read",
+        "read" | "list" | "cards" | "get" | "exists" | "metadata" | "template_variables" => "read",
         "delete" => "delete",
-        "edit" | "set" | "move" | "toggle" | "create_folder" | "compress" | "delete_compressed" => "change",
+        "edit" | "save" | "set" | "move" | "toggle" | "create_folder" | "compress" | "delete_compressed" => "change",
         _ => return json!({"action": "run", "kind": kind}),
     };
     json!({"action": action, "kind": if kind == "variables" { "variable" } else { kind }, "path": path})
@@ -207,6 +211,9 @@ mod tests {
         assert_eq!(call("channel_points_edit", json!({"path": "a.yaml", "content": "x"})), json!({"action": "change", "kind": "channel_points", "path": "a.yaml", "detail": "channel_points_edit"}));
         assert_eq!(call("auto_macro_move", json!({"source": "a", "target": "b"}))["path"], "b");
         assert_eq!(call("trigger_macro", json!({"macro": "m"})), json!({"action": "run", "kind": "macro", "path": "m", "detail": "trigger_macro"}));
+        assert_eq!(call("dashboard_card_save", json!({"path": "a.yaml"})), json!({"action": "change", "kind": "dashboard_card", "path": "a.yaml", "detail": "dashboard_card_save"}));
+        assert_eq!((&call("dashboard_card_run", json!({"card": "a.yaml"}))["path"], &call("dashboard_card_cards", json!({}))["action"]), (&json!("a.yaml"), &json!("read")));
+        assert_eq!(tool("save_dashboard_card", json!({"card": {"name": "New"}})), json!({"action": "change", "kind": "dashboard_card", "path": "New"}));
         assert_eq!(call("set_volume", json!({"path": "x"})), json!({"action": "run", "detail": "set_volume"}));
         assert_eq!(call("media_delete", json!({"path": "a.png"})), json!({"action": "delete", "kind": "media", "path": "a.png", "detail": "media_delete"}));
         assert_eq!(call("media_create_folder", json!({"path": "", "name": "x"}))["action"], "change");

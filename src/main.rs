@@ -24,6 +24,7 @@ mod tts;
 mod led;
 mod ollama;
 mod rotating_scene;
+mod dashboard_cards;
 mod update;
 mod webcam;
 mod yolobox;
@@ -146,7 +147,9 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     led::neopixel::register_task();
     yolobox::macro_task::register_task();
     music::init();
+    dashboard_cards::load();
     reload::register("macros", || Box::pin(macros::store::load()));
+    reload::register("dashboard cards", || Box::pin(async { dashboard_cards::load(); }));
     reload::register("game info", || Box::pin(async { overlay::theme::fetch().await; overlay::theme::push(); }));
     reload::register("obs", || Box::pin(obs::connect()));
     reload::register("obs browsers", || Box::pin(obs::reload_default_browsers()));

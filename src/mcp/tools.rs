@@ -12,10 +12,10 @@ type Arguments = Map<String, Value>;
 const TIMEOUT: Duration = Duration::from_secs(50);
 
 /// The folders with text files, named like the prefix of their APIs.
-const TEXT_KINDS: &[&str] = &["macro", "auto_macro", "commands", "channel_points", "rotating_scene", "assets", "overlay"];
+const TEXT_KINDS: &[&str] = &["macro", "auto_macro", "commands", "channel_points", "rotating_scene", "dashboard_card", "assets", "overlay"];
 /// All folders whose APIs share the operations `list`, `move` and `delete`.
-pub const KINDS: &[&str] = &["macro", "auto_macro", "commands", "channel_points", "rotating_scene", "assets", "overlay", "media"];
-const LISTED_KINDS: &[&str] = &["macro", "auto_macro", "commands", "channel_points", "rotating_scene", "assets", "overlay", "media", "music"];
+pub const KINDS: &[&str] = &["macro", "auto_macro", "commands", "channel_points", "rotating_scene", "dashboard_card", "assets", "overlay", "media"];
+const LISTED_KINDS: &[&str] = &["macro", "auto_macro", "commands", "channel_points", "rotating_scene", "dashboard_card", "assets", "overlay", "media", "music"];
 
 const MUSIC_ACTIONS: &[&str] = &["play", "pause", "toggle_pause", "next", "back", "play_song", "volume", "shuffle", "loop", "loop_file"];
 /// `(action, API, parameters it needs)`
@@ -47,11 +47,26 @@ fn boolean(description: &str) -> Value { json!({"type": "boolean", "description"
 fn number(description: &str) -> Value { json!({"type": "number", "description": description}) }
 fn object(description: &str) -> Value { json!({"type": "object", "description": description}) }
 fn one_of(values: &[&str], description: &str) -> Value { json!({"type": "string", "enum": values, "description": description}) }
+/// The format of a dashboard card (`dashboard_cards`).
+fn card() -> Value {
+    let text = |description: &str| string(description);
+    json!({"type": "object", "description": "The whole card", "additionalProperties": false, "required": ["name", "controls"], "properties": {
+        "name": text("Title"), "icon": text("Material Design icon, e.g. mdi-image"),
+        "controls": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["id", "type"], "properties": {
+            "id": text("Unique in the card: letters, digits, _ and -"),
+            "type": one_of(&["button", "picker", "switch", "slider", "text", "color", "value"], "button runs a macro, value only shows a variable, the others set a value"),
+            "label": text("Shown name"), "icon": text("Material Design icon"), "color": text("e.g. #ff8800"),
+            "variable": text("Bot variable for the value, without dots. Required for value, not for button; the others need this, a macro or both"),
+            "macro": text("Name of the macro to run. Required for button"),
+            "options": {"type": "array", "description": "Only for picker", "items": {"type": "object", "additionalProperties": false, "required": ["value"], "properties": {
+                "value": text("Stored value"), "label": text("Shown name"), "image": text("Picture: path from list_files with the kind media"), "color": text("e.g. #ff8800")}}},
+            "min": number("Only for slider, 0 when missing"), "max": number("Only for slider, 100 when missing"), "step": number("Only for slider")}}}}})
+}
 fn user() -> (&'static str, Value, bool) { ("id", string("Twitch user id from list_users"), true) }
 fn event() -> (&'static str, Value, bool) { ("event", string("Name from list_events, e.g. event_twitch_follow"), true) }
 fn currency() -> (&'static str, Value, bool) { ("currency", string("Key of the money system from list_money_systems"), true) }
 fn kind(kinds: &[&str]) -> (&'static str, Value, bool) {
-    ("kind", one_of(kinds, "Which folder. auto_macro: macros that run on a schedule; assets: alerts (YAML) that show media; overlay: web pages for OBS; media: images, videos and sounds; music: songs of the player"), true)
+    ("kind", one_of(kinds, "Which folder. auto_macro: macros that run on a schedule; dashboard_card: cards of the dashboard, better written with save_dashboard_card; assets: alerts (YAML) that show media; overlay: web pages for OBS; media: images, videos and sounds; music: songs of the player"), true)
 }
 
 const TOOLS: &[Spec] = &[
@@ -68,6 +83,7 @@ const TOOLS: &[Spec] = &[
         parameters: || vec![("context", one_of(&["auto", "event", "command", "channel_point", "timer", "auto_macro", "macro"], "What runs the macro"), false), ("name", string("Name of the event, command, reward or macro"), false)] },
     Spec { name: "list_variables", profile: Profile::ReadOnly, destructive: false, description: "Names of the stored variables.", parameters: Vec::new },
     Spec { name: "get_variable", profile: Profile::ReadOnly, destructive: false, description: "Value of a stored variable.", parameters: || vec![("key", string("Variable name"), true)] },
+    Spec { name: "list_dashboard_cards", profile: Profile::ReadOnly, destructive: false, description: "The dashboard cards the user built: their controls, and the current value of each one that has a variable.", parameters: Vec::new },
     Spec { name: "list_obs_scenes", profile: Profile::ReadOnly, destructive: false, description: "Scenes and sources of every OBS connection.", parameters: Vec::new },
 
     Spec { name: "list_users", profile: Profile::ReadOnly, destructive: false, description: "Finds viewers the bot knows: messages, last seen and balances. Personal data, use only what the task needs.",
@@ -91,6 +107,9 @@ const TOOLS: &[Spec] = &[
     Spec { name: "delete_variable", profile: Profile::Standard, destructive: true, description: "Deletes a stored variable.",
         parameters: || vec![("key", string("Variable name"), true), ("from_file", boolean("Also delete the saved copy"), false)] },
 
+    Spec { name: "save_dashboard_card", profile: Profile::Standard, destructive: true, description: "Creates a dashboard card, or replaces the one at path. A new card shows up on the dashboard of the admin panel at once; delete_file with the kind dashboard_card removes one. \
+        A control with a variable stores its value there: in an overlay, an element with data-controller=\"variable\" and data-variable-key=\"<variable>\" gets it as the attribute data-variable-value, so CSS such as [data-variable-value=\"space\"] can switch a background. A macro is only needed for more; it gets ${value}, ${card} and ${control}.",
+        parameters: || vec![("path", string("File from list_dashboard_cards to replace; leave it out for a new card"), false), ("card", card(), true)] },
     Spec { name: "save_event", profile: Profile::Standard, destructive: true, description: "Sets what an event does: the macro it runs, the asset it shows, or both. What is missing stays. Each is the complete YAML, so read it with get_event first; `name` is filled in. Options in either file: bypass_interaction_queue, strip_emotes, strip_urls. Live at once.",
         parameters: || vec![event(), ("macro", string("YAML of the macro, with tasks"), false), ("asset", string("YAML of the asset, e.g. message, sound, video, duration"), false)] },
     Spec { name: "delete_event", profile: Profile::Standard, destructive: true, description: "Deletes the macro and the asset of an event for good, so that it does nothing.", parameters: || vec![event()] },
@@ -105,6 +124,8 @@ const TOOLS: &[Spec] = &[
 
     Spec { name: "run_macro", profile: Profile::FullAccess, destructive: true, description: "Runs a macro now, live on stream, and waits until it has finished.",
         parameters: || vec![("macro", string("Macro name"), true), ("variables", object("Variables for this run"), false)] },
+    Spec { name: "use_dashboard_card", profile: Profile::FullAccess, destructive: true, description: "Uses a control of a dashboard card like a click in the panel, live on stream: stores the value and runs its macro.",
+        parameters: || vec![("card", string("File from list_dashboard_cards"), true), ("control", string("Id of the control"), true), ("value", json!({"description": "Picker: value of an option; switch: true or false; slider: number; text and color: text; button: nothing"}), false)] },
     Spec { name: "simulate_event", profile: Profile::FullAccess, destructive: true, description: "Fires a configured event as a test, live on stream.",
         parameters: || vec![event(), ("fields", object("Values for the fields get_event shows; the examples are used for the others"), false)] },
     Spec { name: "control_music", profile: Profile::FullAccess, destructive: true, description: "Controls the music player, live on stream.",
@@ -189,7 +210,7 @@ pub async fn call(token: &str, profile: Profile, name: &str, arguments: Argument
 
 /// What a call is about, for the log. Never contents or values. Quoted, so it cannot forge log lines.
 fn subject(arguments: &Arguments) -> String {
-    ["area", "kind", "event", "path", "source", "target", "key", "macro", "request_type", "method", "action"].iter()
+    ["area", "kind", "event", "path", "source", "target", "key", "macro", "control", "request_type", "method", "action"].iter()
         .filter_map(|key| arguments.get(*key).and_then(Value::as_str)).map(|value| format!(" {value:?}")).collect()
 }
 
@@ -285,6 +306,7 @@ async fn run(name: &'static str, profile: Profile, arguments: Arguments) -> Resu
         "list_template_variables" => api("macro_template_variables", json!({"context": arguments.get("context").cloned().unwrap_or(json!("auto")), "name": text("name")})).await,
         "list_variables" => api("variables_list", json!({})).await,
         "get_variable" => api("variables_get", json!({"key": text("key")})).await,
+        "list_dashboard_cards" => api("dashboard_card_cards", json!({})).await,
         "list_obs_scenes" => Ok(obs::all_scene_data()),
         "list_users" => api("users_list", Value::Object(arguments)).await,
         "get_user" => api("users_get", json!({"id": text("id")})).await,
@@ -304,6 +326,10 @@ async fn run(name: &'static str, profile: Profile, arguments: Arguments) -> Resu
         "set_variable" => api("variables_set", json!({"key": text("key"), "value": value("value"), "to_file": flag("to_file")})).await,
         "delete_variable" => api("variables_delete", json!({"key": text("key"), "from_file": flag("from_file")})).await,
 
+        "save_dashboard_card" => {
+            let path = if text("path").is_empty() { String::new() } else { file_path("dashboard_card", text("path")).await? };
+            api("dashboard_card_save", json!({"path": path, "card": value("card")})).await
+        }
         "save_event" => events::save(text("event"), &arguments).await,
         "delete_event" => events::delete(text("event")).await,
         "update_user" => api("users_update", Value::Object(arguments)).await,
@@ -322,6 +348,7 @@ async fn run(name: &'static str, profile: Profile, arguments: Arguments) -> Resu
         "control_audio" => control_audio(&arguments).await,
         "delete_money_system" => api("currencies_delete", json!({"id": value("id")})).await,
         "run_macro" => api("trigger_macro", json!({"macro": text("macro"), "variables": arguments.get("variables").cloned().unwrap_or(json!({}))})).await,
+        "use_dashboard_card" => api("dashboard_card_run", json!({"card": text("card"), "control": text("control"), "value": value("value")})).await,
         "simulate_event" => api("events_simulate", json!({"configName": text("event"), "event": arguments.get("fields").cloned().unwrap_or(json!({}))})).await,
         "control_music" => {
             let action = text("action");
@@ -355,8 +382,8 @@ mod tests {
     fn profiles_see_only_their_tools() {
         let (read, standard, full) = (names(Profile::ReadOnly), names(Profile::Standard), names(Profile::FullAccess));
         assert!(available(Profile::ReadOnly).iter().all(|tool| tool.annotations.as_ref().unwrap().read_only_hint == Some(true)));
-        for tool in ["write_file", "move_file", "upload_file", "delete_file", "set_variable", "delete_variable", "save_event", "delete_event", "update_user", "delete_user", "change_balance", "save_money_system"] { assert!(!read.contains(&tool.to_owned()) && standard.contains(&tool.to_owned())); }
-        for tool in ["run_macro", "simulate_event", "control_music", "control_audio", "save_audio_preset", "delete_audio_preset", "delete_money_system", "obs_request"] { assert!(!standard.contains(&tool.to_owned()) && full.contains(&tool.to_owned())); }
+        for tool in ["write_file", "move_file", "upload_file", "delete_file", "set_variable", "delete_variable", "save_dashboard_card", "save_event", "delete_event", "update_user", "delete_user", "change_balance", "save_money_system"] { assert!(!read.contains(&tool.to_owned()) && standard.contains(&tool.to_owned())); }
+        for tool in ["run_macro", "use_dashboard_card", "simulate_event", "control_music", "control_audio", "save_audio_preset", "delete_audio_preset", "delete_money_system", "obs_request"] { assert!(!standard.contains(&tool.to_owned()) && full.contains(&tool.to_owned())); }
         assert_eq!(full.len(), TOOLS.len());
     }
 

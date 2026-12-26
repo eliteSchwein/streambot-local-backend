@@ -32,9 +32,9 @@ claude mcp add --scope user --transport http streambot http://<host>:8110/mcp --
 
 | Profile | Can |
 |---|---|
-| Read only | read macros, auto macros, commands, rewards, assets, overlays, events with their macro and asset, variables, OBS scenes, music, audio, viewers, money systems and the live state, list media, and look for updates |
-| Standard | also create, change, move and delete these files (no whole folders), upload media, set and delete variables, set up and delete events, change and delete viewers and their balances, and save money systems. It can only read audio and music |
-| Full access | also run macros, simulate events, control music and audio, upload and delete songs, save and delete audio presets, delete money systems, send any obs-websocket request and call every bot API except the token management and installing updates |
+| Read only | read macros, auto macros, commands, rewards, dashboard cards, assets, overlays, events with their macro and asset, variables, OBS scenes, music, audio, viewers, money systems and the live state, list media, and look for updates |
+| Standard | also create, change, move and delete these files (no whole folders), upload media, set and delete variables, set up and delete events, change and delete viewers and their balances, and save money systems and dashboard cards. It can only read audio and music |
+| Full access | also run macros, use dashboard cards, simulate events, control music and audio, upload and delete songs, save and delete audio presets, delete money systems, send any obs-websocket request and call every bot API except the token management and installing updates |
 
 - Standard cannot run anything itself, but what it writes runs when its event, command, reward or schedule fires.
 - What has no tool of its own is reached with `call_api`. `list_apis` shows the APIs the profile of the token allows; an API that `mcp::access` does not list needs full access.
@@ -44,6 +44,47 @@ claude mcp add --scope user --transport http streambot http://<host>:8110/mcp --
 - Files are returned as they are: every profile can read secrets written into macros, such as webhook URLs.
 - The panel marks what a client read, changed, deleted or ran in the last 10 minutes, on the entry itself, in the navigation and in the top bar. The mark pulses while a client is working on the entry (until its next action, at most 5 seconds after its last read or edit), and an open editor warns when a client changed its file.
 - The connection is plain HTTP and the REST and WebSocket APIs of the panel need no login, so keep all ports inside your own network.
+
+## Dashboard cards
+
+Own cards for the dashboard of the admin panel, made of ready-made controls. Build them in the panel (edit the dashboard, then "New card"), let an MCP client do it (`save_dashboard_card`), or write a file in `~/.config/streambot/dashboard_cards/`:
+
+```yaml
+name: Stream background
+icon: mdi-image
+controls:
+  - id: background
+    type: picker
+    label: Background
+    variable: background
+    options:
+      - { value: forest, label: Forest, image: backgrounds/forest.webp }
+      - { value: space, label: Space, color: "#102030" }
+```
+
+| Type | Value | Extra fields |
+|---|---|---|
+| `button` | none, runs `macro` | |
+| `picker` | `value` of the option | `options`: `value`, `label`, `image` (path in the media folder), `color` |
+| `switch` | `true` or `false` | |
+| `slider` | number | `min` (0), `max` (100), `step` |
+| `text`, `color` | text, `#rrggbb` | |
+| `value` | only shows `variable` | |
+
+- `id` is unique in the card. `label`, `icon` and `color` are optional everywhere.
+- `variable` stores the value as a bot variable that survives a restart. `macro` runs a macro with `${value}`, `${card}` and `${control}`. A control needs one of them or both.
+- An overlay element follows the variable without a macro. It gets the value as text and as an attribute for CSS:
+
+```html
+<div class="scene" data-controller="variable" data-variable-key="background"></div>
+<style>
+  .scene { font-size: 0; }
+  .scene[data-variable-value="forest"] { background-image: url("/backgrounds/forest.webp"); }
+  .scene[data-variable-value="space"] { background: #102030; }
+</style>
+```
+
+- Cards are not sent to the cloud panel, and requests for them from the cloud are refused.
 
 ## Debian package
 

@@ -17,7 +17,7 @@ use std::{io, net::SocketAddr, sync::{atomic::{AtomicBool, Ordering}, Arc}, thre
 use tokio::sync::oneshot;
 
 const MAX_BODY: usize = 4 * 1024 * 1024;
-const INSTRUCTIONS: &str = "Controls a Twitch streaming bot. Macros are YAML files with a list of tasks; events, chat commands, channel point rewards and auto macros run them. What happens on an event (follow, raid, OBS scene, ...) is set with list_events, get_event and save_event. \
+const INSTRUCTIONS: &str = "Controls a Twitch streaming bot. Macros are YAML files with a list of tasks; events, chat commands, channel point rewards and auto macros run them. What happens on an event (follow, raid, OBS scene, ...) is set with list_events, get_event and save_event. Buttons, pickers and other controls the user wants on the dashboard are dashboard cards: list_dashboard_cards and save_dashboard_card. \
     Read a few existing files with list_files and read_file before writing one, and follow their format. Images, videos and sounds are the kind media: send them with upload_file, never to other addresses of the bot. Changes are live at once, possibly while the owner is streaming.";
 
 static RUNNING: AtomicBool = AtomicBool::new(false);

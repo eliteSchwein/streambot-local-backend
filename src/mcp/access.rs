@@ -18,6 +18,7 @@ const APIS: &[(&str, Profile, &str)] = &[
     ("channel_points", ReadOnly, ""), ("rotating_scene_status", ReadOnly, ""), ("macro_template_variables", ReadOnly, "context, name"),
     ("category_library_list", ReadOnly, ""), ("category_library_get", ReadOnly, "id"),
     ("overlay_custom_style_list", ReadOnly, ""), ("overlay_custom_style_get", ReadOnly, "path"), ("overlay_fonts_list", ReadOnly, ""),
+    ("dashboard_card_cards", ReadOnly, ""),
     ("system_storage", ReadOnly, ""), ("twitch_eventsub_status", ReadOnly, ""), ("twitch_user_info", ReadOnly, "user"),
 
     ("commands_toggle", Standard, "like the switch in the panel"), ("toggle_channel_point", Standard, "like the switch in the panel"), ("toggle_auto_macro", Standard, "name, enable"),
@@ -29,6 +30,9 @@ const APIS: &[(&str, Profile, &str)] = &[
     ("category_library_save", Standard, "the category from category_library_get, changed"), ("category_library_delete", Standard, "id"), ("category_library_refresh", Standard, "id"),
     ("overlay_custom_style_save", Standard, "path, content"), ("overlay_custom_style_delete", Standard, "path"),
 
+    ("dashboard_card_save", Standard, "path (empty for a new card), card"),
+
+    ("dashboard_card_run", FullAccess, "card (file), control (id), value"),
     ("trigger_macro", FullAccess, "macro, variables"), ("events_simulate", FullAccess, "configName, event"),
     ("trigger_interaction", FullAccess, "macro and/or asset, variables, name"), ("remove_interaction", FullAccess, "uuid"),
     ("timer", FullAccess, "state (start|add_time|reduce_time|pause|...), data {name, time}"), ("toggle_element", FullAccess, "target, state (enable|disable|toggle)"),
@@ -86,7 +90,7 @@ mod tests {
         for method in ["users_list", "currencies_list", "update_refresh"] { assert!(check(ReadOnly, method).is_ok(), "{method}"); }
         for method in ["users_balance", "variables_set", "currencies_save"] { assert!(check(ReadOnly, method).is_err() && check(Standard, method).is_ok(), "{method}"); }
         // Live actions, secrets, unguarded file operations and anything unknown.
-        for method in ["trigger_macro", "settings_get", "webcam_get", "cloud_status", "users_get", "macro_delete", "media_delete", "overlay_move", "currencies_delete", "music_next", "music_playlist_delete", "set_volume", "audio_preset_save", "audio_preset_delete", "users_reset_greetings", "brand_new_api"] {
+        for method in ["trigger_macro", "dashboard_card_run", "dashboard_card_delete", "settings_get", "webcam_get", "cloud_status", "users_get", "macro_delete", "media_delete", "overlay_move", "currencies_delete", "music_next", "music_playlist_delete", "set_volume", "audio_preset_save", "audio_preset_delete", "users_reset_greetings", "brand_new_api"] {
             assert!(check(Standard, method).is_err() && check(FullAccess, method).is_ok(), "{method}");
         }
         for method in ["mcp_token_create", "mcp_token_profile", "update", "update_all"] { assert!(check(FullAccess, method).unwrap_err().contains("admin panel"), "{method}"); }
