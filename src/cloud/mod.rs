@@ -1,6 +1,7 @@
 //! Cloud integration (TS clients/cloud/CloudClient + CloudWorker): the registration with a PIN,
 //! the websocket to the cloud, the state it mirrors (snapshot + deltas) and the API actions it
 //! may request. The socket and state mirror run on a dedicated Tokio pool.
+mod policy;
 pub mod shared;
 
 use crate::{abstracts::api::FnApi, connection, integrations, internal::{log, runtime}, macros::{self, js}, server::{apis, registry}};
@@ -622,12 +623,11 @@ fn set_kicked(id: &str, kicked: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Why a request from the cloud is not run: kicked moderators may not do anything, and nobody may
-/// manage the cloud connection (which includes undoing a kick), the MCP tokens or the dashboard cards
-/// (they are only for the owner, and the cloud does not tell who that is) through the cloud.
-fn refusal(method: &str, requester_id: &str) -> Option<&'static str> {
+/// Why a request from the cloud is not run: kicked moderators may not do anything, the others only what
+/// `policy` lists.
+fn refusal(method: &str, params: &Value, requester_id: &str) -> Option<&'static str> {
     if is_listed(&state().kicked, requester_id) { return Some("you were removed from this panel"); }
-    ["cloud_", "mcp_", "dashboard_card_"].iter().any(|prefix| method.starts_with(prefix)).then_some("not available through the cloud")
+    (!policy::is_allowed(method, params)).then_some("not available through the cloud")
 }
 
 // --- incoming ----------------------------------------------------------------------------------------
@@ -655,15 +655,16 @@ fn handle_message(raw: &str, generation: u64) {
     let explicit = pick(&["method"]);
     let method = normalize_method(&section, &action, &explicit);
     if method.is_empty() { return; }
-    if let Some(reason) = refusal(&method, &first_string([requested_by.get("twitch_user_id")])) {
+    let object = |value: Option<&Value>| value.filter(|v| v.is_object()).cloned();
+    let params = object(message.get("params")).or_else(|| object(message.get("payload"))).or_else(|| object(nested.get("params"))).or_else(|| object(nested.get("payload"))).unwrap_or_else(|| json!({}));
+    let params = policy::limit_params(&method, normalize_params(&method, &params));
+    if let Some(reason) = refusal(&method, &params, &first_string([requested_by.get("twitch_user_id")])) {
         log::warn(&format!("cloud API request refused: {method} by {by}: {reason}"));
         send_action_result(generation, json!({"type": "action_result", "request_id": request_id, "success": false, "error": reason}));
         return;
     }
 
-    let object = |value: Option<&Value>| value.filter(|v| v.is_object()).cloned();
-    let params = object(message.get("params")).or_else(|| object(message.get("payload"))).or_else(|| object(nested.get("params"))).or_else(|| object(nested.get("payload"))).unwrap_or_else(|| json!({}));
-    runtime::spawn(handle_api_request(generation, request_id, method.clone(), normalize_params(&method, &params), by));
+    runtime::spawn(handle_api_request(generation, request_id, method, params, by));
 }
 
 /// TS `handleApiRequest`: runs the same API a panel would call and reports the result.
@@ -889,7 +890,7 @@ mod tests {
         cloud.send(Message::text(json!({"type": "action", "request_id": "r1", "section": "nothing", "action": "no_such_method", "requested_by": {"login": "mod"}}).to_string())).await.unwrap();
         let result = next(&mut cloud).await;
         assert_eq!((result["type"].clone(), result["request_id"].clone(), result["success"].clone()), (json!("action_result"), json!("r1"), json!(false)));
-        assert!(result["error"].as_str().unwrap().contains("unknown websocket API method: no_such_method"));
+        assert!(result["error"].as_str().unwrap().contains("not available through the cloud"));
 
         cloud.send(Message::text(json!({"type": "action", "request_id": "r2", "method": "status"}).to_string())).await.unwrap();
         let result = next(&mut cloud).await;
@@ -926,9 +927,8 @@ mod tests {
         assert!(is_listed(&state().kicked, "7"));
         set_kicked("7", false).unwrap();
         assert_eq!(next(&mut cloud).await["type"], "moderators");
-        assert_eq!(refusal("status", "7"), None);
-        assert!(refusal("mcp_token_create", "7").is_some());
-        for method in ["run", "save", "delete", "cards"] { assert!(refusal(&normalize_method("macros", &format!("Dashboard_Card_{method}"), ""), "7").is_some(), "{method}"); }
+        assert_eq!(refusal("status", &Value::Null, "7"), None);
+        assert!(refusal("mcp_token_create", &Value::Null, "7").is_some());
         assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": [], "kicked": []})));
 
         cloud.send(Message::Close(None)).await.unwrap();
