@@ -150,6 +150,26 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "interaction log in the cache backend",
         sql: "DROP TABLE interaction_log, variable_changes;",
     },
+    Migration {
+        version: 6,
+        name: "interaction log with its variable changes in one table",
+        sql: r#"
+            CREATE TABLE interaction_log (
+                uuid TEXT PRIMARY KEY,                     -- of the interaction, or of what else changed the variables
+                name TEXT NOT NULL,
+                source TEXT,                               -- NULL = only variable changes, no interaction
+                state TEXT NOT NULL,
+                user_id TEXT,                              -- no reference: not every viewer is in users
+                user_name TEXT NOT NULL DEFAULT '',
+                error TEXT,
+                created_at TIMESTAMPTZ NOT NULL,
+                finished_at TIMESTAMPTZ,
+                variables JSONB NOT NULL DEFAULT '[]'      -- [{key, old_value, new_value, ...}], oldest first
+            );
+
+            CREATE INDEX interaction_log_created_idx ON interaction_log (created_at DESC);
+        "#,
+    },
 ];
 
 pub fn latest_version() -> i32 { MIGRATIONS.iter().map(|migration| migration.version).max().unwrap_or(0) }

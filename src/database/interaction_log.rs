@@ -2,10 +2,11 @@
 //! and the money it moved, and taking a money change back.
 //! Chat message and watch time rewards are not in it, they are never stored as transactions.
 use super::{currencies, events, notify, query, rows_json, users::UserIdentity, Client};
-use crate::{abstracts::{api::{api_error, FnApi}, macro_task::Variables}, interactions::history::{self, Entry, Reverted}, internal::log, macros::js, server::apis::register};
+use crate::{abstracts::{api::FnApi, macro_task::Variables}, interactions::history::{self, Reverted, VariableChange}, internal::log, macros::js, server::apis::register};
 use anyhow::{bail, Result};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use std::{cmp::Reverse, collections::HashMap, future::Future};
+use std::{collections::HashMap, future::Future};
 
 // ---- what caused a money change -------------------------------------------------------------
 
@@ -32,76 +33,55 @@ pub(super) async fn as_transfer<T>(work: impl Future<Output = T>) -> T {
 /// Changes of one interaction or transfer are one entry; any other change is its own. A revert has the
 /// interaction and transfer of the change it takes back, so it lands in the same entry.
 const ENTRY_KEY: &str = "COALESCE(t.interaction_uuid, t.transfer_id, 'transaction_' || COALESCE(t.reverts, t.id))";
-const MATCHES: &str = "strpos(lower(t.reason || ' ' || u.login || ' ' || u.display_name), $1) > 0";
 
 /// Newest first: `{entries: [{key, name, source, state, ..., transactions, variables}], more}`. Changes without
 /// an interaction (admin panel, Twitch reward, ...) are an entry with the source `money` or `variable`.
-/// Without a database there are no money changes.
 pub async fn list(data: &Value) -> Result<Value> {
-    let number = |key: &str, fallback: usize| data[key].as_f64().map_or(fallback, |number| number as usize);
-    let (limit, offset) = (number("limit", 25).clamp(1, 100), number("offset", 0).min(1_000_000));
+    let number = |key: &str, fallback: i64| data[key].as_f64().map_or(fallback, |number| number as i64);
+    let (limit, offset) = (number("limit", 25).clamp(1, 100), number("offset", 0).max(0));
     let search = data["search"].as_str().unwrap_or_default().trim().to_lowercase();
     let flag = |key: &str| data.get(key).is_some_and(js::truthy);
-    let (only_money, only_variables, database) = (flag("only_money"), flag("only_variables"), super::is_ready());
-
-    let logged = history::entries().await?;
-    let logged_keys: Vec<&str> = logged.iter().map(|entry| entry.key.as_str()).collect();
-    // Which logged entries moved money, and whether the search finds one of these changes.
-    let money: HashMap<String, bool> = if database {
-        query(&format!("
-            SELECT {ENTRY_KEY} AS key, bool_or({MATCHES}) AS found FROM currency_transactions t JOIN users u ON u.id = t.user_id
-            WHERE {ENTRY_KEY} = ANY($2) GROUP BY 1"), &[&search, &logged_keys]).await?
-            .iter().map(|row| (js::to_string(&row["key"]), row["found"] == json!(true))).collect()
-    } else { HashMap::new() };
-    let mut entries: Vec<Value> = logged.iter()
-        .filter(|entry| (!only_money || money.contains_key(&entry.key)) && (!only_variables || !entry.variables.is_empty()))
-        .filter(|entry| mentions(entry, &search) || money.get(&entry.key) == Some(&true))
-        .map(|entry| {
-            let mut value = json!(entry);
-            if entry.source.is_none() { value["source"] = json!("variable"); }
-            for (index, change) in entry.variables.iter().enumerate() { value["variables"][index]["can_revert"] = json!(change.can_revert()); }
-            value
-        }).collect();
-    if database && !only_variables {
-        entries.extend(query(&format!("
-            SELECT {ENTRY_KEY} AS key, '' AS name, 'money' AS source, 'finished' AS state, NULL::text AS user_id, '' AS user_name,
-                   NULL::text AS error, min(t.created_at) AS created_at, NULL::text AS finished_at
-            FROM currency_transactions t JOIN users u ON u.id = t.user_id
-            WHERE {ENTRY_KEY} <> ALL($2) GROUP BY 1 HAVING bool_or({MATCHES}) ORDER BY min(t.created_at) DESC, 1 DESC LIMIT $3"),
-            &[&search, &logged_keys, &((offset + limit + 1) as i64)]).await?);
-    }
-    // Both write UTC with milliseconds, so the texts sort by time.
-    let order = |entry: &Value| (js::to_string(&entry["created_at"]), js::to_string(&entry["key"]));
-    entries.sort_by_cached_key(|entry| Reverse(order(entry)));
-    let more = entries.len() > offset + limit;
-    let mut entries: Vec<Value> = entries.into_iter().skip(offset).take(limit).collect();
+    let mut entries = query(&format!("
+        WITH money AS (
+            SELECT {ENTRY_KEY} AS key, min(t.created_at) AS created_at, bool_or(strpos(lower(t.reason || ' ' || u.login || ' ' || u.display_name), $1) > 0) AS found
+            FROM currency_transactions t JOIN users u ON u.id = t.user_id GROUP BY 1
+        ), entries AS (
+            SELECT l.uuid AS key, l.name, COALESCE(l.source, 'variable') AS source, l.state, l.user_id, l.user_name, l.error, l.created_at, l.finished_at, l.variables,
+                   m.key IS NOT NULL AS has_money,
+                   COALESCE(m.found, false) OR strpos(lower(concat_ws(' ', l.name, l.user_name, (SELECT string_agg(v ->> 'key', ' ') FROM jsonb_array_elements(l.variables) v))), $1) > 0 AS found
+            FROM interaction_log l LEFT JOIN money m ON m.key = l.uuid
+            UNION ALL
+            SELECT m.key, '', 'money', 'finished', NULL, '', NULL, m.created_at, NULL, '[]', true, m.found
+            FROM money m WHERE NOT EXISTS (SELECT FROM interaction_log l WHERE l.uuid = m.key)
+        )
+        SELECT key, name, source, state, user_id, user_name, error, created_at, finished_at, variables FROM entries
+        WHERE found AND (NOT $2 OR has_money) AND (NOT $3 OR variables <> '[]')
+        ORDER BY created_at DESC, key DESC
+        LIMIT $4 OFFSET $5"), &[&search, &flag("only_money"), &flag("only_variables"), &(limit + 1), &offset]).await?;
+    let more = entries.len() as i64 > limit;
+    entries.truncate(limit as usize);
 
     let keys: Vec<String> = entries.iter().map(|entry| js::to_string(&entry["key"])).collect();
     let mut changes: HashMap<String, Vec<Value>> = HashMap::new();
-    if database {
-        for mut change in query(&format!("
-            SELECT {ENTRY_KEY} AS key, t.id, t.user_id, u.login, u.display_name, c.key AS currency, c.name AS currency_name,
-                   t.delta, t.balance_after, t.reason, t.created_at, t.transfer_id, t.reverts, r.id AS reverted_by
-            FROM currency_transactions t
-            JOIN users u ON u.id = t.user_id
-            JOIN currencies c ON c.id = t.currency_id
-            LEFT JOIN currency_transactions r ON r.reverts = t.id
-            WHERE {ENTRY_KEY} = ANY($1)
-            ORDER BY t.id"), &[&keys]).await? {
-            let key = change.as_object_mut().and_then(|change| change.shift_remove("key")).unwrap_or_default();
-            changes.entry(js::to_string(&key)).or_default().push(change);
-        }
+    for mut change in query(&format!("
+        SELECT {ENTRY_KEY} AS key, t.id, t.user_id, u.login, u.display_name, c.key AS currency, c.name AS currency_name,
+               t.delta, t.balance_after, t.reason, t.created_at, t.transfer_id, t.reverts, r.id AS reverted_by
+        FROM currency_transactions t
+        JOIN users u ON u.id = t.user_id
+        JOIN currencies c ON c.id = t.currency_id
+        LEFT JOIN currency_transactions r ON r.reverts = t.id
+        WHERE {ENTRY_KEY} = ANY($1)
+        ORDER BY t.id"), &[&keys]).await? {
+        let key = change.as_object_mut().and_then(|change| change.shift_remove("key")).unwrap_or_default();
+        changes.entry(js::to_string(&key)).or_default().push(change);
     }
     for (entry, key) in entries.iter_mut().zip(&keys) {
         entry["transactions"] = json!(changes.remove(key).unwrap_or_default());
-        if entry["variables"].is_null() { entry["variables"] = json!([]); }
+        for change in entry["variables"].as_array_mut().into_iter().flatten() {
+            change["can_revert"] = json!(VariableChange::deserialize(&*change).is_ok_and(|change| change.can_revert()));
+        }
     }
     Ok(json!({"entries": entries, "more": more}))
-}
-
-/// `search` is in lower case.
-fn mentions(entry: &Entry, search: &str) -> bool {
-    [&entry.name, &entry.user_name].into_iter().chain(entry.variables.iter().map(|change| &change.key)).any(|text| text.to_lowercase().contains(search))
 }
 
 // ---- taking a change back -------------------------------------------------------------------
@@ -203,11 +183,11 @@ pub fn register_apis() -> Result<(), String> {
         revert(id, data.get("partial").is_some_and(js::truthy)).await.unwrap_or_else(|error| super::api_error(&error, "failed to revert the money change"))
     }))?;
     register(FnApi::post("interaction/log/revert_variable", "interaction_log_revert_variable", |data| async move {
-        let (Some(key), Some(index)) = (data["key"].as_str(), data["index"].as_u64()) else { return json!({"error": "the key of an entry and the index of its variable change are required"}) };
-        match history::revert_variable(key, index as usize, data.get("overwrite").is_some_and(js::truthy)).await {
+        let (Some(key), Some(index)) = (data["key"].as_str(), data["index"].as_u64().and_then(|index| i32::try_from(index).ok())) else { return json!({"error": "the key of an entry and the index of its variable change are required"}) };
+        match history::revert_variable(key, index, data.get("overwrite").is_some_and(js::truthy)).await {
             Ok(Reverted::Done) => json!({"status": "okay"}),
             Ok(Reverted::Changed { current }) => json!({"status": "changed", "current": current}),
-            Err(error) => api_error(error),
+            Err(error) => super::api_error(&error, "failed to revert the variable change"),
         }
     }))
 }
@@ -239,13 +219,6 @@ mod tests {
             as_transfer(async { assert!(cause().interaction.is_some() && cause().transfer.is_some()); }).await;
             assert!(cause().transfer.is_none());
         }).await;
-    }
-
-    #[test]
-    fn the_search_finds_names_users_and_variables() {
-        let entry: Entry = serde_json::from_value(json!({"key": "a", "name": "Command: !Dice", "source": "command", "state": "finished", "user_id": null, "user_name": "Bob",
-            "error": null, "created_at": "", "finished_at": null, "variables": [{"key": "Mood", "old_value": null, "new_value": 1, "created_at": ""}]})).unwrap();
-        for (search, found) in [("", true), ("!dice", true), ("bob", true), ("mood", true), ("eve", false)] { assert_eq!(mentions(&entry, search), found, "{search}"); }
     }
 
     #[test]

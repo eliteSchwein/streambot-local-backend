@@ -88,7 +88,7 @@ controls:
 
 ## Interaction log
 
-The page "Log" of the admin panel shows the commands, events, channel points and API calls that ran, who started them, and the money and variables they changed. Interactions and variable changes are kept in the cache backend (Redis or file), for up to 90 days and 5,000 entries; they are not part of a backup. Money changes come from the PostgreSQL database and stay; without it the log has none. Money changes without an interaction (admin panel, Twitch rewards, chat transfers) are listed on their own; chat message and watch time rewards are never stored, so they are not listed.
+The page "Log" of the admin panel shows the commands, events, channel points and API calls that ran, who started them, and the money and variables they changed. It needs the PostgreSQL database. Interactions and variable changes are kept for 90 days, money changes stay. Money changes without an interaction (admin panel, Twitch rewards, chat transfers) are listed on their own; chat message and watch time rewards are never stored, so they are not listed.
 
 - Variable changes are logged with the old and new value when an interaction, a dashboard card, the admin panel or an API client makes them. Changes by auto macros and poll results are not logged.
 - Reverting a money change books the opposite amount, so everything that happened since stays. It works once per change, and a transfer is always reverted on both sides.

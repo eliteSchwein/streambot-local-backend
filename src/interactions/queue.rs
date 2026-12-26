@@ -6,16 +6,16 @@
 //! notifications are collected in `outbox`, so the behaviour is unit-testable.
 use crate::database::users::UserIdentity;
 use chrono::DateTime;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{collections::VecDeque, future::Future, pin::Pin};
 
 pub type Execute = Box<dyn FnOnce(Interaction) -> Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>> + Send>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source { Command, Event, ChannelPoint, Api }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State { Queued, Active, Finished, Cancelled, Failed }
 
