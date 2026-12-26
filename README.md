@@ -64,7 +64,7 @@ controls:
 
 | Type | Value | Extra fields |
 |---|---|---|
-| `button` | none, runs `macro` | |
+| `button` | none, runs `macro` | `image` (path in the media folder) |
 | `picker` | `value` of the option | `options`: `value`, `label`, `image` (path in the media folder), `color` |
 | `switch` | `true` or `false` | |
 | `slider` | number | `min` (0), `max` (100), `step` |

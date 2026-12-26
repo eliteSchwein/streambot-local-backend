@@ -55,7 +55,7 @@ fn card() -> Value {
         "controls": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["id", "type"], "properties": {
             "id": text("Unique in the card: letters, digits, _ and -"),
             "type": one_of(&["button", "picker", "switch", "slider", "text", "color", "value"], "button runs a macro, value only shows a variable, the others set a value"),
-            "label": text("Shown name"), "icon": text("Material Design icon"), "color": text("e.g. #ff8800"),
+            "label": text("Shown name"), "icon": text("Material Design icon"), "image": text("Only for button. Picture: path from list_files with the kind media"), "color": text("e.g. #ff8800"),
             "variable": text("Bot variable for the value, without dots. Required for value, not for button; the others need this, a macro or both"),
             "macro": text("Name of the macro to run. Required for button"),
             "options": {"type": "array", "description": "Only for picker", "items": {"type": "object", "additionalProperties": false, "required": ["value"], "properties": {

@@ -56,6 +56,9 @@ struct Control {
     label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
+    /// A picture of the media folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     color: Option<String>,
     /// The bot variable that holds the value.
@@ -98,14 +101,18 @@ fn check_looks(icon: Option<&str>, color: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+fn check_image(image: Option<&str>) -> Result<()> {
+    if let Some(image) = image && (image.contains("://") || normalize_path(image, "image")?.is_empty()) {
+        bail!("image must be a file of the media folder, not {image:?}");
+    }
+    Ok(())
+}
+
 impl PickerOption {
     fn check(&self) -> Result<()> {
         if self.value.trim().is_empty() { bail!("every option needs a value"); }
         check_looks(None, self.color.as_deref())?;
-        if let Some(image) = &self.image && (image.contains("://") || normalize_path(image, "image")?.is_empty()) {
-            bail!("image must be a file of the media folder, not {image:?}");
-        }
-        Ok(())
+        check_image(self.image.as_deref())
     }
 }
 
@@ -115,6 +122,7 @@ impl Control {
     fn check(&self) -> Result<()> {
         if self.id.is_empty() || !self.id.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-')) { bail!("id must only have letters, digits, _ and -"); }
         check_looks(self.icon.as_deref(), self.color.as_deref())?;
+        check_image(self.image.as_deref())?;
         let (variable, macro_name) = (self.variable.as_deref(), self.macro_name.as_deref());
         // Templates and overlays read a dot as a path into the value.
         if variable.is_some_and(|name| name.trim().is_empty() || name.contains('.')) { bail!("variable must not be empty or contain a dot"); }
@@ -127,6 +135,7 @@ impl Control {
             _ if variable.is_none() && macro_name.is_none() => bail!("a variable or a macro is required"),
             _ => {}
         }
+        if self.kind != Kind::Button && self.image.is_some() { bail!("only a button and the options of a picker have an image"); }
         if self.kind != Kind::Picker && !self.options.is_empty() { bail!("only a picker has options"); }
         if self.kind != Kind::Slider && (self.min.is_some() || self.max.is_some() || self.step.is_some()) { bail!("only a slider has min, max and step"); }
         if self.kind == Kind::Picker {
@@ -401,7 +410,10 @@ mod tests {
         ] { assert!(control(wrong.clone()).is_err(), "{wrong}"); }
         for image in ["../secret.png", "https://example.com/a.png", ""] {
             assert!(control(json!({"id": "a", "type": "picker", "variable": "v", "options": [{"value": "x", "image": image}]})).is_err(), "{image}");
+            assert!(control(json!({"id": "a", "type": "button", "macro": "m", "image": image})).is_err(), "{image}");
         }
+        assert_eq!(control(json!({"id": "a", "type": "button", "macro": "m", "image": "bg/forest.webp"})).unwrap().image.as_deref(), Some("bg/forest.webp"));
+        assert!(control(json!({"id": "a", "type": "switch", "variable": "v", "image": "bg/forest.webp"})).is_err());
         assert_eq!(format!("{:#}", control(json!({"id": "go", "type": "button"})).unwrap_err()), "control \"go\": a button needs a macro");
     }
 
