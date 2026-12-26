@@ -1,7 +1,7 @@
 //! Users of the database (TS UserDatabaseHelper, `api/Users/*`): who chatted, their notes and the
 //! assets played on their first message per stream.
 use super::{events, notify, query, query_one, row_json, Client, GenericClient};
-use crate::{abstracts::api::FnApi, internal::log, macros::js, overlay::assets, server::apis::register, twitch::{self, events::trigger_configured_event}};
+use crate::{interactions::history, abstracts::api::FnApi, internal::log, macros::js, overlay::assets, server::apis::register, twitch::{self, events::trigger_configured_event}};
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
 
@@ -209,7 +209,7 @@ pub async fn update(id: &str, data: &Value) -> Result<Option<Value>> {
 /// TS `deleteUser`.
 pub async fn delete(id: &str) -> Result<()> {
     query("DELETE FROM users WHERE id = $1", &[&id]).await?;
-    query("UPDATE interaction_log SET user_id = NULL, user_name = '' WHERE user_id = $1", &[&id]).await?;
+    history::forget_user(id).await?;
     notify::user_deleted(id);
     Ok(())
 }

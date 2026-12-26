@@ -1,16 +1,11 @@
-//! The interaction log: what ran for whom, the money it moved and the variables it changed, and taking
-//! a money change back.
+//! The interaction log: what ran for whom, the variables it changed (both from `interactions::history`)
+//! and the money it moved, and taking a money change back.
 //! Chat message and watch time rewards are not in it, they are never stored as transactions.
 use super::{currencies, events, notify, query, rows_json, users::UserIdentity, Client};
-use crate::{abstracts::{api::FnApi, macro_task::Variables}, interactions::queue::Interaction, internal::{log, runtime}, macros::js, server::{apis::register, registry}, variables};
+use crate::{abstracts::{api::FnApi, macro_task::Variables}, interactions::history::{self, Entry}, internal::log, macros::js, server::apis::register};
 use anyhow::{bail, Result};
 use serde_json::{json, Map, Value};
-use std::{collections::HashMap, future::Future};
-
-/// Older interactions and variable changes are forgotten; money changes stay.
-const KEEP_DAYS: i32 = 90;
-/// Longer values are cut in the log.
-const MAX_VALUE: usize = 2_000;
+use std::{cmp::Reverse, collections::HashMap, future::Future};
 
 // ---- what caused a money change -------------------------------------------------------------
 
@@ -32,128 +27,80 @@ pub(super) async fn as_transfer<T>(work: impl Future<Output = T>) -> T {
     CAUSE.scope(Cause { transfer: Some(format!("transfer_{}", uuid::Uuid::new_v4())), ..cause() }, work).await
 }
 
-// ---- writing --------------------------------------------------------------------------------
-
-/// Stores an interaction that is over. The queue never waits for it.
-pub fn record(interaction: Interaction) {
-    if !super::is_ready() { return; }
-    runtime::spawn(async move {
-        if let Err(error) = store(&interaction).await { return log::warn(&format!("storing interaction {} failed: {}", interaction.name, super::error_message(&error))); }
-        registry::notify("notify_interaction_log_update", json!({"uuid": interaction.uuid}));
-    });
-}
-
-async fn store(interaction: &Interaction) -> Result<()> {
-    let text = |value: Value| js::to_string(&value);
-    let (source, state) = (text(json!(interaction.source)), text(json!(interaction.state)));
-    let user = interaction.user.as_deref().cloned().unwrap_or_default();
-    let user_id = Some(&user.id).filter(|id| !id.is_empty());
-    let user_name = if user.display_name.is_empty() { &user.login } else { &user.display_name };
-    let error: Option<String> = interaction.error.as_ref().map(|error| error.chars().take(500).collect());
-    let client = super::connection().await?;
-    client.execute("
-        INSERT INTO interaction_log (uuid, name, source, state, user_id, user_name, error, created_at, finished_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::timestamptz, $9::text::timestamptz)
-        ON CONFLICT (uuid) DO UPDATE SET state = EXCLUDED.state, error = EXCLUDED.error, finished_at = EXCLUDED.finished_at",
-        &[&interaction.uuid, &interaction.name, &source, &state, &user_id, user_name, &error, &interaction.created_at, &interaction.finished_at]).await?;
-    client.execute("DELETE FROM interaction_log WHERE created_at < now() - make_interval(days => $1)", &[&KEEP_DAYS]).await?;
-    Ok(())
-}
-
-/// Runs `change`, which sets or deletes the variable `key`, and logs what became of it. Automatic writes
-/// (auto macros, poll results) do not come through here: they would bury everything else.
-pub async fn track_variable(key: &str, reason: &str, interaction: Option<String>, change: impl Future<Output = Result<()>>) -> Result<()> {
-    if !super::is_ready() { return change.await; }
-    let old = variables::get(key).await;
-    change.await?;
-    let new = variables::get(key).await;
-    if old == new { return Ok(()); }
-    let (key, reason, created_at) = (key.to_owned(), reason.to_owned(), chrono::Utc::now());
-    runtime::spawn(async move {
-        let stored: Result<()> = async {
-            let client = super::connection().await?;
-            client.execute("INSERT INTO variable_changes (key, old_value, new_value, reason, interaction_uuid, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
-                &[&key, &old.map(shortened), &new.map(shortened), &reason, &interaction, &created_at]).await?;
-            client.execute("DELETE FROM variable_changes WHERE created_at < now() - make_interval(days => $1)", &[&KEEP_DAYS]).await?;
-            Ok(())
-        }.await;
-        match stored {
-            Ok(()) => registry::notify("notify_interaction_log_update", json!({"uuid": interaction})),
-            Err(error) => log::warn(&format!("logging the change of variable {key} failed: {}", super::error_message(&error))),
-        }
-    });
-    Ok(())
-}
-
-fn shortened(value: Value) -> Value {
-    let text = js::to_string(&value);
-    let text = if value.is_object() || value.is_array() { value.to_string() } else { text };
-    if text.chars().count() <= MAX_VALUE { return value; }
-    json!(format!("{}…", text.chars().take(MAX_VALUE).collect::<String>()))
-}
-
 // ---- reading --------------------------------------------------------------------------------
 
 /// Changes of one interaction or transfer are one entry; any other change is its own. A revert has the
 /// interaction and transfer of the change it takes back, so it lands in the same entry.
 const ENTRY_KEY: &str = "COALESCE(t.interaction_uuid, t.transfer_id, 'transaction_' || COALESCE(t.reverts, t.id))";
-const VARIABLE_KEY: &str = "COALESCE(v.interaction_uuid, 'variable_' || v.id)";
+const MATCHES: &str = "strpos(lower(t.reason || ' ' || u.login || ' ' || u.display_name), $1) > 0";
 
 /// Newest first: `{entries: [{key, name, source, state, ..., transactions, variables}], more}`. Changes without
-/// a stored interaction (admin panel, Twitch reward, ...) are an entry with the source `money` or `variable`.
+/// an interaction (admin panel, Twitch reward, ...) are an entry with the source `money` or `variable`.
+/// Without a database there are no money changes.
 pub async fn list(data: &Value) -> Result<Value> {
-    let number = |key: &str, fallback: i64| data[key].as_f64().map_or(fallback, |number| number as i64);
-    let (limit, offset) = (number("limit", 25).clamp(1, 100), number("offset", 0).max(0));
+    let number = |key: &str, fallback: usize| data[key].as_f64().map_or(fallback, |number| number as usize);
+    let (limit, offset) = (number("limit", 25).clamp(1, 100), number("offset", 0).min(1_000_000));
     let search = data["search"].as_str().unwrap_or_default().trim().to_lowercase();
     let flag = |key: &str| data.get(key).is_some_and(js::truthy);
-    let (only_money, only_variables) = (flag("only_money"), flag("only_variables"));
-    let mut entries = query(&format!("
-        WITH changes AS (
-            SELECT {ENTRY_KEY} AS key, t.created_at, lower(t.reason || ' ' || u.login || ' ' || u.display_name) AS text, true AS money
+    let (only_money, only_variables, database) = (flag("only_money"), flag("only_variables"), super::is_ready());
+
+    let logged = history::entries().await?;
+    let logged_keys: Vec<&str> = logged.iter().map(|entry| entry.key.as_str()).collect();
+    // Which logged entries moved money, and whether the search finds one of these changes.
+    let money: HashMap<String, bool> = if database {
+        query(&format!("
+            SELECT {ENTRY_KEY} AS key, bool_or({MATCHES}) AS found FROM currency_transactions t JOIN users u ON u.id = t.user_id
+            WHERE {ENTRY_KEY} = ANY($2) GROUP BY 1"), &[&search, &logged_keys]).await?
+            .iter().map(|row| (js::to_string(&row["key"]), row["found"] == json!(true))).collect()
+    } else { HashMap::new() };
+    let mut entries: Vec<Value> = logged.iter()
+        .filter(|entry| (!only_money || money.contains_key(&entry.key)) && (!only_variables || !entry.variables.is_empty()))
+        .filter(|entry| mentions(entry, &search) || money.get(&entry.key) == Some(&true))
+        .map(|entry| {
+            let mut value = json!(entry);
+            if entry.source.is_none() { value["source"] = json!("variable"); }
+            value
+        }).collect();
+    if database && !only_variables {
+        entries.extend(query(&format!("
+            SELECT {ENTRY_KEY} AS key, '' AS name, 'money' AS source, 'finished' AS state, NULL::text AS user_id, '' AS user_name,
+                   NULL::text AS error, min(t.created_at) AS created_at, NULL::text AS finished_at
             FROM currency_transactions t JOIN users u ON u.id = t.user_id
-            UNION ALL
-            SELECT {VARIABLE_KEY}, v.created_at, lower(v.key || ' ' || v.reason), false FROM variable_changes v
-        ), entries AS (
-            SELECT uuid AS key, name, source, state, user_id, user_name, error, created_at, finished_at FROM interaction_log
-            UNION ALL
-            SELECT key, '', CASE WHEN bool_or(money) THEN 'money' ELSE 'variable' END, 'finished', NULL, '', NULL, min(created_at), NULL FROM changes
-            WHERE key NOT IN (SELECT uuid FROM interaction_log) GROUP BY key
-        )
-        SELECT * FROM entries
-        WHERE (NOT $1 OR key IN (SELECT key FROM changes WHERE money))
-          AND (NOT $5 OR key IN (SELECT key FROM changes WHERE NOT money))
-          AND ($2 = '' OR strpos(lower(name || ' ' || user_name), $2) > 0 OR key IN (SELECT key FROM changes WHERE strpos(text, $2) > 0))
-        ORDER BY created_at DESC, key DESC
-        LIMIT $3 OFFSET $4"), &[&only_money, &search, &(limit + 1), &offset, &only_variables]).await?;
-    let more = entries.len() as i64 > limit;
-    entries.truncate(limit as usize);
+            WHERE {ENTRY_KEY} <> ALL($2) GROUP BY 1 HAVING bool_or({MATCHES}) ORDER BY min(t.created_at) DESC, 1 DESC LIMIT $3"),
+            &[&search, &logged_keys, &((offset + limit + 1) as i64)]).await?);
+    }
+    // Both write UTC with milliseconds, so the texts sort by time.
+    let order = |entry: &Value| (js::to_string(&entry["created_at"]), js::to_string(&entry["key"]));
+    entries.sort_by_cached_key(|entry| Reverse(order(entry)));
+    let more = entries.len() > offset + limit;
+    let mut entries: Vec<Value> = entries.into_iter().skip(offset).take(limit).collect();
 
     let keys: Vec<String> = entries.iter().map(|entry| js::to_string(&entry["key"])).collect();
     let mut changes: HashMap<String, Vec<Value>> = HashMap::new();
-    for mut change in query(&format!("
-        SELECT {ENTRY_KEY} AS key, t.id, t.user_id, u.login, u.display_name, c.key AS currency, c.name AS currency_name,
-               t.delta, t.balance_after, t.reason, t.created_at, t.transfer_id, t.reverts, r.id AS reverted_by
-        FROM currency_transactions t
-        JOIN users u ON u.id = t.user_id
-        JOIN currencies c ON c.id = t.currency_id
-        LEFT JOIN currency_transactions r ON r.reverts = t.id
-        WHERE {ENTRY_KEY} = ANY($1)
-        ORDER BY t.id"), &[&keys]).await? {
-        let key = change.as_object_mut().and_then(|change| change.shift_remove("key")).unwrap_or_default();
-        changes.entry(js::to_string(&key)).or_default().push(change);
-    }
-    let mut variables: HashMap<String, Vec<Value>> = HashMap::new();
-    for mut change in query(&format!("
-        SELECT {VARIABLE_KEY} AS entry, v.id, v.key, v.old_value, v.new_value, v.reason, v.created_at
-        FROM variable_changes v WHERE {VARIABLE_KEY} = ANY($1) ORDER BY v.created_at, v.id"), &[&keys]).await? {
-        let entry = change.as_object_mut().and_then(|change| change.shift_remove("entry")).unwrap_or_default();
-        variables.entry(js::to_string(&entry)).or_default().push(change);
+    if database {
+        for mut change in query(&format!("
+            SELECT {ENTRY_KEY} AS key, t.id, t.user_id, u.login, u.display_name, c.key AS currency, c.name AS currency_name,
+                   t.delta, t.balance_after, t.reason, t.created_at, t.transfer_id, t.reverts, r.id AS reverted_by
+            FROM currency_transactions t
+            JOIN users u ON u.id = t.user_id
+            JOIN currencies c ON c.id = t.currency_id
+            LEFT JOIN currency_transactions r ON r.reverts = t.id
+            WHERE {ENTRY_KEY} = ANY($1)
+            ORDER BY t.id"), &[&keys]).await? {
+            let key = change.as_object_mut().and_then(|change| change.shift_remove("key")).unwrap_or_default();
+            changes.entry(js::to_string(&key)).or_default().push(change);
+        }
     }
     for (entry, key) in entries.iter_mut().zip(&keys) {
         entry["transactions"] = json!(changes.remove(key).unwrap_or_default());
-        entry["variables"] = json!(variables.remove(key).unwrap_or_default());
+        if entry["variables"].is_null() { entry["variables"] = json!([]); }
     }
     Ok(json!({"entries": entries, "more": more}))
+}
+
+/// `search` is in lower case.
+fn mentions(entry: &Entry, search: &str) -> bool {
+    [&entry.name, &entry.user_name].into_iter().chain(entry.variables.iter().map(|change| &change.key)).any(|text| text.to_lowercase().contains(search))
 }
 
 // ---- taking a change back -------------------------------------------------------------------
@@ -286,18 +233,10 @@ mod tests {
     }
 
     #[test]
-    fn long_values_are_cut() {
-        assert_eq!(shortened(json!({"a": 1})), json!({"a": 1}));
-        let text = shortened(json!(["x".repeat(MAX_VALUE)]));
-        assert!(text.as_str().is_some_and(|text| text.chars().count() == MAX_VALUE + 1 && text.starts_with("[\"x")));
-    }
-
-    #[tokio::test]
-    async fn without_a_database_the_variable_still_changes() {
-        let mut ran = false;
-        track_variable("log_test", "", None, async { ran = true; Ok(()) }).await.unwrap();
-        assert!(ran);
-        assert!(track_variable("log_test", "", None, async { bail!("no") }).await.is_err());
+    fn the_search_finds_names_users_and_variables() {
+        let entry: Entry = serde_json::from_value(json!({"key": "a", "name": "Command: !Dice", "source": "command", "state": "finished", "user_id": null, "user_name": "Bob",
+            "error": null, "created_at": "", "finished_at": null, "variables": [{"key": "Mood", "old_value": null, "new_value": 1, "created_at": ""}]})).unwrap();
+        for (search, found) in [("", true), ("!dice", true), ("bob", true), ("mood", true), ("eve", false)] { assert_eq!(mentions(&entry, search), found, "{search}"); }
     }
 
     #[test]

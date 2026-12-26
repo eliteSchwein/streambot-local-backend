@@ -4,6 +4,7 @@
 //! Not ported: `getCurrentInteractionUuid` (an AsyncLocalStorage context). The uuid
 //! is passed explicitly: the executing closure receives its `Interaction`, and
 //! macros get it as the `eventUuid`/`interactionUuid` variables.
+pub mod history;
 pub mod queue;
 
 use crate::{abstracts::api::{api_error, FnApi}, database::users::UserIdentity, internal::runtime, server::{apis::register, registry}};
@@ -27,7 +28,7 @@ fn flush(queue: &mut Queue) {
         match out {
             Out::Interaction(action, interaction) => {
                 registry::notify("notify_interaction", json!({"action": action.as_str(), "interaction": interaction}));
-                if action.is_end() { crate::database::interaction_log::record(interaction); }
+                if action.is_end() { history::record(interaction); }
             }
             Out::Queue(items) => registry::notify("notify_interaction_queue", serde_json::to_value(items).unwrap_or(Value::Null)),
         }

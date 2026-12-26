@@ -2,9 +2,9 @@
 //! controls. A control stores its value in a bot variable, so overlays and macros see it and it
 //! survives a restart, and can run a macro. Cards contain no code.
 use crate::{
-    database::interaction_log::track_variable,
     abstracts::api::{api_error, FnApi},
     config::managed::{normalize_path, write_atomic, Folder, Spec},
+    interactions::history::track_variable,
     internal::log,
     macros, server::{apis::register, registry}, variables,
 };

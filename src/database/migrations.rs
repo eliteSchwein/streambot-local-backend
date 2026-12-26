@@ -145,6 +145,11 @@ pub const MIGRATIONS: &[Migration] = &[
             CREATE INDEX variable_changes_created_idx ON variable_changes (created_at DESC);
         "#,
     },
+    Migration {
+        version: 5,
+        name: "interaction log in the cache backend",
+        sql: "DROP TABLE interaction_log, variable_changes;",
+    },
 ];
 
 pub fn latest_version() -> i32 { MIGRATIONS.iter().map(|migration| migration.version).max().unwrap_or(0) }

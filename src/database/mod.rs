@@ -251,9 +251,9 @@ mod tests {
 
     #[test]
     fn the_latest_schema_version_is_the_last_migration() {
-        assert_eq!(migrations::latest_version(), 4);
+        assert_eq!(migrations::latest_version(), 5);
         let versions: Vec<i32> = migrations::MIGRATIONS.iter().map(|m| m.version).collect();
-        assert_eq!(versions, [1, 2, 3, 4]);
+        assert_eq!(versions, [1, 2, 3, 4, 5]);
     }
 
     #[test]
