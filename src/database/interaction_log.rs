@@ -2,7 +2,7 @@
 //! and the money it moved, and taking a money change back.
 //! Chat message and watch time rewards are not in it, they are never stored as transactions.
 use super::{currencies, events, notify, query, rows_json, users::UserIdentity, Client};
-use crate::{abstracts::{api::FnApi, macro_task::Variables}, interactions::history::{self, Entry}, internal::log, macros::js, server::apis::register};
+use crate::{abstracts::{api::{api_error, FnApi}, macro_task::Variables}, interactions::history::{self, Entry, Reverted}, internal::log, macros::js, server::apis::register};
 use anyhow::{bail, Result};
 use serde_json::{json, Map, Value};
 use std::{cmp::Reverse, collections::HashMap, future::Future};
@@ -59,6 +59,7 @@ pub async fn list(data: &Value) -> Result<Value> {
         .map(|entry| {
             let mut value = json!(entry);
             if entry.source.is_none() { value["source"] = json!("variable"); }
+            for (index, change) in entry.variables.iter().enumerate() { value["variables"][index]["can_revert"] = json!(change.can_revert()); }
             value
         }).collect();
     if database && !only_variables {
@@ -200,6 +201,14 @@ pub fn register_apis() -> Result<(), String> {
     register(FnApi::post("interaction/log/revert", "interaction_log_revert", |data| async move {
         let Some(id) = data["id"].as_i64() else { return json!({"error": "the id of a money change is required"}) };
         revert(id, data.get("partial").is_some_and(js::truthy)).await.unwrap_or_else(|error| super::api_error(&error, "failed to revert the money change"))
+    }))?;
+    register(FnApi::post("interaction/log/revert_variable", "interaction_log_revert_variable", |data| async move {
+        let (Some(key), Some(index)) = (data["key"].as_str(), data["index"].as_u64()) else { return json!({"error": "the key of an entry and the index of its variable change are required"}) };
+        match history::revert_variable(key, index as usize, data.get("overwrite").is_some_and(js::truthy)).await {
+            Ok(Reverted::Done) => json!({"status": "okay"}),
+            Ok(Reverted::Changed { current }) => json!({"status": "changed", "current": current}),
+            Err(error) => api_error(error),
+        }
     }))
 }
 

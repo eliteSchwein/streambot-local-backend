@@ -2,7 +2,7 @@
 //! backend (Redis or file), in chunks, so that a new entry does not rewrite the whole log.
 use super::queue::{Interaction, Source, State};
 use crate::{abstracts::cache::SharedCache, cache::try_get_cache, internal::{log, runtime}, server::registry, variables};
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -43,6 +43,19 @@ pub struct VariableChange {
     /// `None`: deleted.
     pub new_value: Option<Value>,
     pub created_at: String,
+    /// Whether the old value was persistent; unknown in entries of older versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was_persistent: Option<bool>,
+    /// This change takes an earlier one back.
+    #[serde(default)]
+    pub is_revert: bool,
+    #[serde(default)]
+    pub reverted: bool,
+}
+
+impl VariableChange {
+    /// A cut value is lost, so it cannot be put back.
+    pub fn can_revert(&self) -> bool { !self.is_revert && !self.reverted && !self.old_value.as_ref().is_some_and(is_cut) }
 }
 
 struct Log {
@@ -112,6 +125,17 @@ impl Log {
         }).variables.push(change);
     }
 
+    fn variable(&self, entry: &str, index: usize) -> Option<&VariableChange> {
+        self.entries.iter().rev().find(|(_, logged)| logged.key == entry)?.1.variables.get(index)
+    }
+
+    fn reverted(&mut self, entry: &str, index: usize, revert: VariableChange) {
+        let Some((number, entry)) = self.entries.iter_mut().rev().find(|(_, logged)| logged.key == entry) else { return };
+        if let Some(change) = entry.variables.get_mut(index) { change.reverted = true; }
+        entry.variables.push(revert);
+        self.dirty.insert(*number / CHUNK);
+    }
+
     fn forget_user(&mut self, id: &str) {
         for (number, entry) in self.entries.iter_mut().filter(|(_, entry)| entry.user_id.as_deref() == Some(id)) {
             entry.user_id = None;
@@ -169,14 +193,46 @@ pub fn record(interaction: Interaction) { write(interaction.uuid.clone(), move |
 /// change without an interaction. Automatic writes (auto macros, poll results) do not come through here:
 /// they would bury everything else.
 pub async fn track_variable(key: &str, name: &str, interaction: Option<String>, change: impl Future<Output = Result<()>>) -> Result<()> {
-    let old = variables::get(key).await;
+    let (old, was_persistent) = (variables::get(key).await, variables::is_persistent(key).await);
     change.await?;
     let new = variables::get(key).await;
     if old == new { return Ok(()); }
     let cause = interaction.unwrap_or_else(|| format!("variable_{}", uuid::Uuid::new_v4()));
-    let (name, change) = (name.to_owned(), VariableChange { key: key.to_owned(), old_value: old.map(shortened), new_value: new.map(shortened), created_at: timestamp(Utc::now()) });
+    let (name, change) = (name.to_owned(), VariableChange { key: key.to_owned(), old_value: old.map(shortened), new_value: new.map(shortened), created_at: timestamp(Utc::now()), was_persistent: Some(was_persistent), is_revert: false, reverted: false });
     write(cause.clone(), move |log| log.change(cause, name, change));
     Ok(())
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Reverted {
+    Done,
+    /// Something else changed the variable since; nothing was done.
+    Changed { current: Option<Value> },
+}
+
+/// Puts the old value of the variable change number `index` of an entry back. `overwrite` also does that when
+/// the variable has changed since.
+pub async fn revert_variable(entry: &str, index: usize, overwrite: bool) -> Result<Reverted> {
+    // One at a time, so that a change is not taken back twice.
+    static REVERTING: Mutex<()> = Mutex::const_new(());
+    let _guard = REVERTING.lock().await;
+    let change = with_log(|log| log.variable(entry, index).cloned()).await?.ok_or_else(|| anyhow!("this variable change does not exist"))?;
+    if change.is_revert { bail!("a revert cannot be reverted"); }
+    if change.reverted { bail!("this variable change was already reverted"); }
+    if !change.can_revert() { bail!("the old value was too long for the log"); }
+    let current = variables::get(&change.key).await;
+    if !overwrite && current.clone().map(shortened) != change.new_value { return Ok(Reverted::Changed { current }); }
+
+    let is_persistent = variables::is_persistent(&change.key).await;
+    variables::restore(&change.key, change.old_value.clone(), change.was_persistent.unwrap_or(is_persistent)).await?;
+    log::notice(&format!("variable {} was put back to an earlier value", change.key));
+    let revert = VariableChange {
+        key: change.key, old_value: current.map(shortened), new_value: change.old_value, created_at: timestamp(Utc::now()),
+        was_persistent: Some(is_persistent), is_revert: true, reverted: false,
+    };
+    with_log(|log| log.reverted(entry, index, revert)).await?;
+    registry::notify("notify_interaction_log_update", json!({"uuid": entry}));
+    Ok(Reverted::Done)
 }
 
 /// Everything in the log, oldest first.
@@ -191,6 +247,8 @@ fn cut(text: &str) -> String {
     if text.chars().count() <= MAX_TEXT { return text.to_owned(); }
     format!("{}…", text.chars().take(MAX_TEXT).collect::<String>())
 }
+
+fn is_cut(value: &Value) -> bool { value.as_str().is_some_and(|text| text.ends_with('…') && text.chars().count() == MAX_TEXT + 1) }
 
 fn shortened(value: Value) -> Value {
     let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
@@ -212,7 +270,7 @@ mod tests {
         }
     }
 
-    fn change(key: &str) -> VariableChange { VariableChange { key: key.into(), old_value: None, new_value: Some(json!(1)), created_at: timestamp(Utc::now()) } }
+    fn change(key: &str) -> VariableChange { VariableChange { key: key.into(), old_value: None, new_value: Some(json!(1)), created_at: timestamp(Utc::now()), was_persistent: Some(false), is_revert: false, reverted: false } }
 
     async fn open(folder: &std::path::Path) -> Log { Log::open(Arc::new(FileCache::open(folder.join("cache.json")).await.unwrap())).await.unwrap() }
 
@@ -239,6 +297,27 @@ mod tests {
         let log = open(&folder).await;
         assert_eq!(log.entries.iter().map(|(_, entry)| (entry.key.as_str(), entry.user_name.as_str())).collect::<Vec<_>>(), [("a", ""), ("b", "bob")]);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_reverted_change_stays_in_its_entry() {
+        let folder = folder();
+        let mut log = open(&folder).await;
+        log.change("a".into(), String::new(), change("mood"));
+        assert!(log.variable("a", 0).unwrap().can_revert());
+        log.reverted("a", 0, VariableChange { is_revert: true, ..change("mood") });
+        log.save().await.unwrap();
+        let log = open(&folder).await;
+        assert!(log.variable("a", 0).unwrap().reverted && log.variable("a", 1).unwrap().is_revert);
+        assert!(!log.variable("a", 0).unwrap().can_revert() && !log.variable("a", 1).unwrap().can_revert());
+        assert!(log.variable("a", 2).is_none() && log.variable("b", 0).is_none());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn changes_of_older_versions_can_be_reverted() {
+        let change: VariableChange = serde_json::from_value(json!({"key": "a", "old_value": null, "new_value": 1, "created_at": ""})).unwrap();
+        assert!(change.can_revert() && change.was_persistent.is_none());
     }
 
     #[tokio::test]
@@ -274,6 +353,7 @@ mod tests {
     fn long_values_are_cut() {
         assert_eq!(shortened(json!({"a": 1})), json!({"a": 1}));
         let text = shortened(json!(["x".repeat(MAX_TEXT)]));
+        assert!(!VariableChange { old_value: Some(text.clone()), ..change("a") }.can_revert(), "the rest of the value is gone");
         assert!(text.as_str().is_some_and(|text| text.chars().count() == MAX_TEXT + 1 && text.starts_with("[\"x")));
     }
 

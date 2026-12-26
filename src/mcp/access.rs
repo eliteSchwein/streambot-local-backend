@@ -26,6 +26,7 @@ const APIS: &[(&str, Profile, &str)] = &[
     ("media_compress", Standard, "path"), ("media_delete_compressed", Standard, "path"),
     ("users_update", Standard, "id, notes, assets_enabled, assets [{asset, enabled}]"), ("users_balance", Standard, "id, currency, method (add|remove|set), amount"),
     ("interaction_log_revert", Standard, "id (of a transaction in interaction_log), partial (take what is left when the user spent it)"),
+    ("interaction_log_revert_variable", Standard, "key (of an entry in interaction_log), index (of the change in its variables), overwrite (also when the variable has changed since)"),
     ("users_delete", Standard, "id"), ("currencies_save", Standard, "id (to change one), key, name, ..."),
     ("variables_set", Standard, "key, value, to_file"), ("variables_delete", Standard, "key, from_file"),
     ("category_library_save", Standard, "the category from category_library_get, changed"), ("category_library_delete", Standard, "id"), ("category_library_refresh", Standard, "id"),

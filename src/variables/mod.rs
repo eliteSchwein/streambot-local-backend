@@ -98,6 +98,20 @@ pub async fn delete(key: &str, from_file: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Whether the variable is in the file of persistent variables.
+pub async fn is_persistent(key: &str) -> bool { read_static().await.contains_key(key) }
+
+/// Puts an earlier state back: the value (`None`: the variable did not exist) and whether it was persistent.
+pub async fn restore(key: &str, value: Option<Value>, persistent: bool) -> anyhow::Result<()> {
+    let Some(value) = value else { return delete(key, true).await };
+    if !persistent {
+        let _guard = FILE_LOCK.lock().await;
+        let mut values = read_static().await;
+        if values.shift_remove(key).is_some() { write_static(&values).await?; }
+    }
+    set(key, value, persistent).await
+}
+
 pub async fn list() -> Vec<String> {
     let mut keys: BTreeSet<String> = memory().read().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
     if let Some(cache) = try_get_cache() {
