@@ -209,6 +209,7 @@ pub async fn update(id: &str, data: &Value) -> Result<Option<Value>> {
 /// TS `deleteUser`.
 pub async fn delete(id: &str) -> Result<()> {
     query("DELETE FROM users WHERE id = $1", &[&id]).await?;
+    query("UPDATE interaction_log SET user_id = NULL, user_name = '' WHERE user_id = $1", &[&id]).await?;
     notify::user_deleted(id);
     Ok(())
 }

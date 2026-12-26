@@ -1,6 +1,6 @@
 //! Money systems (TS CurrencyHelper, `api/Currencies/*`): currencies, balances, the automatic
 //! rewards (chat messages, watch time, Twitch events) and command costs.
-use super::{events, notify, query, query_one, row_json, rows_json, users::{self, UserIdentity}, Client, GenericClient};
+use super::{events, interaction_log, notify, query, query_one, row_json, rows_json, users::{self, UserIdentity}, Client, GenericClient};
 use crate::{abstracts::api::FnApi, internal::{log, runtime}, macros::js, server::{apis::register, registry}, twitch};
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
@@ -37,7 +37,7 @@ impl Currency {
         })
     }
 
-    fn for_events(&self) -> events::Currency { events::Currency { key: self.key.clone(), name: self.name.clone() } }
+    pub(super) fn for_events(&self) -> events::Currency { events::Currency { key: self.key.clone(), name: self.name.clone() } }
 }
 
 #[derive(Default)]
@@ -209,7 +209,9 @@ impl Balance {
 async fn log_transaction(client: &impl GenericClient, user_id: &str, currency: &Currency, delta: i64, balance_after: i64, reason: &str) -> Result<()> {
     if delta == 0 { return Ok(()); }
     let reason: String = reason.chars().take(200).collect();
-    client.execute("INSERT INTO currency_transactions (user_id, currency_id, delta, balance_after, reason) VALUES ($1, $2, $3, $4, $5)", &[&user_id, &currency.id, &delta, &balance_after, &reason]).await?;
+    let cause = interaction_log::cause();
+    client.execute("INSERT INTO currency_transactions (user_id, currency_id, delta, balance_after, reason, interaction_uuid, transfer_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        &[&user_id, &currency.id, &delta, &balance_after, &reason, &cause.interaction, &cause.transfer]).await?;
     Ok(())
 }
 
@@ -295,6 +297,10 @@ pub async fn spend_balance(user: &UserIdentity, currency: &Currency, amount: i64
 
 /// TS `transferBalance`.
 pub async fn transfer_balance(from: &UserIdentity, to: &UserIdentity, currency: &Currency, amount: i64, ignore_transfer_setting: bool) -> Result<Balance> {
+    interaction_log::as_transfer(transfer(from, to, currency, amount, ignore_transfer_setting)).await
+}
+
+async fn transfer(from: &UserIdentity, to: &UserIdentity, currency: &Currency, amount: i64, ignore_transfer_setting: bool) -> Result<Balance> {
     if !currency.allow_transfer && !ignore_transfer_setting { return Ok(Balance::failed(0, "transfer_disabled")); }
     if from.id == to.id { return Ok(Balance::failed(0, "same_user")); }
     if amount <= 0 { return Ok(Balance::failed(0, "invalid_amount")); }

@@ -73,6 +73,7 @@ pub const KNOWN: &[&str] = &[
     "notify_alert_query",
     "notify_interaction",
     "notify_interaction_queue",
+    "notify_interaction_log_update",
     "notify_assets_update",
     "notify_ads",
     "notify_effect",

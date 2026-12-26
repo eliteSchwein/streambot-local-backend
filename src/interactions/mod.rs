@@ -6,7 +6,7 @@
 //! macros get it as the `eventUuid`/`interactionUuid` variables.
 pub mod queue;
 
-use crate::{abstracts::api::{api_error, FnApi}, internal::runtime, server::{apis::register, registry}};
+use crate::{abstracts::api::{api_error, FnApi}, database::users::UserIdentity, internal::runtime, server::{apis::register, registry}};
 use queue::{Enqueue, Interaction, Out, Queue, Source};
 use futures_util::FutureExt;
 use serde_json::{json, Map, Value};
@@ -25,10 +25,10 @@ fn lock() -> MutexGuard<'static, Queue> {
 fn flush(queue: &mut Queue) {
     for out in std::mem::take(&mut queue.outbox) {
         match out {
-            Out::Interaction(action, interaction) => registry::notify("notify_interaction", json!({
-                "action": action.as_str(),
-                "interaction": interaction,
-            })),
+            Out::Interaction(action, interaction) => {
+                registry::notify("notify_interaction", json!({"action": action.as_str(), "interaction": interaction}));
+                if action.is_end() { crate::database::interaction_log::record(interaction); }
+            }
             Out::Queue(items) => registry::notify("notify_interaction_queue", serde_json::to_value(items).unwrap_or(Value::Null)),
         }
     }
@@ -94,6 +94,8 @@ pub struct Options<F> {
     pub uuid: Option<String>,
     pub name: String,
     pub source: Source,
+    /// Who started it, for the interaction log.
+    pub user: Option<UserIdentity>,
     /// Seconds reserved for the alert this interaction will show; 0 when there is none.
     pub estimated_duration: f64,
     pub execute: F,
@@ -110,6 +112,7 @@ where
         uuid: options.uuid.filter(|uuid| !uuid.is_empty()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
         name: options.name,
         source: options.source,
+        user: options.user.map(Box::new),
         estimated_duration: options.estimated_duration,
         execute: Box::new(move |interaction| Box::pin(execute(interaction))),
     };
@@ -165,6 +168,7 @@ pub fn register_apis() -> Result<(), String> {
             uuid: None,
             name,
             source: Source::Api,
+            user: None,
             estimated_duration,
             execute: move |current: Interaction| async move {
                 let mut variables = variables;
@@ -194,7 +198,7 @@ mod tests {
     #[tokio::test]
     async fn panicking_execute_fails_the_interaction_and_frees_the_queue() {
         let options = |name: &str, panics: bool| Options {
-            uuid: Some(name.to_owned()), name: name.to_owned(), source: Source::Api, estimated_duration: 0.0,
+            uuid: Some(name.to_owned()), name: name.to_owned(), source: Source::Api, user: None, estimated_duration: 0.0,
             execute: move |_| async move { if panics { panic!("task exploded"); } Ok(()) },
         };
         enqueue(options("boom", true));

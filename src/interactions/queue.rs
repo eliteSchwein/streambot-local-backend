@@ -4,6 +4,7 @@
 //! One stays active until its work has finished *and* the time reserved for its
 //! alerts has elapsed. This module is pure: the clock is passed in and
 //! notifications are collected in `outbox`, so the behaviour is unit-testable.
+use crate::database::users::UserIdentity;
 use chrono::DateTime;
 use serde::Serialize;
 use std::{collections::VecDeque, future::Future, pin::Pin};
@@ -36,6 +37,9 @@ pub struct Interaction {
     pub alert_count: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Who started it. Only for the interaction log.
+    #[serde(skip)]
+    pub user: Option<Box<UserIdentity>>,
 }
 
 /// `notify_interaction` action.
@@ -43,6 +47,8 @@ pub struct Interaction {
 pub enum Action { Queued, Start, Update, Finish, Cancel, Failed }
 
 impl Action {
+    pub fn is_end(self) -> bool { matches!(self, Action::Finish | Action::Cancel | Action::Failed) }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Action::Queued => "queued", Action::Start => "start", Action::Update => "update",
@@ -71,6 +77,7 @@ struct Item {
     duration: f64,
     alert_count: u32,
     error: Option<String>,
+    user: Option<Box<UserIdentity>>,
     hold_until_ms: i64,
     execution_finished: bool,
     alert_timing_started: bool,
@@ -111,6 +118,7 @@ impl Item {
             eta_seconds,
             alert_count: self.alert_count,
             error: self.error.clone(),
+            user: self.user.clone(),
         }
     }
 
@@ -138,6 +146,7 @@ pub struct Enqueue {
     pub uuid: String,
     pub name: String,
     pub source: Source,
+    pub user: Option<Box<UserIdentity>>,
     pub estimated_duration: f64,
     pub execute: Execute,
 }
@@ -193,6 +202,7 @@ impl Queue {
             duration: seconds(request.estimated_duration),
             alert_count: 0,
             error: None,
+            user: request.user,
             hold_until_ms: 0,
             execution_finished: false,
             alert_timing_started: false,
@@ -352,7 +362,7 @@ mod tests {
     fn noop() -> Execute { Box::new(|_| Box::pin(async { Ok(()) })) }
 
     fn request(uuid: &str, duration: f64) -> Enqueue {
-        Enqueue { uuid: uuid.into(), name: uuid.into(), source: Source::Api, estimated_duration: duration, execute: noop() }
+        Enqueue { uuid: uuid.into(), name: uuid.into(), source: Source::Api, user: None, estimated_duration: duration, execute: noop() }
     }
 
     fn states(queue: &Queue, now: i64) -> Vec<(String, State, i64)> {

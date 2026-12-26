@@ -92,6 +92,42 @@ pub const MIGRATIONS: &[Migration] = &[
             WHERE NOT EXISTS (SELECT 1 FROM user_assets a WHERE a.user_id = users.id);
         "#,
     },
+    Migration {
+        version: 3,
+        name: "interaction log and reverting money changes",
+        sql: r#"
+            CREATE TABLE interaction_log (
+                id BIGSERIAL PRIMARY KEY,
+                uuid TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                source TEXT NOT NULL,
+                state TEXT NOT NULL,
+                user_id TEXT,                              -- no reference: not every viewer is in users
+                user_name TEXT NOT NULL DEFAULT '',
+                error TEXT,
+                created_at TIMESTAMPTZ NOT NULL,
+                finished_at TIMESTAMPTZ
+            );
+
+            CREATE INDEX interaction_log_created_idx ON interaction_log (created_at DESC);
+
+            ALTER TABLE currency_transactions
+                ADD COLUMN interaction_uuid TEXT,          -- no reference: the price is paid before the interaction is stored
+                ADD COLUMN transfer_id TEXT,               -- the same for both sides
+                -- UNIQUE: a change is taken back once. Deferred, so a backup restores in any order.
+                ADD COLUMN reverts BIGINT UNIQUE REFERENCES currency_transactions (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+            -- Both sides of a transfer were written in one transaction, so now() was the same.
+            WITH pairs AS (
+                SELECT s.id AS sent, r.id AS received
+                FROM currency_transactions s
+                JOIN currency_transactions r ON r.created_at = s.created_at AND r.currency_id = s.currency_id AND r.delta = -s.delta AND r.user_id <> s.user_id
+                WHERE s.delta < 0 AND s.reason LIKE 'transfer to %' AND r.reason LIKE 'transfer from %'
+            )
+            UPDATE currency_transactions t SET transfer_id = 'transfer_' || pairs.sent
+            FROM pairs WHERE t.id IN (pairs.sent, pairs.received);
+        "#,
+    },
 ];
 
 pub fn latest_version() -> i32 { MIGRATIONS.iter().map(|migration| migration.version).max().unwrap_or(0) }

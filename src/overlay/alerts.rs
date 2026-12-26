@@ -409,7 +409,7 @@ pub fn register_apis() -> Result<(), String> {
         let name = ["name", "asset", "message"].iter().find_map(|key| field(key)).unwrap_or_else(|| "API Alert".to_owned());
         let duration = Some(payload.get("duration").map_or(0.0, js::to_number)).filter(|n| n.is_finite()).unwrap_or(0.0);
         let interaction = interactions::enqueue(interactions::Options {
-            uuid: None, name, source: interactions::queue::Source::Api, estimated_duration: duration,
+            uuid: None, name, source: interactions::queue::Source::Api, user: None, estimated_duration: duration,
             execute: move |current: interactions::queue::Interaction| async move {
                 let mut alert = payload.as_object().cloned().unwrap_or_default();
                 let uuid = alert.get("event-uuid").filter(|v| !v.is_null()).map_or_else(|| current.uuid.clone(), js::to_string);

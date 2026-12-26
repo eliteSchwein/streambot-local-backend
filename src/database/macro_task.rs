@@ -7,7 +7,7 @@
 //! The result is `{success, reason?, balance, amount, currency, currency_name, user, user_name}`.
 //! `spend` only removes the amount when the user can afford it, so it combines with a condition
 //! task: `${currency_result.success} == true`.
-use super::{currencies::{self, Balance}, events, users::{self, UserIdentity}};
+use super::{currencies::{self, Balance}, events, interaction_log, users::{self, UserIdentity}};
 use crate::{abstracts::macro_task::{MacroTask, TaskFuture, Variables}, internal::log, macros::{self, js}};
 use serde_json::{json, Map, Value};
 
@@ -21,7 +21,10 @@ impl MacroTask for CurrencyTask {
             // A macro started by a currency event must not start currency events again,
             // otherwise "on change -> add currency" would loop forever.
             let from_currency_event = variables.get("currencyEvent") == Some(json!(true)) || variables.get("event").is_some_and(|event| event["currencyEvent"] == json!(true));
-            if from_currency_event { events::without_currency_events(execute(method, &data, variables)).await } else { execute(method, &data, variables).await };
+            let interaction = ["interactionUuid", "eventUuid"].iter().find_map(|key| text(variables.get(key).as_ref())).filter(|uuid| !uuid.is_empty());
+            interaction_log::caused_by(interaction, async {
+                if from_currency_event { events::without_currency_events(execute(method, &data, variables)).await } else { execute(method, &data, variables).await };
+            }).await;
             Ok(())
         })
     }

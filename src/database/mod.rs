@@ -7,6 +7,7 @@ pub mod backup;
 pub mod commands;
 pub mod currencies;
 pub mod events;
+pub mod interaction_log;
 pub mod macro_task;
 pub mod migrations;
 pub mod notify;
@@ -236,6 +237,7 @@ pub fn register_apis() -> Result<(), String> {
     use crate::{abstracts::api::FnApi, server::apis::register};
     users::register_apis()?;
     currencies::register_apis()?;
+    interaction_log::register_apis()?;
     register(FnApi::post("integrations/postgres/reconnect", "integrations_postgres_reconnect", |_| async move {
         connect().await;
         json!({"status": "okay", "postgres": integrations::safe().await["postgres"]})
@@ -249,9 +251,9 @@ mod tests {
 
     #[test]
     fn the_latest_schema_version_is_the_last_migration() {
-        assert_eq!(migrations::latest_version(), 2);
+        assert_eq!(migrations::latest_version(), 3);
         let versions: Vec<i32> = migrations::MIGRATIONS.iter().map(|m| m.version).collect();
-        assert_eq!(versions, [1, 2]);
+        assert_eq!(versions, [1, 2, 3]);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Commands from files (TS TwitchCommands.ts): `commands/*.yaml|yml|json` of the config folder,
 //! their temporary runtime overrides, and running them when a chat message triggers one.
 use super::{params::{self, js_number, js_truthy, number_value, UserParam}, state, Command, Context, Run};
-use crate::{config::{file::get_config_files, settings}, interactions::{self, queue::Source}, internal::log, locale::translate, macros, macros::template::to_js_string,
+use crate::{database::interaction_log::caused_by, config::{file::get_config_files, settings}, interactions::{self, queue::Source}, internal::log, locale::translate, macros, macros::template::to_js_string,
     server::registry, text, twitch::{access, client, message_links, permissions, shield}};
 use crate::database::{currencies::{charge_command_costs, find, normalize_command_costs, ChargedCost, CommandCost, CommandCostResult}, users::UserIdentity};
 use anyhow::{bail, Result};
@@ -443,10 +443,11 @@ async fn execute(name: &str, used: &Used, raw: Vec<String>, context: Context) {
 
     // Charged last, so nobody pays for a command that is rejected anyway; the broadcaster is free.
     let costs = normalize_command_costs(pick(&option, &["costs", "cost"]));
+    let event_uuid = format!("command_{}", uuid::Uuid::new_v4());
+    let user = UserIdentity { id: context.user_id.clone(), login: context.user_name.clone(), display_name: context.user_display_name.clone() };
     let mut paid: Vec<Value> = Vec::new();
     if !costs.is_empty() && !broadcaster {
-        let user = UserIdentity { id: context.user_id.clone(), login: context.user_name.clone(), display_name: context.user_display_name.clone() };
-        match charge_command_costs(&user, &costs, &format!("command !{name}")).await {
+        match caused_by(Some(event_uuid.clone()), charge_command_costs(&user, &costs, &format!("command !{name}"))).await {
             Ok(CommandCostResult::Charged(charged)) => {
                 if !charged.is_empty() { log::regular(&format!("command {name}: {} paid {}", context.user_name, format_costs(&costs))); }
                 paid = charged.iter().map(ChargedCost::to_json).collect();
@@ -470,7 +471,6 @@ async fn execute(name: &str, used: &Used, raw: Vec<String>, context: Context) {
         SingleUse::None => {}
     }
 
-    let event_uuid = format!("command_{}", uuid::Uuid::new_v4());
     message_links::link_message_to_event(Some(&context.message_id).filter(|id| !id.is_empty()).map(String::as_str), Some(&event_uuid));
 
     let command_context = json!({"messageId": context.message_id, "userId": context.user_id, "userName": context.user_name, "userDisplayName": context.user_display_name,
@@ -539,6 +539,7 @@ async fn execute(name: &str, used: &Used, raw: Vec<String>, context: Context) {
         uuid: Some(event_uuid),
         name: format!("Command: !{name}"),
         source: Source::Command,
+        user: Some(user),
         estimated_duration,
         execute: move |interaction: interactions::queue::Interaction| async move {
             run(data, Some(interaction.uuid)).await;

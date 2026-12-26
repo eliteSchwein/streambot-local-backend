@@ -520,6 +520,7 @@ pub async fn trigger_configured_event(config_name: &str, mut variables: Map<Stri
         uuid: Some(uuid),
         name: interaction_name,
         source: Source::Event,
+        user: crate::database::interaction_log::user_of(&variables),
         estimated_duration: if has_asset && !has_macro { estimated_duration } else { 0.0 },
         execute: move |interaction: interactions::queue::Interaction| async move {
             execute(variables, Some(interaction.uuid)).await;

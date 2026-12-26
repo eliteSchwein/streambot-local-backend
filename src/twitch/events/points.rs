@@ -2,7 +2,7 @@
 //! A redemption is handled when a config file in `channel_points/` carries the reward's title; the viewer's
 //! points are refunded (the redemption is CANCELED, with a whisper) whenever it cannot run.
 use super::*;
-use crate::{locale::translate, twitch::{access, channel_points, shield, channel_points::api::update_status}};
+use crate::{database::users::UserIdentity, locale::translate, twitch::{access, channel_points, shield, channel_points::api::update_status}};
 use std::{collections::HashMap, sync::LazyLock, time::Instant};
 
 const DUPLICATE_TTL: Duration = Duration::from_secs(30 * 60);
@@ -192,6 +192,7 @@ async fn run_configured(event: &'static Event, redemption: &Redemption<'_>, even
             uuid: Some(event_uuid.to_owned()),
             name: format!("Channel Point: {}", redemption.title()),
             source: Source::ChannelPoint,
+            user: Some(UserIdentity { id: text(payload, "user_id").to_owned(), login: redemption.user.to_owned(), display_name: text(payload, "user_name").to_owned() }),
             estimated_duration: 0.0,
             execute: move |interaction: interactions::queue::Interaction| async move { run(Some(interaction.uuid)).await; Ok(()) },
         });
