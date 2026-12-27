@@ -1,6 +1,6 @@
 //! The ffmpeg command lines of a camera stream (TS WebcamPipeline and the capture/encoder choice of
 //! WebcamStreamHelper): camera -> encoder -> cloud SRT/RTSP + local RTSP, optionally through the blur worker.
-use super::{control::filter_name, devices::Device, encoders::{build_encoder_args, Codec, Encoder, Settings}};
+use super::{control::TAKE_COMMANDS_OFTEN, devices::Device, encoders::{build_encoder_args, Codec, Encoder, Settings}};
 use regex::Regex;
 use std::{path::PathBuf, sync::LazyLock};
 
@@ -8,9 +8,8 @@ use std::{path::PathBuf, sync::LazyLock};
 pub struct AudioInput {
     /// PulseAudio source.
     pub source: String,
-    /// Factor at the start; `Control` changes it later.
-    pub gain: f64,
-    pub noise_reduction: bool,
+    /// The filters with their values at the start; `Control` changes them later.
+    pub chain: String,
 }
 
 #[derive(Debug, Clone)]
@@ -48,15 +47,11 @@ pub fn build_camera_input(device_path: &str, input_format: &str, size: &str, fps
 
 struct Audio { input: Vec<String>, output: Vec<String> }
 
-/// Rumble below speech, then steady noise such as fans.
-const NOISE_REDUCTION: &str = "highpass=f=80,afftdn=nr=12:nf=-40:tn=1,";
-
-/// Input 0 is the video. The volume is part of the filter from the start: a muted microphone is never audible.
+/// Input 0 is the video.
 fn audio_args(microphones: &[AudioInput]) -> Audio {
     if microphones.is_empty() { return Audio { input: Vec::new(), output: Vec::new() }; }
     let input = microphones.iter().flat_map(|microphone| strings(&["-f", "pulse", "-i", &microphone.source])).collect();
-    let mut filter: String = microphones.iter().enumerate().map(|(index, microphone)| format!("[{}:a:0]aresample=async=1,{}{}={}[mic{index}];",
-        index + 1, if microphone.noise_reduction { NOISE_REDUCTION } else { "" }, filter_name(index), microphone.gain)).collect();
+    let mut filter: String = microphones.iter().enumerate().map(|(index, microphone)| format!("[{}:a:0]aresample=async=1,{}[mic{index}];", index + 1, microphone.chain)).collect();
     for index in 0..microphones.len() { filter.push_str(&format!("[mic{index}]")); }
     // Without `normalize` a second microphone does not make the first one quieter; the limiter keeps the sum from clipping.
     filter.push_str(&format!("amix=inputs={}:duration=longest:normalize=0,alimiter=limit=0.95:level=disabled[audio]", microphones.len()));
@@ -108,6 +103,7 @@ pub fn build_direct_command(options: &Options) -> Result<Vec<String>, String> {
     let audio = audio_args(&options.microphones);
     let mut command = vec![options.ffmpeg.clone()];
     command.extend(strings(&["-hide_banner", "-loglevel", "warning"]));
+    if options.control.is_some() { command.extend(strings(&TAKE_COMMANDS_OFTEN)); }
     command.extend(encoder.global);
     command.extend(options.camera_input.clone());
     command.extend(audio.input);
@@ -135,6 +131,7 @@ pub fn build_blur_commands(options: &Options) -> Result<BlurCommands, String> {
     capture.extend(strings(&["-vf", &format!("scale={}:{}", options.width, options.height), "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]));
     let mut encode = vec![options.ffmpeg.clone()];
     encode.extend(strings(&["-hide_banner", "-loglevel", "warning"]));
+    if options.control.is_some() { encode.extend(strings(&TAKE_COMMANDS_OFTEN)); }
     encode.extend(encoder.global);
     encode.extend(strings(&["-use_wallclock_as_timestamps", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-video_size", &format!("{}x{}", options.width, options.height), "-framerate", &options.fps.to_string(), "-i", if options.control.is_some() { FRAMES_BESIDE_CONTROL } else { "pipe:0" }]));
     encode.extend(audio.input);
@@ -202,13 +199,13 @@ mod tests {
     #[test]
     fn the_direct_command_encodes_once_and_fans_out_with_tee() {
         let mut with_audio = options(Codec::H264);
-        with_audio.microphones = vec![AudioInput { source: "alsa_input.mic".into(), gain: 1.0, noise_reduction: false }];
+        with_audio.microphones = vec![AudioInput { source: "alsa_input.mic".into(), chain: "volume@mic0=volume=1".into() }];
         with_audio.control = Some("/run/a.ctl".into());
         let command = build_direct_command(&with_audio).unwrap().join(" ");
-        assert_eq!(command, "sh -c exec 0<>\"$0\"; exec \"$@\" /run/a.ctl ffmpeg -hide_banner -loglevel warning -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam \
+        assert_eq!(command, "sh -c exec 0<>\"$0\"; exec \"$@\" /run/a.ctl ffmpeg -hide_banner -loglevel warning -stats_period 0.05 -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam \
             -f pulse -i alsa_input.mic -map 0:v:0 -vf scale=1280:720,format=yuv420p \
             -c:v libx264 -preset veryfast -tune zerolatency -profile:v baseline -b:v 2500k -maxrate 2500k -bufsize 5000k -g 60 \
-            -filter_complex [1:a:0]aresample=async=1,volume@mic0=1[mic0];[mic0]amix=inputs=1:duration=longest:normalize=0,alimiter=limit=0.95:level=disabled[audio] \
+            -filter_complex [1:a:0]aresample=async=1,volume@mic0=volume=1[mic0];[mic0]amix=inputs=1:duration=longest:normalize=0,alimiter=limit=0.95:level=disabled[audio] \
             -map [audio] -c:a libopus -b:a 96k -ac 2 -ar 48000 \
             -f tee [f=mpegts:mpegts_flags=+resend_headers]srt://cloud:8890?streamid=publish:k:secret&pkt_size=1316|[f=rtsp:rtsp_transport=tcp:onfail=ignore]rtsp://127.0.0.1:8554/streambot/webcam-a");
         let mut local_only = options(Codec::H264);
@@ -247,15 +244,15 @@ mod tests {
     }
 
     #[test]
-    fn microphones_are_mixed_and_a_muted_one_starts_silent() {
+    fn microphones_are_mixed_after_their_own_filters() {
         let mut two = options(Codec::H264);
-        two.microphones = vec![AudioInput { source: "a".into(), gain: 0.0, noise_reduction: true }, AudioInput { source: "b".into(), gain: 1.5, noise_reduction: false }];
+        two.microphones = vec![AudioInput { source: "a".into(), chain: "volume@mic0=volume=0".into() }, AudioInput { source: "b".into(), chain: "volume@mic1=volume=1.5".into() }];
         two.control = Some("/run/a.ctl".into());
         let commands = build_blur_commands(&two).unwrap();
         assert_eq!(commands.capture[0], "ffmpeg", "only the encoder has microphones");
         let encode = commands.encode.join(" ");
         assert!(encode.starts_with("sh -c exec 3<&0 0<>\"$0\"; exec \"$@\" /run/a.ctl ffmpeg ") && encode.contains(" -i /dev/fd/3 -f pulse -i a -f pulse -i b -map 0:v:0 "), "{encode}");
-        assert!(encode.contains("[1:a:0]aresample=async=1,highpass=f=80,afftdn=nr=12:nf=-40:tn=1,volume@mic0=0[mic0];[2:a:0]aresample=async=1,volume@mic1=1.5[mic1];[mic0][mic1]amix=inputs=2:"), "{encode}");
+        assert!(encode.contains("[1:a:0]aresample=async=1,volume@mic0=volume=0[mic0];[2:a:0]aresample=async=1,volume@mic1=volume=1.5[mic1];[mic0][mic1]amix=inputs=2:"), "{encode}");
     }
 
     #[test]

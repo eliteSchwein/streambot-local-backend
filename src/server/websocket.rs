@@ -1,5 +1,5 @@
 use axum::{
-    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, ConnectInfo, Path, Query},
+    extract::{ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade}, ConnectInfo, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::any,
@@ -228,11 +228,23 @@ async fn upgrade_cava(ws: WebSocketUpgrade, Path(target): Path<String>) -> Respo
     let Some(subscription) = crate::cava::subscribe(target.trim().to_owned()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    ws.max_message_size(1024).on_upgrade(move |socket| serve_cava(socket, subscription))
+    ws.max_message_size(1024).on_upgrade(move |socket| serve_frames(socket, subscription))
 }
 
-/// These sockets only deliver their target's latest frame. They never enter the RPC registry.
-async fn serve_cava(mut socket: WebSocket, mut subscription: crate::cava::Subscription) {
+/// The sound levels of a microphone. Only levels, never the sound itself.
+async fn upgrade_microphone(ws: WebSocketUpgrade, Path(id): Path<String>) -> Response {
+    let Some(subscription) = crate::webcam::meter::subscribe(id.trim()) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    ws.max_message_size(1024).on_upgrade(move |socket| serve_frames(socket, subscription))
+}
+
+trait Frames: Send { fn next(&mut self) -> impl Future<Output = Option<Utf8Bytes>> + Send; }
+impl Frames for crate::cava::Subscription { async fn next(&mut self) -> Option<Utf8Bytes> { Self::next(self).await } }
+impl Frames for crate::webcam::meter::Subscription { async fn next(&mut self) -> Option<Utf8Bytes> { Self::next(self).await } }
+
+/// These sockets only deliver the latest frame. They never enter the RPC registry.
+async fn serve_frames(mut socket: WebSocket, mut subscription: impl Frames) {
     let period = Duration::from_secs(30);
     let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
     let mut alive = true;
@@ -263,6 +275,7 @@ fn router() -> Router {
     Router::new().route("/", any(upgrade)).route("/ws", any(upgrade))
         .route("/cava/{target}", any(upgrade_cava)).route("/cava/{target}/", any(upgrade_cava))
         .route("/ws/cava/{target}", any(upgrade_cava)).route("/ws/cava/{target}/", any(upgrade_cava))
+        .route("/microphone/{id}", any(upgrade_microphone)).route("/ws/microphone/{id}", any(upgrade_microphone))
 }
 
 pub async fn run(config: ServerConfig) -> std::io::Result<()> {

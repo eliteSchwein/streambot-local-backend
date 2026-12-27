@@ -5,6 +5,8 @@
 //! path (`/dev/v4l/by-id`, or `by-path`), so they keep their settings when `/dev/videoN` changes.
 mod blur;
 mod control;
+pub mod meter;
+mod tuning;
 pub mod devices;
 pub mod encoders;
 pub mod hotplug;
