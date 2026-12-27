@@ -255,11 +255,10 @@ fn evaluate(expression: &Value, variables: &Value) -> Result<Value, String> {
     let Value::String(text) = expression else { return Ok(expression.clone()) };
     let trimmed = text.trim();
     if trimmed.is_empty() { return Ok(Value::String(String::new())); }
-    if let Some(path) = trimmed.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')).filter(|path| !path.contains('}')) {
-        if !path.is_empty() {
+    if let Some(path) = trimmed.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')).filter(|path| !path.contains('}'))
+        && !path.is_empty() {
             return path_value(variables, path).ok_or_else(|| format!("variable {} is undefined", path.trim()));
         }
-    }
     if !trimmed.contains("${") && !trimmed.chars().any(|c| "+-*/%<>=!&|()".contains(c)) { return Ok(expression.clone()); }
     Parser { tokens: tokenize(trimmed)?, index: 0, variables }.parse()
 }

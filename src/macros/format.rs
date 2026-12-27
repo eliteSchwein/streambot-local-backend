@@ -354,9 +354,8 @@ fn truncate(data: &Value) -> String {
     let chars: Vec<char> = value.chars().collect();
     if chars.len() <= length { return value; }
     let mut cut: String = chars.iter().take(length.saturating_sub(suffix.chars().count())).collect();
-    if flag(data, "words") {
-        if let Some(space) = cut.rfind(char::is_whitespace).filter(|&index| index > 0) { cut.truncate(space); }
-    }
+    if flag(data, "words")
+        && let Some(space) = cut.rfind(char::is_whitespace).filter(|&index| index > 0) { cut.truncate(space); }
     format!("{}{suffix}", cut.trim_end())
 }
 
@@ -651,7 +650,7 @@ mod tests {
         assert_eq!(replace(&json!({"value": "Foo foo", "search": "foo", "replacement": "x", "ignore_case": true})).unwrap(), "x x");
         assert_eq!(replace(&json!({"value": "john smith", "search": "(\\w+) (\\w+)", "replacement": "$2, $1", "regex": true})).unwrap(), "smith, john");
         assert_eq!(replace(&json!({"value": "abc", "search": "b", "replacement": "[$`|$']", "regex": true})).unwrap(), "a[a|c]c");
-        assert_eq!(replace(&json!({"value": "abc", "search": "(", "regex": true, "replacement": ""})).is_err(), true);
+        assert!(replace(&json!({"value": "abc", "search": "(", "regex": true, "replacement": ""})).is_err());
         assert_eq!(replace(&json!({"value": "abc", "search": "", "replacement": "x"})).unwrap(), "abc");
     }
 

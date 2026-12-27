@@ -236,7 +236,7 @@ impl Coral {
             ensure!(!tensor.is_null(), "missing Coral output tensor");
             let bytes = (self.byte_size)(tensor);
             ensure!(
-                bytes != 0 && bytes % size_of::<f32>() == 0 && bytes <= 1024 * 1024,
+                bytes != 0 && bytes.is_multiple_of(size_of::<f32>()) && bytes <= 1024 * 1024,
                 "invalid Coral output size"
             );
             let mut out: Vec<f32> = vec![0.0; bytes / size_of::<f32>()];
@@ -322,7 +322,7 @@ impl Detector for Coral {
                 count <= boxes.len() / 4 && count <= scores.len(),
                 "invalid Coral detection count"
             );
-            for (coordinates, score) in boxes.chunks_exact(4).zip(scores).take(count) {
+            for (coordinates, score) in boxes.as_chunks::<4>().0.iter().zip(scores).take(count) {
                 if !score.is_finite() || score < 0.35 {
                     continue;
                 }

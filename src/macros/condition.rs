@@ -26,6 +26,20 @@ enum Js {
     Obj,
 }
 
+/// JavaScript's `String(value)`.
+impl std::fmt::Display for Js {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Js::Undefined => formatter.write_str("undefined"),
+            Js::Null => formatter.write_str("null"),
+            Js::Bool(flag) => write!(formatter, "{flag}"),
+            Js::Num(number) => formatter.write_str(&format_number(*number)),
+            Js::Str(text) => formatter.write_str(text),
+            Js::Obj => formatter.write_str("[object Object]"),
+        }
+    }
+}
+
 impl Js {
     fn truthy(&self) -> bool {
         match self {
@@ -56,17 +70,6 @@ impl Js {
                     _ => text.parse().unwrap_or(f64::NAN),
                 }
             }
-        }
-    }
-
-    fn to_string(&self) -> String {
-        match self {
-            Js::Undefined => "undefined".into(),
-            Js::Null => "null".into(),
-            Js::Bool(flag) => flag.to_string(),
-            Js::Num(number) => format_number(*number),
-            Js::Str(text) => text.clone(),
-            Js::Obj => "[object Object]".into(),
         }
     }
 

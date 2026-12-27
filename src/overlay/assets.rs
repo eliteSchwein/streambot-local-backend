@@ -14,8 +14,10 @@ const WLED_CHANNELS: [&str; 5] = ["red", "green", "blue", "white", "effect"];
 fn folder() -> Folder { Folder::new(SPEC) }
 
 static CONFIGS: LazyLock<Mutex<Map<String, Value>>> = LazyLock::new(Default::default);
+/// `(size and modification time, duration)`
+type ProbedDuration = (String, Option<u64>);
 /// Probe results per media file, valid while the file keeps its size and modification time.
-static DURATIONS: LazyLock<Mutex<HashMap<PathBuf, (String, Option<u64>)>>> = LazyLock::new(Default::default);
+static DURATIONS: LazyLock<Mutex<HashMap<PathBuf, ProbedDuration>>> = LazyLock::new(Default::default);
 
 fn lock() -> std::sync::MutexGuard<'static, Map<String, Value>> { CONFIGS.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -156,9 +158,8 @@ fn parse_probe(output: &str) -> Option<u64> {
 
 async fn probe(file: &Path, asset: &str) -> Option<u64> {
     let key = std::fs::metadata(file).ok().map(|m| format!("{}:{:?}", m.len(), m.modified().ok()));
-    if let Some(key) = &key {
-        if let Some((cached, duration)) = DURATIONS.lock().unwrap_or_else(|e| e.into_inner()).get(file) { if cached == key { return *duration; } }
-    }
+    if let Some(key) = &key
+        && let Some((cached, duration)) = DURATIONS.lock().unwrap_or_else(|e| e.into_inner()).get(file) && cached == key { return *duration; }
     let output = tokio::time::timeout(Duration::from_secs(15), tokio::process::Command::new("ffprobe")
         .args(["-v", "error", "-show_entries", "format=duration:stream=duration", "-of", "json"]).arg(file).kill_on_drop(true).output()).await;
     let duration = match output {

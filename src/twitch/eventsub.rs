@@ -88,9 +88,8 @@ impl Dedup {
         if message_id.is_empty() { return true; }
         if !self.seen.insert(message_id.to_owned()) { return false; }
         self.order.push_back(message_id.to_owned());
-        if self.order.len() > DEDUP_WINDOW {
-            if let Some(oldest) = self.order.pop_front() { self.seen.remove(&oldest); }
-        }
+        if self.order.len() > DEDUP_WINDOW
+            && let Some(oldest) = self.order.pop_front() { self.seen.remove(&oldest); }
         true
     }
 }
@@ -167,9 +166,8 @@ async fn subscribe_all(client: &TwitchClient, session_id: &str, subscriptions: &
 /// Forwards what is still arriving on a socket that is being replaced, until it closes.
 async fn drain(socket: &mut Socket, events: &mpsc::UnboundedSender<Notification>, dedup: &mut Dedup) {
     while let Ok(Some((message_id, frame))) = next_frame(socket, DRAIN_TIMEOUT).await {
-        if let Frame::Notification(notification) = frame {
-            if dedup.first_time(&message_id) { let _ = events.send(notification); }
-        }
+        if let Frame::Notification(notification) = frame
+            && dedup.first_time(&message_id) { let _ = events.send(notification); }
     }
     let _ = socket.close(None).await;
 }

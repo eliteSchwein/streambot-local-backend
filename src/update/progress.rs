@@ -61,11 +61,10 @@ pub async fn run_install_script(script: &str, to: f64, on_progress: ProgressCall
         if lower.starts_with("downloading") { *stage = "downloading"; on_progress(Progress::stage("downloading").percent(0.0).message(line)); return; }
         if lower.starts_with("extracting") { *stage = "extracting"; on_progress(Progress::stage("extracting").percent(extract_at).message(line)); return; }
         if lower.contains("installed in") { on_progress(Progress::stage("installing").percent(to).message(line)); return; }
-        if *stage == "downloading" && stderr {
-            if let Some(percent) = parse_percent(line) {
+        if *stage == "downloading" && stderr
+            && let Some(percent) = parse_percent(line) {
                 on_progress(Progress { stage: "downloading", percent: Some(scale_percent(percent, 0.0, extract_at)), package_percent: Some(percent), ..Progress::default() });
             }
-        }
     });
     run_streaming("bash", &[script], None, &[], callback).await.map(|_| ())
 }

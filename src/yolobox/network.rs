@@ -96,7 +96,7 @@ mod tests {
         assert!(ranges().is_empty());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        assert_eq!(scan(port, &["127.0.0.1".into(), "127.0.0.2".into()]).await.len() >= 1, true);
+        assert!(!scan(port, &["127.0.0.1".into(), "127.0.0.2".into()]).await.is_empty());
         assert!(scan(1, &["127.0.0.1".into()]).await.is_empty());
     }
 }

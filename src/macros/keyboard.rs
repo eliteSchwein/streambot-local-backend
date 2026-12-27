@@ -23,9 +23,8 @@ fn extract_keys(value: &Value) -> Vec<String> {
         other => {
             let raw = js::to_string(other).trim().to_owned();
             if raw.is_empty() { return Vec::new(); }
-            if raw.starts_with('[') && raw.ends_with(']') {
-                if let Ok(Value::Array(parsed)) = serde_json::from_str::<Value>(&raw) { return parsed.iter().map(js::to_string).collect(); }
-            }
+            if raw.starts_with('[') && raw.ends_with(']')
+                && let Ok(Value::Array(parsed)) = serde_json::from_str::<Value>(&raw) { return parsed.iter().map(js::to_string).collect(); }
             let inner = raw.strip_prefix('[').unwrap_or(&raw);
             let inner = inner.strip_suffix(']').unwrap_or(inner);
             inner.split([',', '+', '\n']).map(|key| {

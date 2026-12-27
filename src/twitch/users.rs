@@ -99,9 +99,8 @@ pub async fn build_user_object(client: &TwitchClient, user: &Value) -> Value {
 
 /// A user by numeric id (tried first when the query is all digits) or login.
 async fn lookup(client: &TwitchClient, query: &str) -> Result<Option<Value>> {
-    if query.chars().all(|c| c.is_ascii_digit()) {
-        if let Some(user) = client.user_by_id(query).await? { return Ok(Some(user)); }
-    }
+    if query.chars().all(|c| c.is_ascii_digit())
+        && let Some(user) = client.user_by_id(query).await? { return Ok(Some(user)); }
     client.user_by_login(query).await
 }
 

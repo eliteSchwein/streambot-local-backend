@@ -18,9 +18,8 @@ struct Summaries(HashMap<String, (u64, Instant)>);
 impl Summaries {
     fn insert(&mut self, id: &str, total: u64, now: Instant) {
         self.0.retain(|_, (_, at)| now.duration_since(*at) < KEEP);
-        if self.0.len() >= MAX_SUMMARIES {
-            if let Some(oldest) = self.0.iter().min_by_key(|(_, (_, at))| *at).map(|(id, _)| id.clone()) { self.0.remove(&oldest); }
-        }
+        if self.0.len() >= MAX_SUMMARIES
+            && let Some(oldest) = self.0.iter().min_by_key(|(_, (_, at))| *at).map(|(id, _)| id.clone()) { self.0.remove(&oldest); }
         self.0.insert(id.to_owned(), (total, now));
     }
 

@@ -72,7 +72,7 @@ pub fn register_apis() -> Result<(), String> {
         Value::Null
     }))?;
     register(FnApi::post("system/halt", "halt_system", |data| async move {
-        if !data.get("target").is_some_and(|target| crate::macros::js::truthy(target)) { return api_error("missing target"); }
+        if !data.get("target").is_some_and(crate::macros::js::truthy) { return api_error("missing target"); }
         match data["target"].as_str() {
             Some("reboot") => reboot().await,
             Some("halt") => shutdown().await,

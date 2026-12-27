@@ -363,11 +363,10 @@ pub(crate) fn run(path: &OsStr) -> Result<()> {
                         Kind::Face => config.blur_faces,
                         Kind::Plate => config.blur_plates,
                     };
-                    if blur {
-                        if let Some(rect) = detection.bounds.rect(size, kind.padding()) {
+                    if blur
+                        && let Some(rect) = detection.bounds.rect(size, kind.padding()) {
                             pixelate(&mut frame, rect)?;
                         }
-                    }
                 }
             }
 

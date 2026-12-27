@@ -231,9 +231,8 @@ async fn stop_internal() {
         return;
     }
     let layout = Layout::real();
-    if layout.is_service_installed() {
-        if let Err(message) = tools::systemctl_user(&["stop", SERVICE_NAME]).await { log::warn(&format!("failed to stop ollama service: {message}")); }
-    }
+    if layout.is_service_installed()
+        && let Err(message) = tools::systemctl_user(&["stop", SERVICE_NAME]).await { log::warn(&format!("failed to stop ollama service: {message}")); }
     state().running = false;
     emit_update();
 }
@@ -577,7 +576,7 @@ mod tests {
         config::apply_external(&request).await.unwrap();
         let section = config::get().await;
         assert_eq!((section["external"].clone(), section["model"].clone(), section["external_ollama"]["api_key"].clone(), section["external_ollama"]["url"].clone()), (json!(false), json!(""), json!("sk-secret"), json!("http://box:11434")));
-        assert_eq!(config::set_enabled(false).await.unwrap(), true);
+        assert!(config::set_enabled(false).await.unwrap());
         config::set_model(" gemma3:1b ").await.unwrap();
         config::set_context_size(4096.7).await.unwrap();
         let section = config::get().await;

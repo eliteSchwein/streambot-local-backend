@@ -55,12 +55,11 @@ pub async fn init() {
 pub fn cached() -> Map<String, Value> { memory().read().unwrap_or_else(|e| e.into_inner()).clone() }
 
 pub async fn get(key: &str) -> Option<Value> {
-    if let Some(cache) = try_get_cache() {
-        if let Ok(Some(value)) = cache.get(&format!("{CACHE_PREFIX}{key}")).await {
+    if let Some(cache) = try_get_cache()
+        && let Ok(Some(value)) = cache.get(&format!("{CACHE_PREFIX}{key}")).await {
             memory().write().unwrap_or_else(|e| e.into_inner()).insert(key.to_owned(), value.clone());
             return Some(value);
         }
-    }
     memory().read().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
 }
 

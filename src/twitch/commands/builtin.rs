@@ -173,6 +173,44 @@ async fn sub_time(params: Map<String, Value>, context: Context) {
     context.reply(&translate(if months.is_some() { "subtime.subscribed_with_months" } else { "subtime.subscribed" }, &variables)).await;
 }
 
+fn music_params() -> Vec<Param> {
+    let mut control = Param::new("control", Kind::Subcommand).optional();
+    control.subcommands = ["next", "prev", "volume", "play", "pause"].map(str::to_owned).to_vec();
+    vec![control, Param::new("volume", Kind::Number).optional()]
+}
+
+/// TS `MusicCommand`: anyone asks for the song, the controls are for moderators.
+async fn music(params: Map<String, Value>, context: Context) {
+    use crate::music;
+    let Some(control) = params.get("control").and_then(Value::as_str) else {
+        music::sync().await;
+        music::show();
+        context.reply(&music::song_text()).await;
+        return;
+    };
+    if !permissions::has_moderator(&context.broadcaster_name, &context.user_id) && !context.is_broadcaster() {
+        log::warn(&format!("permission denied: {} in {}", context.user_name, context.broadcaster_name));
+        if state::show_error_message() { context.reply(&translate("commands.permission_denied", &[])).await; }
+        return;
+    }
+    match control {
+        "play" => { music::play().await; context.reply(&translate("music.play", &[])).await; }
+        "pause" => { music::pause().await; context.reply(&translate("music.pause", &[])).await; }
+        "next" => { music::next().await; context.reply(&translate("music.next", &[])).await; }
+        "prev" => { music::back().await; context.reply(&translate("music.prev", &[])).await; }
+        "volume" => {
+            let Some(volume) = params.get("volume").and_then(Value::as_f64) else {
+                params::reply_error(&context, "music", &["volume".to_owned()], &music_params(), &params::ParamError::Missing(1)).await;
+                return;
+            };
+            if !(0.0..=100.0).contains(&volume) { context.reply(&translate("music.volume_range", &[])).await; return; }
+            music::set_volume(volume).await;
+            context.reply(&translate("music.volume_set", &[("volume", crate::macros::js::to_string(&params["volume"]))])).await;
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,43 +249,5 @@ mod tests {
     fn builtins_are_registered_in_ts_order() {
         let names: Vec<_> = commands().iter().map(|command| command.name.clone()).collect();
         assert_eq!(names, ["info", "setgame", "toggleerror", "followage", "subtime", "music"]);
-    }
-}
-
-fn music_params() -> Vec<Param> {
-    let mut control = Param::new("control", Kind::Subcommand).optional();
-    control.subcommands = ["next", "prev", "volume", "play", "pause"].map(str::to_owned).to_vec();
-    vec![control, Param::new("volume", Kind::Number).optional()]
-}
-
-/// TS `MusicCommand`: anyone asks for the song, the controls are for moderators.
-async fn music(params: Map<String, Value>, context: Context) {
-    use crate::music;
-    let Some(control) = params.get("control").and_then(Value::as_str) else {
-        music::sync().await;
-        music::show();
-        context.reply(&music::song_text()).await;
-        return;
-    };
-    if !permissions::has_moderator(&context.broadcaster_name, &context.user_id) && !context.is_broadcaster() {
-        log::warn(&format!("permission denied: {} in {}", context.user_name, context.broadcaster_name));
-        if state::show_error_message() { context.reply(&translate("commands.permission_denied", &[])).await; }
-        return;
-    }
-    match control {
-        "play" => { music::play().await; context.reply(&translate("music.play", &[])).await; }
-        "pause" => { music::pause().await; context.reply(&translate("music.pause", &[])).await; }
-        "next" => { music::next().await; context.reply(&translate("music.next", &[])).await; }
-        "prev" => { music::back().await; context.reply(&translate("music.prev", &[])).await; }
-        "volume" => {
-            let Some(volume) = params.get("volume").and_then(Value::as_f64) else {
-                params::reply_error(&context, "music", &["volume".to_owned()], &music_params(), &params::ParamError::Missing(1)).await;
-                return;
-            };
-            if !(0.0..=100.0).contains(&volume) { context.reply(&translate("music.volume_range", &[])).await; return; }
-            music::set_volume(volume).await;
-            context.reply(&translate("music.volume_set", &[("volume", crate::macros::js::to_string(&params["volume"]))])).await;
-        }
-        _ => {}
     }
 }

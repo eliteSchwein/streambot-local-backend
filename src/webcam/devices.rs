@@ -163,15 +163,14 @@ pub async fn list_webcams(roots: &Roots) -> Vec<Device> {
 
 /// PulseAudio/PipeWire input sources (microphones), without monitor sources.
 pub async fn list_audio_sources() -> Vec<AudioSource> {
-    if let Ok(output) = tools::run("pactl", &["--format=json", "list", "sources"]).await {
-        if let Ok(Value::Array(sources)) = serde_json::from_str::<Value>(&output) {
+    if let Ok(output) = tools::run("pactl", &["--format=json", "list", "sources"]).await
+        && let Ok(Value::Array(sources)) = serde_json::from_str::<Value>(&output) {
             return sources.iter().filter(|source| !source["name"].as_str().unwrap_or_default().ends_with(".monitor")).map(|source| {
                 let name = crate::macros::js::to_string(&source["name"]);
                 let description = source["description"].as_str().filter(|text| !text.is_empty()).map_or_else(|| name.clone(), str::to_owned);
                 AudioSource { name, description }
             }).collect();
         }
-    }
     // pactl without JSON support.
     match tools::run("pactl", &["list", "short", "sources"]).await {
         Ok(output) => output.split('\n').filter_map(|line| line.split('\t').nth(1)).filter(|name| !name.is_empty() && !name.ends_with(".monitor")).map(|name| AudioSource { name: name.to_owned(), description: name.to_owned() }).collect(),

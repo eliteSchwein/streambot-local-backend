@@ -298,9 +298,8 @@ pub fn register_task() {
     super::register_task(AutoMacroTask);
     // `function: toggle_auto_macro`: `name` must be the exact text, `enabled` any value but undefined.
     super::tasks::register_function("toggle_auto_macro", |data, _| Box::pin(async move {
-        if let (Some(name), Some(enabled)) = (data.get("name").filter(|name| js::truthy(name)), data.get("enabled")) {
-            if let Some(name) = name.as_str() { toggle(name, js::truthy(enabled)); }
-        }
+        if let (Some(name), Some(enabled)) = (data.get("name").filter(|name| js::truthy(name)), data.get("enabled"))
+            && let Some(name) = name.as_str() { toggle(name, js::truthy(enabled)); }
         Ok(())
     }));
 }
@@ -417,11 +416,11 @@ mod tests {
     use super::*;
 
     /// The tests share the auto macro list.
-    static STATE_LOCK: Mutex<()> = Mutex::new(());
+    static STATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     #[tokio::test]
     async fn the_function_toggles_an_auto_macro_by_its_exact_name() {
-        let _state = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _state = STATE_LOCK.lock().await;
         register_task();
         let entry = normalize(&json!({"name": "toggle_fn_test", "macros": ["x"]}), "toggle_fn_test", "t.yaml").unwrap();
         state().macros.push(entry);
@@ -483,7 +482,7 @@ mod tests {
 
     #[test]
     fn temporary_intervals_are_set_and_reset() {
-        let _state = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _state = STATE_LOCK.blocking_lock();
         state().macros = vec![normalize(&json!({"macros": ["m"], "interval": 60, "name": "auto-test-1"}), "x", "x.yaml").unwrap()];
         let result = set_temporary_interval(&json!("auto-test-1"), 10.0, Some(1000.0)).unwrap();
         assert_eq!(result["temporary_interval_ms"], 50, "the minimum is 50 ms");

@@ -108,16 +108,14 @@ fn remove(id: Option<u64>, uuid: Option<&str>, release_work: bool) -> Vec<Map<St
             alert.data.insert("active".into(), json!(false));
             alert.data.insert("ending".into(), json!(true));
             increment_idle_run(&mut alert.data);
-            if let Some(shown) = event_uuid(&alert.data) {
-                if let Some(position) = queue.active.iter().position(|active| *active == shown) { queue.active.remove(position); }
-            }
+            if let Some(shown) = event_uuid(&alert.data)
+                && let Some(position) = queue.active.iter().position(|active| *active == shown) { queue.active.remove(position); }
             if release_work { works.push(alert.work.take()); }
             removed.push(alert.data);
         }
         let uuid = uuid.map(str::to_owned).or_else(|| removed.first().and_then(event_uuid));
-        if let Some(uuid) = uuid {
-            if !queue.alerts.iter().any(|alert| event_uuid(&alert.data).as_deref() == Some(uuid.as_str())) { crate::twitch::events::release(&uuid); message_links::unlink_event(&uuid); }
-        }
+        if let Some(uuid) = uuid
+            && !queue.alerts.iter().any(|alert| event_uuid(&alert.data).as_deref() == Some(uuid.as_str())) { crate::twitch::events::release(&uuid); message_links::unlink_event(&uuid); }
     }
     for work in works { complete_work(work); }
     removed
@@ -304,7 +302,7 @@ pub fn init() {
 
 /// TS `calculateTTSduration`: seconds to speak `text` plus ten.
 pub fn tts_duration(text: &str) -> u64 {
-    let words = text.trim().split_whitespace().count().max(1) as f64;
+    let words = text.split_whitespace().count().max(1) as f64;
     ((words / 150.0) * 60.0).round() as u64 + 10
 }
 

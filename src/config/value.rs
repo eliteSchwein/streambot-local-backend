@@ -9,7 +9,7 @@ pub fn parse(raw: &str) -> Value {
     let number = js::to_number(&Value::String(raw.to_owned()));
     if !number.is_nan() { return js::number(number); }
     match raw { "true" => return Value::Bool(true), "false" => return Value::Bool(false), _ => {} }
-    if raw.starts_with('{') && raw.contains('}') { if let Ok(value) = serde_json::from_str(raw) { return value; } }
+    if raw.starts_with('{') && raw.contains('}') && let Ok(value) = serde_json::from_str(raw) { return value; }
     Value::String(raw.replace('\'', ""))
 }
 

@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn the_listing_is_a_window_around_the_active_song_or_everything() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.blocking_lock();
         let sandbox = Sandbox::new();
         let names: Vec<String> = (0..30).map(|index| format!("song{index:02}.mp3")).collect();
         for name in &names { sandbox.music(name); }
@@ -264,7 +264,7 @@ mod tests {
 
     #[tokio::test]
     async fn deleting_from_the_music_folder_removes_only_the_named_file() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let sandbox = Sandbox::new();
         let target = sandbox.music("Gone.mp3");
         let keep = sandbox.music("Keep.mp3");
@@ -276,7 +276,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_uploaded_file_lands_in_the_music_folder_and_must_be_music() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let sandbox = Sandbox::new();
         let received = sandbox.root.join("incoming");
         std::fs::write(&received, "audio").unwrap();

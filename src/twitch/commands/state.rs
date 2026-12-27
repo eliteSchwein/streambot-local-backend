@@ -62,7 +62,7 @@ mod tests {
         assert!(runtime_enabled("state_unknown", true) && !runtime_enabled("state_unknown", false), "unknown commands use the default");
         set_runtime_enabled("!State_Toggle", false).unwrap();
         assert!(!runtime_enabled("state_toggle", true));
-        assert_eq!(toggle_runtime_enabled("state_toggle", true).unwrap(), true);
+        assert!(toggle_runtime_enabled("state_toggle", true).unwrap());
         assert!(set_runtime_enabled("  ", true).is_err());
     }
 

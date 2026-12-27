@@ -81,9 +81,8 @@ async fn configs() -> Vec<(String, ObsConfig)> {
     for (name, values) in config.sections_with_prefix("obs") {
         if let Some(parsed) = legacy(values) { found.push((connection_name(name), parsed)); }
     }
-    if found.is_empty() {
-        if let Some(parsed) = config.section("obs").and_then(legacy) { found.push(("default".to_owned(), parsed)); }
-    }
+    if found.is_empty()
+        && let Some(parsed) = config.section("obs").and_then(legacy) { found.push(("default".to_owned(), parsed)); }
     found
 }
 
@@ -516,7 +515,11 @@ async fn call_or(socket: &ObsSocket, request: &str, data: Option<Value>, context
 
 fn put(map: &mut Map<String, Value>, key: &str, value: Option<&Value>) { if let Some(value) = value { map.insert(key.to_owned(), value.clone()); } }
 
-fn build_item<'a>(socket: &'a ObsSocket, name: &'a str, item: &'a Value, parent_name: &'a str, parent_uuid: &'a str, depth: u64, canvas_uuid: &'a str, groups: &'a [String], defaults: &'a Defaults) -> BoxFuture<'a, Value> {
+/// What all items of a canvas share.
+struct ItemContext<'a> { socket: &'a ObsSocket, name: &'a str, canvas_uuid: &'a str, groups: &'a [String], defaults: &'a Defaults }
+
+fn build_item<'a>(context: &'a ItemContext<'a>, item: &'a Value, parent_name: &'a str, parent_uuid: &'a str, depth: u64) -> BoxFuture<'a, Value> {
+    let ItemContext { socket, name, canvas_uuid, groups, defaults } = *context;
     Box::pin(async move {
         let source_name = text(item, "sourceName");
         let source_uuid = text(item, "sourceUuid");
@@ -553,7 +556,7 @@ fn build_item<'a>(socket: &'a ObsSocket, name: &'a str, item: &'a Value, parent_
                 call_or(socket, "GetGroupSceneItemList", Some(request), &format!("failed to get obs group items ({name}/{source_name})")).await
             };
             let child_items = listed.and_then(|l| l.get("sceneItems").and_then(Value::as_array).cloned()).unwrap_or_default();
-            children = join_all(child_items.iter().map(|child| build_item(socket, name, child, &source_name, &source_uuid, depth + 1, canvas_uuid, groups, defaults))).await;
+            children = join_all(child_items.iter().map(|child| build_item(context, child, &source_name, &source_uuid, depth + 1))).await;
         }
         let enabled = item.get("sceneItemEnabled") != Some(&Value::Bool(false));
         let mut out = Map::new();
@@ -613,13 +616,14 @@ async fn fetch_scenes(socket: &ObsSocket, name: &str) -> Result<Vec<Value>, ObsE
                 other => ["groupName", "sceneName", "name"].iter().find_map(|key| other.get(*key).filter(|v| !v.is_null())).map(js::to_string).unwrap_or_default(),
             }).filter(|group| !group.is_empty()).collect();
 
+        let context = ItemContext { socket, name, canvas_uuid: &canvas_uuid, groups: &groups, defaults: &defaults };
         let mut scene_list = Vec::new();
         for scene in listed["scenes"].as_array().into_iter().flatten() {
             let scene_uuid = text(scene, "sceneUuid");
             let scene_name = text(scene, "sceneName");
             let items = socket.call("GetSceneItemList", Some(with_canvas(json!({"sceneUuid": scene_uuid})))).await?;
             let built = join_all(items["sceneItems"].as_array().into_iter().flatten()
-                .map(|item| build_item(socket, name, item, &scene_name, &scene_uuid, 0, &canvas_uuid, &groups, &defaults))).await;
+                .map(|item| build_item(&context, item, &scene_name, &scene_uuid, 0))).await;
             let active = (!program_uuid.is_empty() && scene_uuid == program_uuid) || (!program_name.is_empty() && scene_name == program_name);
             let mut out = Map::new();
             put(&mut out, "index", scene.get("sceneIndex"));

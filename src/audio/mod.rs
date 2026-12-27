@@ -100,7 +100,7 @@ fn linked_outputs_of(state: &Value) -> Vec<String> {
 /// TS `normalizeVolumeForInterface`: within the configured range and snapped to its step.
 pub fn normalize_volume_for(data: &Map<String, Value>, interface: &str, volume: f64) -> f64 {
     let state = data.get(interface).unwrap_or(&Value::Null);
-    let number = |key: &str, default: f64| { let value = js::to_number(state.get(key).filter(|v| !v.is_null()).unwrap_or(&json!(default))); value };
+    let number = |key: &str, default: f64| {  js::to_number(state.get(key).filter(|v| !v.is_null()).unwrap_or(&json!(default))) };
     let (min, max, step) = (number("min_range", 0.0), number("max_range", 1.0), number("steps_range", 0.01));
     let safe_min = if min.is_finite() { min } else { 0.0 };
     let safe_max = if max.is_finite() { max } else { 1.0 };
@@ -293,12 +293,11 @@ pub async fn set_volume(interface: &str, volume: f64, send_update: bool, save: b
 
     if pipewire {
         sink::set_output_volume(interface, safe).await;
-    } else if !command.is_empty() {
-        if let Err(error) = execute(&format!("{command} {}", js::to_string(&js::number(safe)))).await {
+    } else if !command.is_empty()
+        && let Err(error) = execute(&format!("{command} {}", js::to_string(&js::number(safe)))).await {
             log::warn(&format!("setting volume for {interface} failed:"));
             log::warn(&error);
         }
-    }
     end_write(interface, generation);
 
     // A newer slider write happened meanwhile: do not emit events from stale data.
@@ -332,9 +331,9 @@ pub async fn set_link_volume(interface: &str, output: &str, volume: f64) -> Valu
         if !linked_outputs_of(state).iter().any(|linked| linked == output) { return json!({"error": "output is not linked"}); }
         let safe = normalize_volume_for(&audio.data, interface, volume);
         let previous = link_volume(&audio.data, interface, Some(output));
-        audio.data.get_mut(interface).map(|state| state["per_link_control"] = json!(true));
+        if let Some(state) = audio.data.get_mut(interface) { state["per_link_control"] = json!(true); }
         ensure_link_volumes(&mut audio.data, interface);
-        audio.data.get_mut(interface).map(|state| state["link_volumes"][output] = js::number(safe));
+        if let Some(state) = audio.data.get_mut(interface) { state["link_volumes"][output] = js::number(safe); }
         (safe, previous)
     };
     save_volumes();
@@ -757,12 +756,11 @@ async fn init_interface(key: &str, settings: &Value, saved: &Value, default_outp
     linked = sink::apply_cable_routing(key, linked);
 
     // An empty saved list means the user unlinked everything; only without saved links the default output is used.
-    if !saved_links && is_enabled(&settings["pipewire_sink"]) && linked.is_empty() {
-        if let Some(default) = default_output.filter(|name| !pulse::is_streambot_sink(name, None)) {
+    if !saved_links && is_enabled(&settings["pipewire_sink"]) && linked.is_empty()
+        && let Some(default) = default_output.filter(|name| !pulse::is_streambot_sink(name, None)) {
             linked = vec![default.to_owned()];
             log::regular(&format!("no linked audio output configured for {key}, using default output {default}"));
         }
-    }
 
     let saved_volume = js::to_number(&saved["current_volume"]);
     let volume = if saved["current_volume"].is_null() || !saved_volume.is_finite() { normalize_volume(number_of(&[settings.get("default_volume")], 0.2)) } else { normalize_volume(saved_volume) };

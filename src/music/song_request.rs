@@ -113,7 +113,7 @@ pub fn restore_runtime(saved: Option<&Value>, restore_enabled_state: bool) {
 pub fn block_for_file(filename: &str) -> Value {
     let mut state = state();
     let url = state.requests.titles.shift_remove(filename).and_then(|url| url.as_str().map(str::to_owned));
-    if let Some(url) = &url { if !state.requests.blocklist.contains(url) { state.requests.blocklist.push(url.clone()); } }
+    if let Some(url) = &url && !state.requests.blocklist.contains(url) { state.requests.blocklist.push(url.clone()); }
     url.map_or(Value::Null, Value::String)
 }
 
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn the_queue_state_and_payload_follow_the_current_index() {
-        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::music::tests::SERIAL.blocking_lock();
         {
             let mut state = state();
             state.requests.clear();
@@ -438,7 +438,7 @@ mod tests {
 
     #[test]
     fn a_crash_state_restores_the_queue_only_when_requests_are_on() {
-        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::music::tests::SERIAL.blocking_lock();
         *state() = Default::default();
         let saved = json!({"songrequest_enabled": true, "songrequest_queue": ["u1", "u2"], "songrequest_title_map": {"f.mp3": "u1"}, "songrequest_blocklist": ["bad"], "songrequest_current_index": 1});
         restore_runtime(Some(&saved), false);
@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn deleting_a_request_file_blocks_its_url_once() {
-        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::music::tests::SERIAL.blocking_lock();
         *state() = Default::default();
         state().requests.titles.insert("a.mp3".into(), json!("https://x"));
         assert_eq!(block_for_file("a.mp3"), json!("https://x"));
@@ -503,7 +503,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_request_is_queued_downloaded_and_mapped_to_its_file() {
-        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::music::tests::SERIAL.lock().await;
         let _sandbox = crate::music::tests::Sandbox::new();
         assert!(!add("https://youtu.be/abc", "viewer").await, "requests are off by default");
         state().song_request_enabled = true;
@@ -526,7 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_download_leaves_nothing_in_the_queue() {
-        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::music::tests::SERIAL.lock().await;
         let _sandbox = crate::music::tests::Sandbox::new();
         state().song_request_enabled = true;
         // Deezer goes through streamrip, which is not there.
@@ -537,7 +537,7 @@ mod tests {
 
     #[tokio::test]
     async fn removing_a_pending_request_deletes_its_file_only() {
-        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::music::tests::SERIAL.lock().await;
         let sandbox = crate::music::tests::Sandbox::new();
         let directory = song_request_path();
         std::fs::create_dir_all(&directory).unwrap();
@@ -562,7 +562,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_finished_song_deletes_its_file_and_advances_the_queue() {
-        let _serial = crate::music::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::music::tests::SERIAL.lock().await;
         let _sandbox = crate::music::tests::Sandbox::new();
         let directory = song_request_path();
         std::fs::create_dir_all(&directory).unwrap();

@@ -135,7 +135,7 @@ impl Rknn {
                             && output.data.cast::<f32>().is_aligned()
                             && length != 0
                             && length <= 640 * 640 * 12
-                            && output.size as usize % size_of::<f32>() == 0,
+                            && (output.size as usize).is_multiple_of(size_of::<f32>()),
                         "invalid RKNN output"
                     );
                     Ok(slice::from_raw_parts(output.data.cast::<f32>(), length).to_vec())

@@ -216,9 +216,8 @@ fn runtime_array(value: &Value) -> Vec<Value> {
         Value::String(text) => {
             let trimmed = text.trim();
             if trimmed.is_empty() { return Vec::new(); }
-            if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                if let Some(items) = serde_json::from_str::<Value>(trimmed).ok().and_then(|parsed| parsed.as_array().cloned()) { return items; }
-            }
+            if trimmed.starts_with('[') && trimmed.ends_with(']')
+                && let Some(items) = serde_json::from_str::<Value>(trimmed).ok().and_then(|parsed| parsed.as_array().cloned()) { return items; }
             trimmed.split([',', '\n']).map(str::trim).filter(|entry| !entry.is_empty()).map(|entry| Value::String(entry.to_owned())).collect()
         }
         other => vec![other.clone()],
@@ -504,7 +503,7 @@ async fn execute(name: &str, used: &Used, raw: Vec<String>, context: Context) {
     let run = move |mut data: Map<String, Value>, interaction: Option<String>| async move {
         if let Some(uuid) = interaction { data.insert("interactionUuid".into(), Value::String(uuid)); }
         if let Some((asset, config)) = asset_config {
-            crate::twitch::users::attach_user_variables(&mut data, &[config.clone()]).await;
+            crate::twitch::users::attach_user_variables(&mut data, std::slice::from_ref(&config)).await;
             let field = |key: &str| config.get(key).filter(|v| !v.is_null()).cloned();
             let mut alert = Map::new();
             let mut put = |key: &str, value: Option<Value>| { if let Some(value) = value { alert.insert(key.to_owned(), value); } };

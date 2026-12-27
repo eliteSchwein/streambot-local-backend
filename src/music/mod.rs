@@ -204,7 +204,7 @@ pub fn regular_music_files() -> Vec<Value> {
 /// A directory's mtime changes whenever an entry comes or goes, so one stat replaces a read per tick.
 fn cached_file_count(directory: &Path, count: impl FnOnce() -> usize) -> usize {
     let Ok(modified) = std::fs::metadata(directory).and_then(|meta| meta.modified()) else { state().file_counts.remove(directory); return 0 };
-    if let Some((cached, value)) = state().file_counts.get(directory) { if *cached == modified { return *value; } }
+    if let Some((cached, value)) = state().file_counts.get(directory) && *cached == modified { return *value; }
     let value = count();
     state().file_counts.insert(directory.to_path_buf(), (modified, value));
     value
@@ -242,7 +242,7 @@ async fn current_music() -> Value {
 /// TS `getMusicVolume`: percent of the music sink (20 when unknown), re-read when forced or stale.
 async fn music_volume(force: bool) -> Value {
     let cached = state().cached_volume;
-    if !force { if let Some((volume, _)) = cached.filter(|(_, at)| at.elapsed() < VOLUME_REFRESH) { return js::number(volume); } }
+    if !force && let Some((volume, _)) = cached.filter(|(_, at)| at.elapsed() < VOLUME_REFRESH) { return js::number(volume); }
     let volume = sink_volume_percent().await;
     state().cached_volume = Some((volume, Instant::now()));
     js::number(volume)
@@ -608,7 +608,7 @@ async fn handle_playlist_pos_changed(value: &Value) {
 pub fn emit_event(name: &'static str, payload: Value) {
     // The tests must not run the owner's `event_music_*` macros.
     #[cfg(test)]
-    { EVENTS.lock().unwrap_or_else(|e| e.into_inner()).push((name.to_owned(), payload)); return; }
+    { EVENTS.lock().unwrap_or_else(|e| e.into_inner()).push((name.to_owned(), payload));}
     #[cfg(not(test))]
     emit_event_for_real(name, payload);
 }
@@ -785,13 +785,25 @@ pub async fn delete_song(filename: &str) -> Result<Value, String> {
     Ok(json!({"deleted": true, "filename": safe, "blocked_url": blocked}))
 }
 
+/// The template variables `musicinfo`, `musictext`, `music` and `songrequest` (TS `getTemplateVariables`).
+pub fn init() {
+    use crate::macros::context::register;
+    register("musicinfo", |_| status());
+    register("musictext", |_| json!(song_text()));
+    register("music", |data| {
+        json!({"status": status(), "text": song_text(), "active_path": active_music_path().to_string_lossy(), "regular_files": regular_music_files(),
+            "songrequest": song_request::template_state(data), "songrequest_enabled": is_song_request_enabled()})
+    });
+    register("songrequest", song_request::template_state);
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, net::UnixListener};
 
     /// The music state, the runtime folder and the player are global: the tests run one after the other.
-    pub static SERIAL: Mutex<()> = Mutex::new(());
+    pub static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     /// A fake mpv: answers `get_property` from `properties`, records every command, and sends `events`
     /// to whoever observes a property.
@@ -874,7 +886,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_music_section_is_applied_with_its_defaults() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.blocking_lock();
         *state() = State::default();
         let mut music: Map<String, Value> = [("path".to_owned(), json!("$HOME/m")), ("songrequest".to_owned(), json!("true")), ("overlay_duration".to_owned(), json!("x")), ("playerctl".to_owned(), json!("off")), ("mprisScript".to_owned(), json!(" /x.so "))].into_iter().collect();
         apply_config(&music);
@@ -904,7 +916,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn the_status_reads_everything_from_mpv_and_the_crash_state_follows() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let sandbox = Sandbox::new();
         let track = sandbox.music("a.mp3");
         sandbox.music("b.flac");
@@ -928,7 +940,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn without_mpv_the_idle_state_is_published() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let sandbox = Sandbox::new();
         sandbox.music("a.mp3");
         start_player(false).await;
@@ -941,7 +953,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn the_playlist_window_is_centered_on_the_current_song() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let _sandbox = Sandbox::new();
         let items: Vec<Value> = (0..40).map(|index| json!({"filename": format!("/m/{index}.mp3")})).collect();
         let _fake = fake_mpv(json!({"playlist": items, "playlist-pos": 25}), vec![]);
@@ -954,7 +966,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn controls_send_the_mpv_commands_and_show_the_overlay() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let _sandbox = Sandbox::new();
         let fake = fake_mpv(json!({"loop-playlist": "no", "loop-file": "inf"}), vec![]);
         mpv::install_dummy_player();
@@ -974,7 +986,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn play_song_finds_the_song_and_continues_the_playlist() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let sandbox = Sandbox::new();
         let first = sandbox.music("Alpha.mp3");
         let second = sandbox.music("Beta Song.mp3");
@@ -993,7 +1005,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn deleting_a_song_skips_it_removes_it_from_the_playlist_and_the_disk() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let sandbox = Sandbox::new();
         let target = sandbox.music("Old.mp3");
         let fake = fake_mpv(json!({"path": target, "playlist": [{"filename": "/other.mp3"}, {"filename": target}]}), vec![]);
@@ -1008,7 +1020,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn the_event_socket_reports_song_ends_and_position_changes() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let _sandbox = Sandbox::new();
         let _fake = fake_mpv(json!({}), vec![json!({"event": "property-change", "name": "eof-reached", "data": false}), json!({"event": "property-change", "name": "eof-reached", "data": true}),
             json!({"event": "property-change", "name": "playlist-pos", "data": 3}), json!({"event": "other"})]);
@@ -1022,7 +1034,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn the_crash_state_brings_back_the_song_and_position() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.lock().await;
         let sandbox = Sandbox::new();
         let first = sandbox.music("a.mp3");
         let second = sandbox.music("b.mp3");
@@ -1039,21 +1051,9 @@ pub(crate) mod tests {
 
     #[test]
     fn the_runtime_files_never_leave_the_runtime_folder() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SERIAL.blocking_lock();
         let sandbox = Sandbox::new();
         let run = sandbox.root.join("run");
         assert_eq!((mpv::socket_path(), song_request_path(), state_path(), thumbnail_path()), (run.join(SOCKET), run.join("songrequests"), run.join("streambot-music-state.json"), run.join("streambot-music-thumbnail.png")));
     }
-}
-
-/// The template variables `musicinfo`, `musictext`, `music` and `songrequest` (TS `getTemplateVariables`).
-pub fn init() {
-    use crate::macros::context::register;
-    register("musicinfo", |_| status());
-    register("musictext", |_| json!(song_text()));
-    register("music", |data| {
-        json!({"status": status(), "text": song_text(), "active_path": active_music_path().to_string_lossy(), "regular_files": regular_music_files(),
-            "songrequest": song_request::template_state(data), "songrequest_enabled": is_song_request_enabled()})
-    });
-    register("songrequest", song_request::template_state);
 }

@@ -365,7 +365,7 @@ mod tests {
 
         let patch = json!({"cost": "75", "auto_accept": "yes", "macro": " other "}).as_object().cloned().unwrap();
         assert_eq!(edit(&directory, "b", "label: Beta\nmacro: m\nkeep: 1\n", &patch).unwrap(), json!({"path": "b.yaml"}));
-        let saved = parse_content(Path::new("b.yaml"), &read(&directory, "b").unwrap()["content"].as_str().unwrap().to_owned()).unwrap();
+        let saved = parse_content(Path::new("b.yaml"), read(&directory, "b").unwrap()["content"].as_str().unwrap()).unwrap();
         assert_eq!((&saved["cost"], &saved["macro"], &saved["auto_accept"], &saved["keep"], &saved["strip_urls"]), (&json!(75), &json!("other"), &json!(true), &json!(1), &json!(false)));
         assert_eq!(edit(&directory, "New One", "", &Map::new()).unwrap(), json!({"path": "New_One.yaml"}), "a new file gets a sanitized name");
 

@@ -148,9 +148,8 @@ async fn ensure_sink(cable: &Cable, sink: &str) -> Result<(), String> {
     let properties = [format!("device.description=\"{description}\""), format!("node.description=\"{description}\""), format!("node.nick=\"{description}\""), "node.virtual=true".into(),
         "node.hidden=false".into(), "device.api=virtual".into(), "media.class=Audio/Sink".into(), format!("streambot.virtual_audio_cable={}", cable.id)].join(" ");
     let args = ["load-module".to_owned(), "module-null-sink".to_owned(), format!("sink_name={sink}"), format!("rate={SAMPLE_RATE}"), format!("channels={CHANNELS}"), format!("sink_properties={properties}")];
-    if let Err(error) = pulse::run_owned(&args).await {
-        if !sink_exists(sink).await { set_sink_ready(&cable.id, false); return Err(format!("creating {description} failed: {error}")); }
-    }
+    if let Err(error) = pulse::run_owned(&args).await
+        && !sink_exists(sink).await { set_sink_ready(&cable.id, false); return Err(format!("creating {description} failed: {error}")); }
     set_sink_ready(&cable.id, true);
     log::notice(&format!("virtual audio output ready: {description} ({sink})"));
     Ok(())

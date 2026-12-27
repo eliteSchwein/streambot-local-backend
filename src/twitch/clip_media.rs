@@ -111,7 +111,7 @@ async fn media(Path(clip_id): Path<String>, request_headers: HeaderMap) -> Respo
     }
     let mut headers = HeaderMap::new();
     for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH, header::CONTENT_RANGE, header::ACCEPT_RANGES, header::ETAG, header::LAST_MODIFIED] {
-        if let Some(value) = upstream.headers().get(&name) { headers.insert(HeaderName::from(name), value.clone()); }
+        if let Some(value) = upstream.headers().get(&name) { headers.insert(name, value.clone()); }
     }
     // `Access-Control-Allow-Origin` comes from the server's CORS layer; setting it here too would send it twice.
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));

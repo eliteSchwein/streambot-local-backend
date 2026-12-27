@@ -161,9 +161,8 @@ pub fn load() -> Value {
         Ok(raw) => match serde_json::from_str::<Value>(&raw) {
             Ok(parsed) => {
                 let normalized = normalize(&parsed);
-                if serialize(&parsed) != serialize(&normalized) {
-                    if let Err(error) = write_file(&normalized) { log::warn(&format!("failed to repair settings: {error}")); }
-                }
+                if serialize(&parsed) != serialize(&normalized)
+                    && let Err(error) = write_file(&normalized) { log::warn(&format!("failed to repair settings: {error}")); }
                 normalized
             }
             Err(error) => {

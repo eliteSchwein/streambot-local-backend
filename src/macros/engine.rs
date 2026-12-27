@@ -197,11 +197,10 @@ async fn run_tasks(name: &str, tasks: &[Value], variables: Variables) -> bool {
         let channel = str_field(&task, "channel");
         let method = str_field(&task, "method");
 
-        if channel != "switch" {
-            if let Some(Block::Switch { case_body_started, .. }) = stack.iter_mut().rev().find(|b| matches!(b, Block::Switch { active: true, .. })) {
+        if channel != "switch"
+            && let Some(Block::Switch { case_body_started, .. }) = stack.iter_mut().rev().find(|b| matches!(b, Block::Switch { active: true, .. })) {
                 *case_body_started = true;
             }
-        }
 
         match (channel, method) {
             ("condition", "if") => {
@@ -235,11 +234,10 @@ async fn run_tasks(name: &str, tasks: &[Value], variables: Variables) -> bool {
                 continue;
             }
             ("switch", _) => {
-                if method == "switch" {
-                    if let Some(Block::Switch { case_body_started, .. }) = stack.iter_mut().rev().find(|b| matches!(b, Block::Switch { active: true, .. })) {
+                if method == "switch"
+                    && let Some(Block::Switch { case_body_started, .. }) = stack.iter_mut().rev().find(|b| matches!(b, Block::Switch { active: true, .. })) {
                         *case_body_started = true;
                     }
-                }
                 log::regular(&format!("switch: {method}"));
                 handle_switch(method, &task, current, tasks, &snapshot, &mut stack);
                 continue;

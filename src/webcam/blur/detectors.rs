@@ -166,7 +166,7 @@ fn tensor(image: &Mat, size: usize, rgb: bool) -> Result<Tensor<f32>> {
     let pixels = image.data_bytes()?;
     let count = size * size;
     let mut data = vec![0.0; count * 3];
-    for (index, pixel) in pixels.chunks_exact(3).enumerate() {
+    for (index, pixel) in pixels.as_chunks::<3>().0.iter().enumerate() {
         for channel in 0..3 {
             data[channel * count + index] = if rgb {
                 f32::from(pixel[2 - channel]) / 255.0
@@ -268,7 +268,7 @@ impl Onnx {
         let mut detections = if plate {
             let (_, rows) = outputs[0].try_extract_tensor::<f32>()?;
             ensure!(rows.len() % 7 == 0, "unexpected plate model outputs");
-            rows.chunks_exact(7)
+            rows.as_chunks::<7>().0.iter()
                 .filter(|row| {
                     row[6] >= PLATE_THRESHOLD && row.iter().all(|value| value.is_finite())
                 })

@@ -293,8 +293,12 @@ struct Plan { piper: PathBuf, piper_args: Vec<String>, player: String, player_ar
 /// Why nothing is spoken: `(message, is_notice)`.
 type Skip = (String, bool);
 
-/// The checks of TS `speak` in their order; `models` is the models folder.
-fn plan(tts: &Value, audio_tts: &Value, locale: &str, requested_voice: &str, models: &Path, piper: &Path, sink: &str, cuda: bool) -> Result<Plan, Skip> {
+/// What this machine speaks with; `models` is the models folder.
+struct Engine<'a> { models: &'a Path, piper: &'a Path, sink: &'a str, cuda: bool }
+
+/// The checks of TS `speak` in their order.
+fn plan(tts: &Value, audio_tts: &Value, locale: &str, requested_voice: &str, engine: &Engine) -> Result<Plan, Skip> {
+    let Engine { models, piper, sink, cuda } = *engine;
     if !js::truthy(&tts["enabled"]) { return Err(("TTS skipped: TTS is disabled".into(), true)); }
     if audio_tts.is_null() { return Err(("TTS failed: missing tts audio config".into(), false)); }
     if js::truthy(&audio_tts["muted"]) { return Err(("TTS skipped: muted".into(), true)); }
@@ -362,7 +366,7 @@ pub async fn speak(message: &str, event_uuid: Option<&str>, locale: &str, voice:
     let audio_tts = audio::data().get("tts").cloned().unwrap_or(Value::Null);
     let cuda = js::truthy(&tts["enabled"]) && should_use_cuda().await;
     let sink = audio::pulse::streambot_sink_name("tts");
-    let plan = match plan(&tts, &audio_tts, locale, voice, &models_directory(), &piper_binary(), &sink, cuda) {
+    let plan = match plan(&tts, &audio_tts, locale, voice, &Engine { models: &models_directory(), piper: &piper_binary(), sink: &sink, cuda }) {
         Ok(plan) => plan,
         Err((message, notice)) => { if notice { log::notice(&message) } else { log::warn(&message) } return; }
     };
@@ -463,7 +467,7 @@ mod tests {
         let piper = dir.join("piper");
         let tts = json!({"enabled": true, "voices": {"en_US": ["v1", "v2"]}});
         let audio = json!({"muted": false});
-        let try_plan = |tts: &Value, audio: &Value, locale: &str, voice: &str| plan(tts, audio, locale, voice, &dir, &piper, "streambot_tts", false);
+        let try_plan = |tts: &Value, audio: &Value, locale: &str, voice: &str| plan(tts, audio, locale, voice, &Engine { models: &dir, piper: &piper, sink: "streambot_tts", cuda: false });
         let message = |result: Result<Plan, Skip>| result.unwrap_err().0;
 
         assert_eq!(message(try_plan(&json!({"enabled": false}), &audio, "en_US", "")), "TTS skipped: TTS is disabled");
@@ -481,7 +485,7 @@ mod tests {
         let planned = try_plan(&tts, &audio, "en_US", "v2.onnx").unwrap();
         assert_eq!(planned.piper_args, vec!["--model".to_owned(), dir.join("v2.onnx").to_string_lossy().into_owned(), "--output-raw".to_owned()]);
         assert_eq!(planned.player_args.join(" "), "--raw --rate 16000 --channels 1 --format s16 --target streambot_tts -");
-        assert_eq!(plan(&tts, &audio, "en_US", "v2", &dir, &piper, "s", true).unwrap().piper_args[0], "--cuda");
+        assert_eq!(plan(&tts, &audio, "en_US", "v2", &Engine { models: &dir, piper: &piper, sink: "s", cuda: true }).unwrap().piper_args[0], "--cuda");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

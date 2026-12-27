@@ -7,7 +7,11 @@ use std::{fmt, time::{Duration, Instant}};
 const USER_AGENT: &str = "stream-overlord/1.0";
 
 static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().user_agent(USER_AGENT).build().expect("http client"));
-static STEAM_APPS: LazyLock<Mutex<Option<(Instant, Vec<(u64, String)>)>>> = LazyLock::new(Default::default);
+/// `(app id, name)`
+type SteamApp = (u64, String);
+/// The app list and when it expires.
+type CachedSteamApps = (Instant, Vec<SteamApp>);
+static STEAM_APPS: LazyLock<Mutex<Option<CachedSteamApps>>> = LazyLock::new(Default::default);
 
 /// TS `RemoteAssetHttpError`.
 #[derive(Debug)]
@@ -52,8 +56,8 @@ fn normalize_steam_name(name: &str) -> String {
 }
 
 /// The Steam app list (IStoreService, paginated), cached for six hours.
-async fn steam_apps(key: &str) -> Result<Vec<(u64, String)>> {
-    if let Some((expires, apps)) = STEAM_APPS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() { if *expires > Instant::now() { return Ok(apps.clone()); } }
+async fn steam_apps(key: &str) -> Result<Vec<SteamApp>> {
+    if let Some((expires, apps)) = STEAM_APPS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() && *expires > Instant::now() { return Ok(apps.clone()); }
     let mut apps = Vec::new();
     let mut last = 0u64;
     for _ in 0..20 {
@@ -229,15 +233,15 @@ async fn import_game(entry: &mut Value, game: &Value, existed: bool, overwrite: 
     let id = js::to_string(&entry["category_id"]);
     let game_name = js::to_string(&entry["name"]);
     if overwrite || unset(entry, "name") || js::to_string(&entry["name"]).starts_with("Category ") { entry["name"] = json!(label); }
-    if let Some(color) = normalize_hex_color(Some(&game["theme"]["color"])) { if overwrite || unset(entry, "theme_color") { entry["theme_color"] = json!(color); } }
+    if let Some(color) = normalize_hex_color(Some(&game["theme"]["color"])) && (overwrite || unset(entry, "theme_color")) { entry["theme_color"] = json!(color); }
     let css = if game["theme"]["style"].is_null() { String::new() } else { js::to_string(&game["theme"]["style"]) };
     if !css.is_empty() && (overwrite || unset(entry, "custom_css")) { entry["custom_css"] = json!(css); }
     let shop = text(&game["shop_url"]);
     if !shop.is_empty() && (overwrite || unset(entry, "shop_url")) { entry["shop_url"] = json!(shop); }
     static STEAM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)store\.steampowered\.com/app/(\d+)").unwrap());
-    if let Some(app) = STEAM.captures(&shop).and_then(|captures| captures[1].parse::<u64>().ok()) { if overwrite || unset(entry, "steam_app_id") { entry["steam_app_id"] = json!(app); } }
+    if let Some(app) = STEAM.captures(&shop).and_then(|captures| captures[1].parse::<u64>().ok()) && (overwrite || unset(entry, "steam_app_id")) { entry["steam_app_id"] = json!(app); }
     let fallback = ["use_as_media_fallback", "useAsMediaFallback", "media_fallback"].iter().find_map(|key| game.get(*key).filter(|v| !v.is_null()));
-    if let Some(flag) = fallback { if overwrite || !existed { entry["use_as_media_fallback"] = json!(js::truthy(flag)); } }
+    if let Some(flag) = fallback && (overwrite || !existed) { entry["use_as_media_fallback"] = json!(js::truthy(flag)); }
     let filters = imported_filters(&game["sources"]);
     if !filters.is_empty() { entry["obs_filters"] = merge_filters(&entry["obs_filters"], &filters, overwrite); }
     if overwrite || !existed || entry["channel_points"].as_array().is_none_or(Vec::is_empty) { entry["channel_points"] = Value::Array(names(&game["channel_points"], &["name", "label"])); }

@@ -14,7 +14,7 @@ impl Layout {
     /// the service and the models must never reach the real one.
     pub fn real() -> Self {
         #[cfg(test)]
-        { static HOME: std::sync::LazyLock<PathBuf> = std::sync::LazyLock::new(|| std::env::temp_dir().join(format!("streambot-ollama-test-home-{}", std::process::id()))); return Self { home: HOME.clone() }; }
+        { static HOME: std::sync::LazyLock<PathBuf> = std::sync::LazyLock::new(|| std::env::temp_dir().join(format!("streambot-ollama-test-home-{}", std::process::id()))); Self { home: HOME.clone() }}
         #[cfg(not(test))]
         Self { home: PathBuf::from(std::env::var_os("HOME").unwrap_or_default()) }
     }
@@ -83,9 +83,8 @@ pub fn link_cli(layout: &Layout) {
 pub fn unlink_cli(layout: &Layout) {
     let link = layout.cli_link();
     let result = (|| -> std::io::Result<()> {
-        if let Ok(meta) = std::fs::symlink_metadata(&link) {
-            if meta.file_type().is_symlink() && std::fs::read_link(&link)? == layout.binary() { std::fs::remove_file(&link)?; }
-        }
+        if let Ok(meta) = std::fs::symlink_metadata(&link)
+            && meta.file_type().is_symlink() && std::fs::read_link(&link)? == layout.binary() { std::fs::remove_file(&link)?; }
         Ok(())
     })();
     if let Err(error) = result { log::warn(&format!("failed to remove ollama cli link: {error}")); }

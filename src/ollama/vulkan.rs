@@ -37,10 +37,9 @@ pub fn parse_devices(output: &str) -> Vec<String> {
     let mut devices = Vec::new();
     let mut device_type = String::new();
     for line in output.lines() {
-        if let Some(kind) = line.split_once("deviceType").and_then(|(_, rest)| rest.trim_start().strip_prefix('=')).map(|rest| rest.trim().split_whitespace().next().unwrap_or_default().to_owned()) { device_type = kind; continue; }
-        if let Some(name) = line.split_once("deviceName").and_then(|(_, rest)| rest.trim_start().strip_prefix('=')) {
-            if !device_type.to_uppercase().contains("CPU") { devices.push(name.trim().to_owned()); }
-        }
+        if let Some(kind) = line.split_once("deviceType").and_then(|(_, rest)| rest.trim_start().strip_prefix('=')).map(|rest| rest.split_whitespace().next().unwrap_or_default().to_owned()) { device_type = kind; continue; }
+        if let Some(name) = line.split_once("deviceName").and_then(|(_, rest)| rest.trim_start().strip_prefix('='))
+            && !device_type.to_uppercase().contains("CPU") { devices.push(name.trim().to_owned()); }
     }
     devices
 }
@@ -65,12 +64,11 @@ pub async fn refresh_status() -> Value {
 /// The install script's phases and ninja's `[n/total]` lines become progress.
 fn handle_line(line: &str, stderr: bool) {
     let building = state().vulkan_install.as_ref().is_some_and(|current| current["stage"] == "building");
-    if building {
-        if let Some((done, total, message)) = ninja_step(line) {
+    if building
+        && let Some((done, total, message)) = ninja_step(line) {
             set_vulkan_progress(Some(json!({"stage": "building", "percent": scale_percent(done / total * 100.0, 10.0, 99.0), "completed": done, "total": total, "unit": "steps", "message": message})));
             return;
         }
-    }
     let lower = line.to_lowercase();
     let phase = [("installing vulkan drivers", "dependencies", 0), ("missing build dependencies", "dependencies", 1), ("installing build dependencies", "dependencies", 1), ("configuring vulkan backend", "configuring", 5), ("building vulkan backend", "building", 10)]
         .iter().find(|(prefix, _, _)| lower.starts_with(prefix)).copied()

@@ -84,17 +84,15 @@ impl TwitchClient {
         let code = response.status();
         let payload: Value = response.json().await?;
         if !code.is_success() { bail!("Twitch token validation HTTP {code}: {}", payload.get("message").and_then(Value::as_str).unwrap_or("invalid token")); }
-        if let Some(actual_id) = payload.get("client_id").and_then(Value::as_str) {
-            if actual_id != self.auth.client_id { bail!("Twitch token belongs to a different client ID") }
-        }
+        if let Some(actual_id) = payload.get("client_id").and_then(Value::as_str)
+            && actual_id != self.auth.client_id { bail!("Twitch token belongs to a different client ID") }
         Ok(payload)
     }
     /// The access token for control auth, or message auth (falling back to control auth when
     /// there is none).
     fn token(&self, message_auth: bool) -> String {
-        if message_auth {
-            if let Some(token) = self.message_token.lock().unwrap().clone() { return token; }
-        }
+        if message_auth
+            && let Some(token) = self.message_token.lock().unwrap().clone() { return token; }
         self.control_token.lock().unwrap().clone()
     }
 
@@ -245,11 +243,10 @@ impl TwitchClient {
     /// (TS `getOutgoingBots`): the message account first when it exists and is preferred.
     fn outgoing_accounts(&self, preferred: Account) -> Vec<(Account, String)> {
         let mut accounts = Vec::new();
-        if preferred == Account::Message {
-            if let Some(id) = self.message_user_id.lock().unwrap().clone().filter(|_| self.message_token.lock().unwrap().is_some()) {
+        if preferred == Account::Message
+            && let Some(id) = self.message_user_id.lock().unwrap().clone().filter(|_| self.message_token.lock().unwrap().is_some()) {
                 accounts.push((Account::Message, id));
             }
-        }
         accounts.push((Account::Control, self.control_user_id.clone()));
         accounts
     }

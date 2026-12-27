@@ -116,7 +116,7 @@ async fn connect_endpoint(device: &str, endpoint: &str, check: bool, on_message:
                 message = source.next() => match message {
                     Some(Ok(Message::Text(text))) => {
                         let Ok(value) = serde_json::from_str::<Value>(text.as_str()) else { continue };
-                        if js::truthy(&value) { if let Some(valid) = valid.take() { let _ = valid.send(()); } }
+                        if js::truthy(&value) && let Some(valid) = valid.take() { let _ = valid.send(()); }
                         on_message(value);
                     }
                     Some(Ok(_)) => {}
@@ -200,7 +200,7 @@ async fn reset_state() -> u64 {
 
 async fn init_connections(generation: u64) {
     let device = get_ip();
-    if let Some(auth) = connect_endpoint(&device, AUTH, true, |_| {}).await { if !attach(generation, &auth) { return; } }
+    if let Some(auth) = connect_endpoint(&device, AUTH, true, |_| {}).await && !attach(generation, &auth) { return; }
 
     let replies = Arc::new(watch::channel(0u64).0);
     let beats = replies.clone();

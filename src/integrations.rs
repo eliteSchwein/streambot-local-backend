@@ -255,7 +255,7 @@ pub async fn ensure_default_neopixel() -> Map<String, Value> {
     let result = integrations::update(|document| {
         let section = document.entry("neopixel").or_insert_with(|| json!({}));
         if !section.is_object() { *section = json!({}); }
-        if section.get(DEFAULT_NEOPIXEL).is_some_and(|strip| js::truthy(strip)) { return false; }
+        if section.get(DEFAULT_NEOPIXEL).is_some_and(js::truthy) { return false; }
         section[DEFAULT_NEOPIXEL] = json!({"gpio": 17, "amount": 2, "heartbeat_index": 1});
         true
     }).await;

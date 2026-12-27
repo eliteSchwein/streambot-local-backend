@@ -55,11 +55,9 @@ fn temperature() -> Value {
             if let Ok(entries) = fs::read_dir(device.path()) {
                 for entry in entries.flatten() {
                     let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with("temp") && name.ends_with("_input") {
-                        if let Ok(v) = fs::read_to_string(entry.path()) {
-                            if let Ok(n) = v.trim().parse::<f64>() { if (-20_000.0..180_000.0).contains(&n) { values.push(n / 1000.0); } }
-                        }
-                    }
+                    if name.starts_with("temp") && name.ends_with("_input")
+                        && let Ok(v) = fs::read_to_string(entry.path())
+                            && let Ok(n) = v.trim().parse::<f64>() && (-20_000.0..180_000.0).contains(&n) { values.push(n / 1000.0); }
                 }
             }
         }

@@ -244,7 +244,7 @@ fn apply(effects: Vec<Effect>) {
                     tokio::time::sleep(CREDENTIALS_TIMEOUT).await;
                     credentials_timeout(&timer_id);
                 });
-                if let Some(stream) = runtime_state().streams.get_mut(&id) { if let Some(previous) = stream.credentials_timer.replace(task.abort_handle()) { previous.abort(); } }
+                if let Some(stream) = runtime_state().streams.get_mut(&id) && let Some(previous) = stream.credentials_timer.replace(task.abort_handle()) { previous.abort(); }
             }
             Effect::Spawn { id, generation, camera, microphones, accelerator, mut previous_exit } => {
                 runtime::spawn(async move {
@@ -466,7 +466,7 @@ fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, microphones: &[Mic
         Ok(started) => started,
         Err(error) => {
             log::warn(&format!("webcam {} pipeline failed to start: {error}", camera.name));
-            schedule_restart(stream, id, &format!("stream stopped (code none)"));
+            schedule_restart(stream, id, "stream stopped (code none)");
             drop(state);
             emit_update();
             return;
@@ -593,9 +593,8 @@ async fn read_output(id: String, generation: u64, name: String, stream: impl Asy
             emit_update();
             continue;
         }
-        if line.contains("Device or resource busy") {
-            if let Some(stream) = runtime_state().streams.get_mut(&id).filter(|stream| stream.generation == generation) { stream.hint = "the camera is in use by another program (OBS?)".into(); }
-        }
+        if line.contains("Device or resource busy")
+            && let Some(stream) = runtime_state().streams.get_mut(&id).filter(|stream| stream.generation == generation) { stream.hint = "the camera is in use by another program (OBS?)".into(); }
         if let Some(control) = runtime_state().streams.get_mut(&id).filter(|stream| stream.generation == generation).and_then(|stream| stream.pipeline.as_mut()).and_then(|running| running.control.as_mut()) { control.read(line); }
         if IGNORED_OUTPUT.is_match(line) { continue; }
         // ffmpeg can repeat warnings every frame; keep the log readable.
@@ -733,8 +732,7 @@ mod tests {
         let mut state = runtime_with(&["/dev/v4l/by-id/cam"], true);
         let stream = state.streams.entry("a".into()).or_default();
         stream.credentials = Some(credentials());
-        let mut gone = Stream::default();
-        gone.requested = true;
+        let gone = Stream { requested: true, ..Default::default() };
         state.streams.insert("removed".into(), gone);
         let mut sent = Vec::new();
         reconcile(&mut state, &[camera("a", false)], true, &mut |message| { sent.push(message); true });

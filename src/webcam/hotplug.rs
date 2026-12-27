@@ -15,7 +15,7 @@ const RESTART_DELAY: Duration = Duration::from_secs(5);
 pub fn is_device_event(line: &str) -> bool {
     let Some(rest) = line.strip_prefix("UDEV") else { return false };
     if !rest.starts_with(char::is_whitespace) { return false; }
-    line.split_whitespace().skip(2).next().is_some_and(|action| matches!(action, "add" | "remove" | "bind" | "unbind"))
+    line.split_whitespace().nth(2).is_some_and(|action| matches!(action, "add" | "remove" | "bind" | "unbind"))
 }
 
 /// `Event 'new' on source #42`

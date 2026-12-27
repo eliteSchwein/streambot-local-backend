@@ -130,8 +130,8 @@ async fn serve(socket: &mut WebSocket, client: &str) {
             packet = socket.recv() => match packet {
                 Some(Ok(Message::Text(text))) => {
                     let incoming = serde_json::from_str::<Value>(text.as_str());
-                    if let Ok(request) = &incoming {
-                        if let Some(method) = request.get("method").and_then(Value::as_str) {
+                    if let Ok(request) = &incoming
+                        && let Some(method) = request.get("method").and_then(Value::as_str) {
                             if method == "disconnect_connection" {
                                 let target = request.get("params").and_then(|params| params.get("client")).and_then(Value::as_str).unwrap_or_default().to_owned();
                                 let _ = DISCONNECTS.send(target);
@@ -150,9 +150,8 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                                 let valid_request = request.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
                                     && id.as_ref().is_none_or(|id| id.is_null() || id.is_string() || id.is_number());
                                 if !valid_request {
-                                    if let Some(id) = id {
-                                        if !send_json(socket, rpc::error(id, -32600, "Invalid Request")).await { break; }
-                                    }
+                                    if let Some(id) = id
+                                        && !send_json(socket, rpc::error(id, -32600, "Invalid Request")).await { break; }
                                     continue;
                                 }
                                 let Some(names) = list.filter(|list| list.iter().all(Value::is_string) && (method == "unregister_endpoints" || !list.is_empty())) else {
@@ -161,9 +160,8 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                                         refuse(socket, "array of endpoints required!").await;
                                         return;
                                     }
-                                    if let Some(id) = id {
-                                        if !send_json(socket, rpc::error(id, -32602, "Invalid params")).await { break; }
-                                    }
+                                    if let Some(id) = id
+                                        && !send_json(socket, rpc::error(id, -32602, "Invalid params")).await { break; }
                                     continue;
                                 };
                                 let known = registry::get().list();
@@ -186,13 +184,11 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                                     CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).insert(client.to_owned(), { let mut list: Vec<String> = endpoints.iter().cloned().collect(); list.sort(); list });
                                     publish_connections();
                                 }
-                                if let Some(id) = id {
-                                    if !send_json(socket, rpc::success(id, json!({"endpoints": endpoints.iter().collect::<Vec<_>>() }))).await { break; }
-                                }
+                                if let Some(id) = id
+                                    && !send_json(socket, rpc::success(id, json!({"endpoints": endpoints.iter().collect::<Vec<_>>() }))).await { break; }
                                 continue;
                             }
                         }
-                    }
                     if request_sender.send(text).await.is_err() { break; }
                 }
                 Some(Ok(Message::Binary(_))) => {

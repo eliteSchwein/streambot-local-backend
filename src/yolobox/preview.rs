@@ -69,7 +69,7 @@ async fn preview(body: Bytes) -> Response {
         Ok((status, headers, body)) => {
             let mut response = (status, body).into_response();
             for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH, header::CACHE_CONTROL, header::ETAG, header::LAST_MODIFIED] {
-                if let Some(value) = headers.get(&name).filter(|value| !value.is_empty()) { response.headers_mut().insert(HeaderName::from(name), value.clone()); }
+                if let Some(value) = headers.get(&name).filter(|value| !value.is_empty()) { response.headers_mut().insert(name, value.clone()); }
             }
             response
         }

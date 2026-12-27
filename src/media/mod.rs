@@ -242,7 +242,7 @@ async fn receive_uploads(mut multipart: Multipart) -> Result<(Vec<Received>, Str
                 // Text fields: the folder to upload into (the first of the three spellings wins, like `??`).
                 let rank = ["path", "target_path", "targetPath"].iter().position(|key| *key == name);
                 let text = field.text().await.map_err(|error| anyhow!(error.to_string()))?;
-                if let Some(rank) = rank { if priority == 0 || rank + 1 < priority { target_path = text; priority = rank + 1; } }
+                if let Some(rank) = rank && (priority == 0 || rank + 1 < priority) { target_path = text; priority = rank + 1; }
                 continue;
             };
             if files.len() >= MAX_UPLOAD_FILES { bail!("Too many files"); }
@@ -333,12 +333,7 @@ pub fn init_watcher() {
     runtime::spawn(async move {
         while let Some(first) = receiver.recv().await {
             let mut paths = BTreeSet::from([first]);
-            loop {
-                match tokio::time::timeout(Duration::from_millis(400), receiver.recv()).await {
-                    Ok(Some(next)) => { paths.insert(next); }
-                    _ => break,
-                }
-            }
+            while let Ok(Some(next)) = tokio::time::timeout(Duration::from_millis(400), receiver.recv()).await { paths.insert(next); }
             handle_changes(paths).await;
         }
     });
@@ -351,7 +346,7 @@ fn text(data: &Value, key: &str) -> String { data.get(key).filter(|v| !v.is_null
 fn respond(result: Result<Value>, with_status: bool) -> Value {
     match result {
         Ok(mut value) => {
-            if with_status { if let Some(map) = value.as_object_mut() { let mut ordered = Map::new(); ordered.insert("status".into(), json!("okay")); ordered.append(map); return Value::Object(ordered); } }
+            if with_status && let Some(map) = value.as_object_mut() { let mut ordered = Map::new(); ordered.insert("status".into(), json!("okay")); ordered.append(map); return Value::Object(ordered); }
             value
         }
         Err(error) => json!({"error": error.to_string()}),

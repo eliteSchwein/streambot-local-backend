@@ -25,6 +25,9 @@ use tokio::sync::mpsc;
 
 type Fields = &'static [(&'static str, &'static str)];
 
+type ExtraFields = fn(&Value, &mut Map<String, Value>);
+type Handler = fn(&'static Event, Value, String) -> BoxFuture<'static, anyhow::Result<()>>;
+
 struct Event {
     /// TS `name`: used for limits and the event uuid.
     name: &'static str,
@@ -46,7 +49,7 @@ struct Event {
     /// which the macro sanitizer turns into `toISOString()` strings).
     dates: Fields,
     /// Adds what the plain field mapping cannot express (nested objects).
-    extra: Option<fn(&Value, &mut Map<String, Value>)>,
+    extra: Option<ExtraFields>,
     /// TS `logRegular` line of the handler.
     log: fn(&Value) -> String,
     /// Runs after the log line, before the shield check: `(primary channel name, event object)`.
@@ -60,7 +63,7 @@ struct Event {
     /// TS `shouldHandleEvent`: checked before a slot and uuid are used up.
     should_handle: Option<fn(Value) -> BoxFuture<'static, bool>>,
     /// Replaces the generic `handle` (TS `handle()` overrides): `(event, payload, event uuid)`.
-    handler: Option<fn(&'static Event, Value, String) -> BoxFuture<'static, anyhow::Result<()>>>,
+    handler: Option<Handler>,
 }
 
 /// The `condition` of an EventSub subscription.
@@ -361,9 +364,8 @@ impl Drop for Slot {
 
 /// TS `BaseEvent.handleEvent`: limit check, event uuid, run, hold the slot for the cooldown.
 async fn handle_event(event: &'static Event, payload: Value) {
-    if let Some(should_handle) = event.should_handle {
-        if !should_handle(payload.clone()).await { return; }
-    }
+    if let Some(should_handle) = event.should_handle
+        && !should_handle(payload.clone()).await { return; }
     let channel = ["broadcaster_user_login", "broadcaster_login"].iter().find_map(|key| payload[*key].as_str()).unwrap_or_default().to_owned();
     let Some(_slot) = Slot::acquire(event.name, &channel, event.limit) else { return };
     let event_uuid = format!("{}_{}", event.name, uuid::Uuid::new_v4());
@@ -379,7 +381,7 @@ async fn handle_event(event: &'static Event, payload: Value) {
 
 /// TS `normalizeEventConfigName`.
 pub fn normalize_config_name(name: &str) -> String {
-    let collapsed: String = name.trim().split_whitespace().collect::<Vec<_>>().join("_");
+    let collapsed: String = name.split_whitespace().collect::<Vec<_>>().join("_");
     let mut cleaned = String::with_capacity(collapsed.len());
     let mut in_invalid_run = false;
     for c in collapsed.chars() {
@@ -594,18 +596,16 @@ fn award_rewards(event: &Event, object: &Value) {
 async fn handle(event: &'static Event, payload: Value, event_uuid: String) -> anyhow::Result<()> {
     if let Some(handler) = event.handler { return handler(event, payload, event_uuid).await; }
     log::regular(&(event.log)(&payload));
-    if event.refresh_stream {
-        if let Some(client) = super::client() {
+    if event.refresh_stream
+        && let Some(client) = super::client() {
             data::update_stream(&client).await?;
             data::update_category(&client).await?;
         }
-    }
     let object = event_object(event, &payload);
-    if let Some(effect) = event.effect {
-        if let Some(client) = super::client() {
+    if let Some(effect) = event.effect
+        && let Some(client) = super::client() {
             effect(client.primary_channel_name().unwrap_or_default(), &object);
         }
-    }
     if shield::is_active() {
         log::warn("Shield mode active!");
         return Ok(());
@@ -799,7 +799,8 @@ mod tests {
     }
 
     struct Probe;
-    static HITS: Mutex<Vec<(String, Option<String>, Option<String>)>> = Mutex::new(Vec::new());
+    type Hit = (String, Option<String>, Option<String>);
+    static HITS: Mutex<Vec<Hit>> = Mutex::new(Vec::new());
 
     impl crate::abstracts::macro_task::MacroTask for Probe {
         fn channel(&self) -> &'static str { "event_probe" }

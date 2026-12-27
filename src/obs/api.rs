@@ -21,9 +21,8 @@ pub fn register_apis() -> Result<(), String> {
         if !truthy("sceneUuid") && !truthy("sceneName") { return api_error("scene missing"); }
         // Both identifiers are sent as separate requests when both are given.
         for (key, field) in [("sceneName", "sceneName"), ("sceneUuid", "sceneUuid")] {
-            if truthy(key) {
-                if let Err(error) = send("SetCurrentProgramScene", Some(json!({field: data[key]})), "default").await { return api_error(error); }
-            }
+            if truthy(key)
+                && let Err(error) = send("SetCurrentProgramScene", Some(json!({field: data[key]})), "default").await { return api_error(error); }
         }
         Value::Null
     }))?;

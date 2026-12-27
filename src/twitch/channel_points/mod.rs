@@ -173,7 +173,7 @@ async fn set_enabled(client: &TwitchClient, channel: &str, reward: &Value, enabl
 /// TS `createChannelPointPayload`: what the panel shows for one point.
 fn payload(configured: &Value, reward: Option<&Value>, active: bool) -> Value {
     let twitch_title = reward.and_then(|reward| reward["title"].as_str());
-    let pick = |keys: &[&str]| first(configured, keys).map(|value| crate::macros::template::to_js_string(value));
+    let pick = |keys: &[&str]| first(configured, keys).map(crate::macros::template::to_js_string);
     let label = pick(&["label", "name"]).or(twitch_title.map(str::to_owned)).unwrap_or_default();
     let name = pick(&["name", "label"]).or(twitch_title.map(str::to_owned)).unwrap_or_else(|| label.clone());
     let twitch_input = reward.is_some_and(|reward| reward["is_user_input_required"] == json!(true));

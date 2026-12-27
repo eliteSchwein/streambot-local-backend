@@ -22,8 +22,10 @@ type Categories = BTreeMap<String, Value>;
 struct Library { loaded: bool, categories: Categories, active: String, media_targets: BTreeSet<String> }
 
 static LIBRARY: LazyLock<Mutex<Library>> = LazyLock::new(Default::default);
+/// `(modification time, size, encoded image)`
+type EncodedImage = (SystemTime, u64, Value);
 /// Encoded images per file, valid while the file keeps its size and modification time.
-static ENCODED: LazyLock<Mutex<HashMap<PathBuf, (SystemTime, u64, Value)>>> = LazyLock::new(Default::default);
+static ENCODED: LazyLock<Mutex<HashMap<PathBuf, EncodedImage>>> = LazyLock::new(Default::default);
 
 fn root() -> PathBuf { config_root().join("category_library") }
 
@@ -208,7 +210,7 @@ fn encode_image(path: &str) -> Option<Value> {
     let meta = std::fs::metadata(&resolved).ok().filter(|meta| meta.is_file())?;
     let (modified, size) = (meta.modified().ok()?, meta.len());
     let mut cache = ENCODED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, length, value)) = cache.get(&resolved) { if *at == modified && *length == size { return Some(value.clone()); } }
+    if let Some((at, length, value)) = cache.get(&resolved) && *at == modified && *length == size { return Some(value.clone()); }
     let bytes = match std::fs::read(&resolved) { Ok(bytes) => bytes, Err(error) => { log::warn(&format!("category library image encode failed for {path}: {error}")); return None; } };
     let base64 = base64::engine::general_purpose::STANDARD.encode(bytes);
     let value = json!({"base64": base64, "data_url": format!("data:{};base64,{base64}", mime_type(path))});
@@ -562,9 +564,8 @@ async fn apply_active(entry: &Value) {
     if js::truthy(&settings["apply_obs_filters"]) {
         crate::sources::update().await;
     }
-    if js::truthy(&settings["apply_channel_points"]) {
-        if let Err(error) = channel_points::update().await { log::warn(&format!("category library channel point apply failed for {}: {error:#}", js::to_string(&entry["name"]))); }
-    }
+    if js::truthy(&settings["apply_channel_points"])
+        && let Err(error) = channel_points::update().await { log::warn(&format!("category library channel point apply failed for {}: {error:#}", js::to_string(&entry["name"]))); }
     publish().await;
 }
 
@@ -639,7 +640,7 @@ pub async fn sync_twitch_category(client: &TwitchClient, event: &Value) -> Optio
 pub async fn refresh(id: &Value, client: Option<&TwitchClient>) -> Result<Value> {
     let id = safe_id(Some(id))?;
     let Some(mut entry) = entry(&id) else { bail!("category not found") };
-    let game = match client { Some(client) => client.game_by_id(&entry["category_id"].as_str().unwrap_or_default().to_owned()).await.ok().flatten(), None => None };
+    let game = match client { Some(client) => client.game_by_id(entry["category_id"].as_str().unwrap_or_default()).await.ok().flatten(), None => None };
     // Clearing the generated fields makes the refresh fetch them again.
     if let Some(map) = entry.as_object_mut() {
         for key in ["cover_path", "cover_url", "steam_wallpaper_path", "steam_wallpaper_url"] { map.shift_remove(key); }
@@ -717,7 +718,6 @@ fn template_context() -> (Value, Value) {
 }
 
 /// Registers what a fresh client gets replayed and the template roots.
-
 pub fn register_replay() {
     registry::register_replay("notify_media_update", media_replay);
     macros::context::register("category_library", |_| template_context().0);

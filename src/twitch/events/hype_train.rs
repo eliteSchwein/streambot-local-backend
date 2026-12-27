@@ -75,7 +75,7 @@ pub(super) fn progress(event: &'static Event, payload: Value, event_uuid: String
         if let (Some(level), None) = (level, previous) {
             previous = Some(if level > 1 { level - 1 } else { level });
             let tracked = tracker().id.clone();
-            if let (Some(id), Some(tracked)) = (&id, tracked) { if &tracked != id { log::regular(&format!("hype train progress switched train: {tracked} -> {id}")); } }
+            if let (Some(id), Some(tracked)) = (&id, tracked) && &tracked != id { log::regular(&format!("hype train progress switched train: {tracked} -> {id}")); }
         }
         log::regular(&format!("hype train progress{}", level.map(|level| format!(" level={level}{}", previous.map(|previous| format!(" previous={previous}")).unwrap_or_default())).unwrap_or_default()));
 

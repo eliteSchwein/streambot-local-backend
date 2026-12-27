@@ -103,9 +103,8 @@ pub async fn refresh() {
     let root = super::files::root();
     let Ok(data) = tokio::task::spawn_blocking(move || scan(&root)).await else { return };
     *DATA.lock().unwrap_or_else(|e| e.into_inner()) = Some(data.clone());
-    if let Some(store) = cache::unprefixed_redis() {
-        if let Err(error) = store.set(REDIS_KEY, data).await { log::warn(&format!("saving dynamic data cache failed: {error}")); }
-    }
+    if let Some(store) = cache::unprefixed_redis()
+        && let Err(error) = store.set(REDIS_KEY, data).await { log::warn(&format!("saving dynamic data cache failed: {error}")); }
     publish();
 }
 

@@ -700,9 +700,8 @@ async fn handle_api_request(generation: u64, request_id: String, method: String,
 
 fn send_action_result(generation: u64, result: Value) {
     let state = state();
-    if state.generation == generation && state.open {
-        if let Some(out) = &state.out { let _ = out.send(result); }
-    }
+    if state.generation == generation && state.open
+        && let Some(out) = &state.out { let _ = out.send(result); }
 }
 
 /// TS `handleKofiEvent`.

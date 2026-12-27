@@ -125,9 +125,8 @@ async fn ffmpeg(data: &Value, variables: &Variables) {
         let folder = render(&first(&["output_folder", "folder"])).replace('\\', "/");
         match configs::resolve(&format!("{folder}/{filename}")) { Ok(path) => path, Err(error) => { log::warn(&format!("media ffmpeg invalid output path: {error}")); return; } }
     };
-    if let Some(parent) = output.parent() {
-        if let Err(error) = std::fs::create_dir_all(parent) { log::warn(&format!("media ffmpeg failed to create output folder: {error}")); return; }
-    }
+    if let Some(parent) = output.parent()
+        && let Err(error) = std::fs::create_dir_all(parent) { log::warn(&format!("media ffmpeg failed to create output folder: {error}")); return; }
     let custom = match parse_arguments(&render(&data["arguments"])) { Ok(arguments) => arguments, Err(error) => { log::warn(&format!("media ffmpeg invalid arguments: {error}")); return; } };
 
     let args: Vec<String> = [vec!["-y".to_owned(), "-i".into(), input.to_string_lossy().into_owned()], custom, vec![output.to_string_lossy().into_owned()]].concat();

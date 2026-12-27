@@ -68,9 +68,8 @@ pub(super) fn poll_prediction(event: &'static Event, payload: Value, event_uuid:
         let Some(config) = config_for(event.kind, &payload) else { return Ok(()) };
         let object = event_object(event, &payload);
         let variable = match event.kind { "channel.poll.begin" => Some("twitch_poll"), "channel.prediction.begin" => Some("twitch_prediction"), _ => None };
-        if let Some(variable) = variable {
-            if let Err(error) = crate::variables::set(variable, object.clone(), false).await { log::warn(&format!("could not store {variable}: {error:#}")); }
-        }
+        if let Some(variable) = variable
+            && let Err(error) = crate::variables::set(variable, object.clone(), false).await { log::warn(&format!("could not store {variable}: {error:#}")); }
         trigger_configured_event(config, macro_variables(object, &event_uuid), Some(interaction_name(config))).await;
         Ok(())
     })

@@ -159,8 +159,8 @@ fn apply_schema(entry: &Value, input: &Value) -> Result<Map<String, Value>, Stri
             Some("number") => {
                 let mut number = js::to_number(&value);
                 if !number.is_finite() { return Err(format!("simulation field '{name}' must be a number")); }
-                if let Some(min) = field["min"].as_f64() { if number < min { number = min; } }
-                if let Some(max) = field["max"].as_f64() { if number > max { number = max; } }
+                if let Some(min) = field["min"].as_f64() && number < min { number = min; }
+                if let Some(max) = field["max"].as_f64() && number > max { number = max; }
                 js::number(number)
             }
             Some("boolean") => json!(matches!(&value, Value::Bool(true)) || value.as_str().is_some_and(|text| text == "true" || text == "1") || value.as_f64() == Some(1.0)),

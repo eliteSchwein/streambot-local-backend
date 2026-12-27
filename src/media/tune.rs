@@ -305,8 +305,8 @@ mod tests {
     #[test]
     fn the_probe_detects_alpha() {
         assert_eq!(parse_video_probe(r#"{"streams":[{"codec_name":"vp9","pix_fmt":"yuva420p"}]}"#), VideoProbe { codec: Some("vp9".into()), has_alpha: true });
-        assert_eq!(parse_video_probe(r#"{"streams":[{"codec_name":"h264","pix_fmt":"yuv420p","tags":{"alpha_mode":"1"}}]}"#).has_alpha, true);
-        assert_eq!(parse_video_probe(r#"{"streams":[{"codec_name":"h264","pix_fmt":"yuv420p","tags":{"alpha_mode":"0"}}]}"#).has_alpha, false);
+        assert!(parse_video_probe(r#"{"streams":[{"codec_name":"h264","pix_fmt":"yuv420p","tags":{"alpha_mode":"1"}}]}"#).has_alpha);
+        assert!(!parse_video_probe(r#"{"streams":[{"codec_name":"h264","pix_fmt":"yuv420p","tags":{"alpha_mode":"0"}}]}"#).has_alpha);
         assert_eq!(parse_video_probe("garbage"), VideoProbe::default());
     }
 

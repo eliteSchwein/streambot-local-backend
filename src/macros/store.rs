@@ -91,9 +91,8 @@ pub fn insert(name: String, config: Value) {
 pub async fn find_file(name: &str) -> Option<PathBuf> {
     for file in macro_files().await {
         if file_stem(&file) == name { return Some(file); }
-        if let Ok((macro_name, _)) = read_macro(&file).await {
-            if macro_name == name { return Some(file); }
-        }
+        if let Ok((macro_name, _)) = read_macro(&file).await
+            && macro_name == name { return Some(file); }
     }
     None
 }

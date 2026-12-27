@@ -490,7 +490,7 @@ mod tests {
         assert_eq!((messages[0]["clip"]["media_url"].clone(), messages[0]["volume"].clone(), messages[0]["info"].clone(), messages[0]["playback_seconds"].clone()), (json!(format!("/api/random-clips/media/{}", text(&first, "id"))), json!(50), json!(false), first_seconds(&first)));
         tokio::time::sleep(Duration::from_millis(1_150)).await;
         let next = sent(&mut updates);
-        assert_eq!(next.len() >= 1 && next[0]["action"] == "play", true);
+        assert!(!next.is_empty() && next[0]["action"] == "play");
         assert_ne!(next[0]["clip"]["id"], messages[0]["clip"]["id"], "the other clip follows");
         disable(true);
         assert_eq!(sent(&mut updates), [json!({"action": "disable"})]);
