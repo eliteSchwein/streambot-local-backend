@@ -187,6 +187,9 @@ Cava: the feeds start with the first listener (`src/cava.rs`), so the TS music-p
 `config.rs` (section defaults, migration of the old external fields, setters), `models.rs` (`meta/ollama.json` tiers, context sizes), `service.rs` (systemd user service `streambot-ollama.service`, CLI link, linger), `client.rs` (HTTP to Ollama / OpenAI-compatible servers), `chat.rs` (`ollama/direct`, chat, model change), `vulkan.rs`, `macro_task.rs` (`ollama` channel, `chat`), `tools.rs` (replaceable systemctl/loginctl runner).
 - Same install dir, service name and unit as the TS backend, so an existing install is taken over (an unchanged unit does not restart the service).
 - Boot stage `starting_ollama` waits for install and model download like TS. Deviation: a failing install/pull is logged and the boot goes on.
+- Deviation: an external model is preloaded in the background for up to 5 minutes (TS: 5 s, too short for a cold load). The next preload, an unload or the shutdown cancels it; an unreachable server gets no preload.
+- `notify_integrations_update` only carries the stored AI settings; `models`, `running`, `progress` and `error` come from `notify_ollama_update` only. A panel merges both.
+- `ollama/*` requests answer when the work is done (an install or a download takes minutes). The WebSocket keeps sending updates meanwhile: a request that runs longer than 1 s no longer holds up the client's next ones.
 - Disabling Ollama deletes `~/.local/share/streambot/ollama` (TS `purgeOllama`); the external mode deletes the local models and the service.
 - Tests use a temp home (`Layout::real()`), a fake HTTP server, and never a real systemctl.
 - Not verified against a real Ollama, systemd user manager, or the install scripts.

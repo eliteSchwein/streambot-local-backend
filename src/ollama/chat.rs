@@ -83,7 +83,6 @@ pub async fn change_model(model: &str) -> Result<Value, String> {
         }
         config::set_model(&model).await?;
         if !openai { preload_model().await; }
-        { let mut state = state(); state.running = true; state.error.clear(); }
         emit_update();
         return Ok(update().await);
     }

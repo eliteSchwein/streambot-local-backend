@@ -7,6 +7,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashMap, HashSet}, net::SocketAddr, sync::{LazyLock, Mutex}, time::Duration};
+use tokio::sync::mpsc;
 use crate::{config::ServerConfig, internal::{log, state}, status};
 use super::{registry, rpc};
 
@@ -91,7 +92,29 @@ async fn handle_socket(mut socket: WebSocket, client: String, dashboard: bool) {
     if CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).remove(&client).is_some() { publish_connections(); }
 }
 
+/// How long a request may hold up the next one of the same client. Quick requests keep their order (a slider sends
+/// many), a slow one (an install, a model download) does not block the others.
+const REQUEST_ORDER_LIMIT: Duration = Duration::from_secs(1);
+
+/// Answers the requests of one client outside its connection loop, so the client keeps getting updates meanwhile.
+/// Requests that were accepted run to the end even when the client disconnects.
+async fn answer_requests(mut requests: mpsc::Receiver<Utf8Bytes>, replies: mpsc::Sender<Value>) {
+    while let Some(text) = requests.recv().await {
+        let replies = replies.clone();
+        let request = tokio::spawn(async move {
+            if let Some(reply) = rpc::handle_text_async(text.as_str()).await {
+                // Fails only when the client is gone.
+                let _ = replies.send(reply).await;
+            }
+        });
+        let _ = tokio::time::timeout(REQUEST_ORDER_LIMIT, request).await;
+    }
+}
+
 async fn serve(socket: &mut WebSocket, client: &str) {
+    let (request_sender, requests) = mpsc::channel(64);
+    let (reply_sender, mut replies) = mpsc::channel(64);
+    tokio::spawn(answer_requests(requests, reply_sender));
     let mut disconnects = DISCONNECTS.subscribe();
     let mut resends = RESEND.subscribe();
     // A client that does not register within a second is dropped.
@@ -170,9 +193,7 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                             }
                         }
                     }
-                    if let Some(reply) = rpc::handle_text_async(text.as_str()).await {
-                        if !send_json(socket, reply).await { break; }
-                    }
+                    if request_sender.send(text).await.is_err() { break; }
                 }
                 Some(Ok(Message::Binary(_))) => {
                     if !send_json(socket, rpc::error(Value::Null, -32700, "Parse error")).await { break; }
@@ -184,6 +205,9 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                 log::warn(&format!("client disconnected: {client} reason: not registered in time!"));
                 refuse(socket, "not registered in time!").await;
                 return;
+            }
+            Some(reply) = replies.recv() => {
+                if !send_json(socket, reply).await { break; }
             }
             target = disconnects.recv() => {
                 if target.is_ok_and(|target| target == client) {
@@ -361,6 +385,39 @@ mod tests {
             if message["params"]["target"].as_str().is_some_and(|target| target.starts_with("full-")) { assert!(message.get("partial").is_none()); received.push(message["params"].clone()); }
         }
         assert_eq!(received, [disable("full-a"), disable("full-b"), toggle.clone(), toggle, disable("full-end")]);
+    }
+
+    #[tokio::test]
+    async fn a_slow_request_blocks_neither_updates_nor_later_requests() {
+        use crate::{abstracts::api::FnApi, server::apis::register};
+        static RELEASE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+        let _guard = SERVER_TEST.lock().await;
+        state::set_ready(true);
+        register(FnApi::post("test/slow", "test_slow", |_| async { RELEASE.notified().await; json!({"slow": true}) })).unwrap();
+        register(FnApi::post("test/quick", "test_quick", |_| async { json!({"quick": true}) })).unwrap();
+        let mut socket = connect("/").await;
+        socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_timer"],"id":1}"#)).await.unwrap();
+        loop { if next(&mut socket).await.get("result").is_some() { break; } }
+
+        socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"test_slow","params":{},"id":2}"#)).await.unwrap();
+        socket.send(Wire::text(r#"{"jsonrpc":"2.0","method":"test_quick","params":{},"id":3}"#)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let marker = json!({"slow_request_test": uuid::Uuid::new_v4().to_string()});
+        registry::notify("notify_timer", marker.clone());
+        let (mut updated, mut answered) = (false, false);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !(updated && answered) {
+                let message = next(&mut socket).await;
+                assert!(!message.is_null(), "the connection closed early");
+                assert_ne!(message["id"], 2, "the slow request is still running");
+                updated |= message["params"]["slow_request_test"] == marker["slow_request_test"];
+                answered |= message["id"] == 3;
+            }
+        }).await.expect("the slow request blocks the connection");
+
+        RELEASE.notify_one();
+        let slow = tokio::time::timeout(Duration::from_secs(5), async { loop { let message = next(&mut socket).await; if message["id"] == 2 { break message; } } }).await.unwrap();
+        assert_eq!(slow["method"], "result_test_slow");
     }
 
     #[tokio::test]

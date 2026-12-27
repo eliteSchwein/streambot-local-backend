@@ -102,7 +102,14 @@ pub async fn update() -> Value {
 }
 
 /// `notify_ollama_update` (TS `emitOllamaUpdate`).
-pub fn emit_update() { runtime::spawn(async { registry::notify("notify_ollama_update", update().await); }); }
+pub fn emit_update() {
+    /// One at a time: an update that was built earlier must not be sent after a newer one.
+    static EMITTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    runtime::spawn(async {
+        let _emitting = EMITTING.lock().await;
+        registry::notify("notify_ollama_update", update().await);
+    });
+}
 
 // --- progress ---------------------------------------------------------------------------------------------
 
@@ -330,25 +337,47 @@ async fn effective_context(model: &str) -> u64 {
     effective_context_size(&section, if is_external(&section) { 0 } else { models::read_tiers().map_or(0, |tiers| models::context_size_of(&models::recommendations(&tiers, models::ram_mib()), model)) })
 }
 
+/// A cold load reads the whole model from disk; the same limit as Ollama's own `OLLAMA_LOAD_TIMEOUT`.
+const EXTERNAL_PRELOAD_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// The running preload of the external model.
+static EXTERNAL_PRELOAD: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None);
+
+/// Dropping the request makes Ollama give up the load; its late result must not reach the state either.
+fn cancel_external_preload() {
+    if let Some(task) = EXTERNAL_PRELOAD.lock().unwrap_or_else(|e| e.into_inner()).take() { task.abort(); }
+}
+
 /// Loads the model with the context size of the chat requests, otherwise Ollama reloads it on the first real request.
+/// An external model loads in the background: neither the boot nor a panel request waits for another machine.
 async fn preload_model() {
+    cancel_external_preload();
     let section = config::get().await;
     if is_external_openai(&section) { return; }
     let model = config::text(&section, "model");
     if model.is_empty() { return; }
     let external = is_external_ollama(&section);
     if external {
+        // The refresh before has already reported why the server is not reachable.
+        if !state().running { return; }
         let known = state().external_models.clone();
         if !known.is_empty() && !known.contains(&model) { log::warn(&format!("configured external ollama model is not available: {model}")); return; }
     }
+    let body = with_context_size(json!({"model": model, "prompt": "", "stream": false, "keep_alive": -1}), effective_context(&model).await);
+    if !external { load_model(section, model, body, false).await; return; }
+    let task = runtime::spawn(load_model(section, model, body, true));
+    if let Some(previous) = EXTERNAL_PRELOAD.lock().unwrap_or_else(|e| e.into_inner()).replace(task) { previous.abort(); }
+}
+
+async fn load_model(section: Value, model: String, body: Value, external: bool) {
     let kind = if external { "external" } else { "internal" };
     log::regular(&format!("preload {kind} ollama model {model}"));
-    let body = with_context_size(json!({"model": model, "prompt": "", "stream": false, "keep_alive": -1}), effective_context(&model).await);
-    let result = match Api::ollama(&section) { Ok(api) => api.post("/api/generate", &body, Some(if external { NON_CHAT_TIMEOUT } else { Duration::ZERO })).await, Err(message) => Err(message) };
+    let result = match Api::ollama(&section) { Ok(api) => api.post("/api/generate", &body, Some(if external { EXTERNAL_PRELOAD_TIMEOUT } else { Duration::ZERO })).await, Err(message) => Err(message) };
     match result {
         Ok(_) => { { let mut state = state(); state.running = true; state.error.clear(); } log::success(&format!("{kind} ollama model {model} is loaded")); }
         Err(message) => {
-            { let mut state = state(); state.error = message.clone(); if external { state.running = false; } }
+            // The server itself is reachable (it was just asked for its models), only this model is not loaded.
+            set_error(&message);
             // Preloading is an optimization: a failure must not end the startup, the next real request may work.
             log::notice(&format!("ollama preload skipped for {kind} model {model}: {message}"));
         }
@@ -396,6 +425,7 @@ async fn refresh_external_openai() {
 }
 
 async fn unload_external_model() {
+    cancel_external_preload();
     let section = config::get().await;
     if !is_external_ollama(&section) { return; }
     let model = config::text(&section, "model");
@@ -597,7 +627,7 @@ mod tests {
             Self { path }
         }
     }
-    impl Drop for Sandbox { fn drop(&mut self) { *crate::config::integrations::TEST_PATH.lock().unwrap() = None; *client::LOCAL_OVERRIDE.lock().unwrap() = None; *state() = State::default(); let _ = std::fs::remove_file(&self.path); } }
+    impl Drop for Sandbox { fn drop(&mut self) { cancel_external_preload(); *crate::config::integrations::TEST_PATH.lock().unwrap() = None; *client::LOCAL_OVERRIDE.lock().unwrap() = None; *state() = State::default(); let _ = std::fs::remove_file(&self.path); } }
 
     #[tokio::test]
     async fn an_external_ollama_is_listed_preloaded_and_its_key_stays_out_of_errors() {
@@ -605,6 +635,7 @@ mod tests {
         let server = client::fake::serve(vec![(200, "application/json", json!({"models": [{"name": "llama3"}, {"model": "gemma3:1b"}, {}]}).to_string()), (200, "application/json", "{}".into())]).await;
         let _sandbox = Sandbox::new(json!({"enabled": true, "external": true, "external_provider": "ollama", "model": "llama3", "external_ollama": {"url": format!("{}/", server.url), "api_key": "sk-secret", "model": "llama3"}}));
         sync(false).await;
+        finish_external_preload().await;
         {
             let state = state();
             assert_eq!((state.external_models.clone(), state.running, state.error.clone()), (vec!["llama3".to_owned(), "gemma3:1b".to_owned()], true, String::new()));
@@ -614,6 +645,82 @@ mod tests {
         assert!(requests[1].starts_with("POST /api/generate") && requests[1].contains("\"keep_alive\":-1") && requests[1].contains("\"model\":\"llama3\""), "{}", requests[1]);
         // The panel only learns that a key exists.
         assert!(!update().await.to_string().contains("sk-secret"));
+    }
+
+    async fn finish_external_preload() {
+        let task = EXTERNAL_PRELOAD.lock().unwrap().take().expect("a running preload");
+        task.await.unwrap();
+    }
+
+    /// Lists `llama3` at once and answers `/api/generate` after `load_time`.
+    async fn serve_slow_load(load_time: Duration) -> String {
+        use axum::{routing::{get, post}, Json, Router};
+        let app = Router::new()
+            .route("/api/tags", get(|| async { Json(json!({"models": [{"name": "llama3"}]})) }))
+            .route("/api/generate", post(move || async move { tokio::time::sleep(load_time).await; Json(json!({})) }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        url
+    }
+
+    fn external_section(url: &str) -> Value { json!({"enabled": true, "external": true, "external_provider": "ollama", "model": "llama3", "external_ollama": {"url": url, "model": "llama3"}}) }
+
+    #[tokio::test]
+    async fn a_slow_external_model_load_neither_blocks_nor_times_out() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let url = serve_slow_load(NON_CHAT_TIMEOUT + Duration::from_millis(500)).await;
+        let _sandbox = Sandbox::new(external_section(&url));
+        tokio::time::timeout(Duration::from_secs(3), sync(false)).await.expect("sync waits for the model");
+        assert!(state().running);
+        finish_external_preload().await;
+        let state = state();
+        assert_eq!((state.running, state.error.clone()), (true, String::new()));
+    }
+
+    #[tokio::test]
+    async fn a_failed_external_load_keeps_the_server_online_and_shows_the_error() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let server = client::fake::serve(vec![(200, "application/json", json!({"models": [{"name": "llama3"}]}).to_string()), (500, "application/json", json!({"error": "out of memory"}).to_string())]).await;
+        let _sandbox = Sandbox::new(external_section(&server.url));
+        sync(false).await;
+        finish_external_preload().await;
+        let panel = update().await;
+        assert_eq!((panel["running"].clone(), panel["error"].clone(), panel["models"].clone()), (json!(true), json!("out of memory"), json!(["llama3"])));
+    }
+
+    #[tokio::test]
+    async fn a_model_change_does_not_hide_that_the_external_server_is_unreachable() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let _sandbox = Sandbox::new(external_section("http://127.0.0.1:9"));
+        let panel = chat::change_model("gemma3").await.unwrap();
+        assert_eq!((panel["model"].clone(), panel["running"].clone()), (json!("gemma3"), json!(false)));
+        assert_ne!(panel["error"], "");
+    }
+
+    #[tokio::test]
+    async fn a_running_external_preload_is_cancelled_by_the_next_one() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let url = serve_slow_load(Duration::from_secs(60)).await;
+        let _sandbox = Sandbox::new(external_section(&url));
+        sync(false).await;
+        let first = EXTERNAL_PRELOAD.lock().unwrap().as_ref().unwrap().abort_handle();
+        sync(false).await;
+        let second = EXTERNAL_PRELOAD.lock().unwrap().as_ref().unwrap().abort_handle();
+        cancel_external_preload();
+        tokio::time::timeout(Duration::from_secs(2), async { while !(first.is_finished() && second.is_finished()) { tokio::time::sleep(Duration::from_millis(5)).await; } }).await.expect("both preloads end");
+        assert_eq!(state().error, "");
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_external_server_is_not_asked_to_load_a_model() {
+        let _serial = crate::config::integrations::TEST_SERIAL.lock().await;
+        let server = client::fake::serve(vec![(404, "text/plain", "404 page not found".into())]).await;
+        let _sandbox = Sandbox::new(external_section(&server.url));
+        sync(false).await;
+        assert!(EXTERNAL_PRELOAD.lock().unwrap().is_none());
+        assert_eq!(server.requests.lock().unwrap().len(), 1);
+        assert_eq!(state().error, "Request failed with status code 404");
     }
 
     #[tokio::test]
