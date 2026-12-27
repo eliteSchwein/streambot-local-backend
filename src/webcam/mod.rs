@@ -1,12 +1,14 @@
-//! Streams USB webcams (each optionally with a microphone) to the cloud (TS WebcamStreamHelper).
+//! Streams USB webcams (each optionally with microphones) to the cloud (TS WebcamStreamHelper).
 //!
 //! Every configured camera is its own stream: the cloud hands out a stream key per bot instance and
 //! camera plus an SRT publish URL for its MediaMTX relay. Cameras are addressed by their stable udev
 //! path (`/dev/v4l/by-id`, or `by-path`), so they keep their settings when `/dev/videoN` changes.
 mod blur;
+mod control;
 pub mod devices;
 pub mod encoders;
 pub mod hotplug;
+pub mod microphones;
 pub mod pipeline;
 pub mod stream;
 pub mod tools;
@@ -14,6 +16,7 @@ pub mod tools;
 use crate::{abstracts::api::FnApi, config::integrations, internal::{log, runtime}, macros::js, server::{apis::register, registry}};
 use devices::{Accelerators, AudioSource, Device, Roots};
 use encoders::{Codec, Encoder, Kind};
+use microphones::Microphone;
 pub use stream::{sync_streams, Effective, Stream, StreamState};
 pub(crate) use blur::run as run_blur_worker;
 use stream::sync_now;
@@ -47,8 +50,8 @@ pub struct Camera {
     pub height: i64,
     pub fps: i64,
     pub bitrate_kbps: i64,
-    /// PulseAudio source name, empty = no audio.
-    pub audio_source: String,
+    /// Ids of the microphones it sends.
+    pub microphones: Vec<String>,
     pub blur_faces: bool,
     pub blur_plates: bool,
     pub show_detections: bool,
@@ -61,7 +64,7 @@ pub struct Camera {
 
 impl Camera {
     fn defaults(id: String, name: String, device: String) -> Self {
-        Self { id, name, enabled: false, device, width: 1280, height: 720, fps: 30, bitrate_kbps: 2500, audio_source: String::new(), blur_faces: false, blur_plates: false,
+        Self { id, name, enabled: false, device, width: 1280, height: 720, fps: 30, bitrate_kbps: 2500, microphones: Vec::new(), blur_faces: false, blur_plates: false,
             show_detections: false, face_accelerator: "auto".into(), plate_accelerator: "auto".into(), codec: "h264".into(), encoder: "auto".into() }
     }
 
@@ -79,7 +82,7 @@ impl Camera {
         camera.device = text("device").unwrap_or_default();
         camera.enabled = flag("enabled", false);
         (camera.width, camera.height, camera.fps, camera.bitrate_kbps) = (number("width", 1280), number("height", 720), number("fps", 30), number("bitrate_kbps", 2500));
-        camera.audio_source = text("audio_source").unwrap_or_default();
+        camera.microphones = stored["microphones"].as_array().map(|ids| ids.iter().map(js::to_string).collect()).unwrap_or_default();
         (camera.blur_faces, camera.blur_plates, camera.show_detections) = (flag("blur_faces", false), flag("blur_plates", false), flag("show_detections", false));
         if let Some(legacy) = stored.get("accelerator").filter(|v| !v.is_null()) {
             camera.face_accelerator = js::to_string(legacy);
@@ -111,7 +114,6 @@ pub fn normalize_camera(input: &Value, current: &Camera) -> Camera {
     if let Some(value) = given("height") { next.height = clamp_int(value, 120, 2160, current.height) & !1; }
     if let Some(value) = given("fps") { next.fps = clamp_int(value, 5, 60, current.fps); }
     if let Some(value) = given("bitrate_kbps") { next.bitrate_kbps = clamp_int(value, 300, 20_000, current.bitrate_kbps); }
-    if let Some(value) = given("audio_source") { next.audio_source = text(value); }
     if let Some(value) = given("blur_faces") { next.blur_faces = js::truthy(value); }
     if let Some(value) = given("blur_plates") { next.blur_plates = js::truthy(value); }
     if let Some(value) = given("show_detections") { next.show_detections = js::truthy(value); }
@@ -179,6 +181,7 @@ pub(crate) struct Runtime {
     pub cloud_open: bool,
     pub devices: Vec<Device>,
     pub audio_sources: Vec<AudioSource>,
+    pub microphones: Vec<Microphone>,
     pub encoders: Vec<Encoder>,
     /// The startup probe has finished: until then no pipeline can pick an encoder.
     pub encoders_probed: bool,
@@ -208,7 +211,7 @@ pub(crate) fn ffmpeg() -> String {
     crate::config::settings::section("asset_tune")["ffmpeg_bin"].as_str().filter(|bin| !bin.is_empty()).unwrap_or("ffmpeg").to_owned()
 }
 
-fn new_camera_id() -> String { format!("{:012x}", rand::random::<u64>() & 0xffff_ffff_ffff) }
+fn new_id() -> String { format!("{:012x}", rand::random::<u64>() & 0xffff_ffff_ffff) }
 
 // --- settings -------------------------------------------------------------------------------------------------
 
@@ -240,10 +243,13 @@ async fn migrate_legacy_config() {
     };
     let mut settings = map.clone();
     settings.remove("device");
+    let audio_source = settings.remove("audio_source");
     let mut camera = Camera::from_stored(&Value::Object(settings));
-    camera.id = new_camera_id();
+    camera.id = new_id();
     camera.name = device.as_ref().map_or_else(|| "Webcam".to_owned(), |device| device.name.clone());
     camera.device = device.map_or(legacy_device, |device| device.path);
+    let microphones = microphones::requested(&json!({"audio_source": audio_source})).await;
+    camera.microphones = microphones.ok().flatten().unwrap_or_default();
     if write_cameras(&[camera]).await.is_ok() { log::notice("webcam settings migrated to the multi camera format"); }
 }
 
@@ -292,6 +298,7 @@ fn username() -> String { std::env::var("USER").or_else(|_| std::env::var("LOGNA
 /// TS `getWebcamUpdate`.
 pub async fn webcam_update() -> Value {
     let cameras = cameras().await;
+    let microphones = microphones::all().await;
     let host = lan_host();
     let (blur_installed, update_available) = (is_blur_installed(), is_blur_update_available());
     let state = runtime_state();
@@ -312,6 +319,8 @@ pub async fn webcam_update() -> Value {
             "accelerator_in_use": stream.filter(|stream| stream.pipeline.is_some()).map_or(Value::Null, |stream| json!(stream.accelerator)),
             "worker": stream.map_or(json!({}), |stream| Value::Object(stream.worker.clone())),
             "device_present": find_device(&state.devices, &camera.device).is_some(),
+            // What clients read before microphones had their own list.
+            "audio_source": camera.microphones.first().and_then(|id| microphones.iter().find(|microphone| &microphone.id == id)).map_or("", |microphone| microphone.source.as_str()),
         });
         if let (Some(target), Some(extra)) = (item.as_object_mut(), extra.as_object()) { target.extend(extra.clone()); }
         item
@@ -325,6 +334,11 @@ pub async fn webcam_update() -> Value {
         "cameras": items,
         "devices": state.devices,
         "audio_sources": state.audio_sources,
+        "microphones": microphones.iter().map(|microphone| {
+            let mut item = json!(microphone);
+            item["device_present"] = json!(microphones::is_present(microphone, &state.audio_sources));
+            item
+        }).collect::<Vec<_>>(),
         "encoders": state.encoders.iter().map(|encoder| json!({"kind": encoder.kind, "codec": encoder.codec, "label": encoder.label})).collect::<Vec<_>>(),
         "accelerators": state.accelerators,
         "blur_installed": blur_installed,
@@ -374,18 +388,21 @@ async fn refresh_after_hotplug() {
 
 async fn refresh_audio_sources() {
     let sources = devices::list_audio_sources().await;
-    runtime_state().audio_sources = sources;
-    emit_update();
+    let changed = std::mem::replace(&mut runtime_state().audio_sources, sources.clone()) != sources;
+    // Streams leave out a microphone that is gone, and take it back.
+    if changed { sync_now().await; }
 }
 
 /// One plug-in produces a burst of udev events; udev has created the by-id/by-path links when they end.
 const HOTPLUG_DEBOUNCE: Duration = Duration::from_millis(700);
+/// The sound server can move the stream of a missing microphone to another one, which nobody chose to send.
+const AUDIO_DEBOUNCE: Duration = Duration::from_millis(100);
 static HOTPLUG_TIMERS: Mutex<[Option<tokio::task::AbortHandle>; 2]> = Mutex::new([None, None]);
 
 fn handle_hardware_change(change: hotplug::Change) {
     let slot = if change == hotplug::Change::Devices { 0 } else { 1 };
     let task = runtime::spawn(async move {
-        tokio::time::sleep(HOTPLUG_DEBOUNCE).await;
+        tokio::time::sleep(if slot == 0 { HOTPLUG_DEBOUNCE } else { AUDIO_DEBOUNCE }).await;
         if slot == 0 { refresh_after_hotplug().await; } else { refresh_audio_sources().await; }
     });
     if let Some(previous) = HOTPLUG_TIMERS.lock().unwrap_or_else(|e| e.into_inner())[slot].replace(task.abort_handle()) { previous.abort(); }
@@ -402,6 +419,7 @@ fn coral_conflict<'a>(cameras: &'a [Camera], camera: &Camera) -> Option<&'a Came
 }
 
 pub async fn add_camera(input: &Value) -> Result<Value, String> {
+    microphones::migrate().await;
     let mut cameras = cameras().await;
     let device = {
         let state = runtime_state();
@@ -411,7 +429,8 @@ pub async fn add_camera(input: &Value) -> Result<Value, String> {
         }
     };
     let name = device.as_ref().map(|device| device.name.split(':').next().unwrap_or_default().trim().to_owned()).filter(|name| !name.is_empty()).unwrap_or_else(|| format!("Webcam {}", cameras.len() + 1));
-    let mut camera = normalize_camera(input, &Camera::defaults(new_camera_id(), name, device.map(|device| device.path).unwrap_or_default()));
+    let mut camera = normalize_camera(input, &Camera::defaults(new_id(), name, device.map(|device| device.path).unwrap_or_default()));
+    if let Some(ids) = microphones::requested(input).await? { camera.microphones = ids; }
     if coral_conflict(&cameras, &camera).is_some() { camera.face_accelerator = "auto".into(); }
     cameras.push(camera);
     write_cameras(&cameras).await?;
@@ -420,10 +439,12 @@ pub async fn add_camera(input: &Value) -> Result<Value, String> {
 }
 
 pub async fn update_camera(input: &Value) -> Result<Value, String> {
+    microphones::migrate().await;
     let mut cameras = cameras().await;
     let id = input.get("id").map(js::to_string).unwrap_or_default();
     let Some(index) = cameras.iter().position(|camera| camera.id == id) else { return Err("unknown camera".into()) };
-    let next = normalize_camera(input, &cameras[index]);
+    let mut next = normalize_camera(input, &cameras[index]);
+    if let Some(ids) = microphones::requested(input).await? { next.microphones = ids; }
     if let Some(conflict) = coral_conflict(&cameras, &next) { return Err(format!("this Coral can only be used by one camera and is already set for \"{}\"", conflict.name)); }
     cameras[index] = next.clone();
     write_cameras(&cameras).await?;
@@ -434,6 +455,7 @@ pub async fn update_camera(input: &Value) -> Result<Value, String> {
 }
 
 pub async fn remove_camera(id: &str) -> Result<Value, String> {
+    microphones::migrate().await;
     let mut cameras = cameras().await;
     if !cameras.iter().any(|camera| camera.id == id) { return Err("unknown camera".into()); }
     cameras.retain(|camera| camera.id != id);
@@ -441,6 +463,14 @@ pub async fn remove_camera(id: &str) -> Result<Value, String> {
     stream::drop_stream(id);
     // The cloud deletes the camera's stream key, its viewer link is gone.
     crate::cloud::send_raw(json!({"type": "webcam_camera_removed", "camera_id": id}));
+    sync_now().await;
+    Ok(webcam_update().await)
+}
+
+/// After a change of the microphones: running streams get new volumes at once, other changes restart them.
+async fn microphones_changed(result: Result<(), String>) -> Result<Value, String> {
+    result?;
+    microphones::reload().await;
     sync_now().await;
     Ok(webcam_update().await)
 }
@@ -517,6 +547,7 @@ pub async fn remove_blur() -> Result<Value, String> {
 pub async fn init() {
     refresh_devices().await;
     migrate_legacy_config().await;
+    microphones::migrate().await;
     runtime_state().cloud_open = crate::cloud::is_open();
     sync_streams();
     // About a dozen ffmpeg runs of up to 20 s each: the panels get the encoders when they are known.
@@ -545,6 +576,9 @@ pub fn register_apis() -> Result<(), String> {
     register(FnApi::post("webcam/camera/add", "webcam_camera_add", |data| async move { answer(add_camera(&object(data)).await, "webcam_camera_add") }))?;
     register(FnApi::post("webcam/camera/update", "webcam_camera_update", |data| async move { answer(update_camera(&object(data)).await, "webcam_camera_update") }))?;
     register(FnApi::post("webcam/camera/remove", "webcam_camera_remove", |data| async move { answer(remove_camera(&data.get("id").map(js::to_string).unwrap_or_default()).await, "webcam_camera_remove") }))?;
+    register(FnApi::post("webcam/microphone/add", "webcam_microphone_add", |data| async move { answer(microphones_changed(microphones::add(&object(data)).await).await, "webcam_microphone_add") }))?;
+    register(FnApi::post("webcam/microphone/update", "webcam_microphone_update", |data| async move { answer(microphones_changed(microphones::update(&object(data)).await).await, "webcam_microphone_update") }))?;
+    register(FnApi::post("webcam/microphone/remove", "webcam_microphone_remove", |data| async move { answer(microphones_changed(microphones::remove(&data.get("id").map(js::to_string).unwrap_or_default()).await).await, "webcam_microphone_remove") }))?;
     register(FnApi::post("webcam/blur/install", "webcam_install_blur", |_| async { answer(install_blur().await, "webcam_install_blur") }))?;
     register(FnApi::post("webcam/blur/remove", "webcam_remove_blur", |_| async { answer(remove_blur().await, "webcam_remove_blur") }))?;
     Ok(())
@@ -587,10 +621,10 @@ mod tests {
     fn settings_are_clamped_validated_and_only_changed_when_given() {
         let current = Camera::defaults("id1".into(), "Cam".into(), "/dev/v4l/by-id/x".into());
         let changed = normalize_camera(&json!({"width": 1921, "height": "9999", "fps": 2, "bitrate_kbps": 99999.5, "name": "  A very long name ".repeat(10), "enabled": 1, "codec": "vp9", "encoder": "x264",
-            "face_accelerator": "coral:usb:2", "plate_accelerator": "npu", "blur_faces": "yes", "audio_source": null}), &current);
+            "face_accelerator": "coral:usb:2", "plate_accelerator": "npu", "blur_faces": "yes"}), &current);
         assert_eq!((changed.width, changed.height, changed.fps, changed.bitrate_kbps), (1920, 2160, 5, 20_000));
         assert_eq!((changed.name.chars().count(), changed.enabled, changed.codec.as_str(), changed.encoder.as_str()), (64, true, "h264", "software"));
-        assert_eq!((changed.face_accelerator.as_str(), changed.plate_accelerator.as_str(), changed.blur_faces, changed.audio_source.as_str()), ("coral:usb:2", "auto", true, ""));
+        assert_eq!((changed.face_accelerator.as_str(), changed.plate_accelerator.as_str(), changed.blur_faces), ("coral:usb:2", "auto", true));
         assert_eq!(normalize_camera(&json!({"face_accelerator": "tpu", "name": "  ", "width": "x"}), &current), Camera { face_accelerator: "auto".into(), ..current.clone() });
         assert_eq!(normalize_camera(&json!({}), &current), current);
         assert_eq!(normalize_camera(&json!({"encoder": "nvenc", "codec": "av1"}), &current).codec, "av1");
@@ -651,22 +685,59 @@ mod tests {
         assert_eq!(update_camera(&json!({"id": other, "face_accelerator": "coral:usb:0"})).await.unwrap_err(), "this Coral can only be used by one camera and is already set for \"Logitech C920\"");
         assert_eq!(update_camera(&json!({"id": "nope"})).await.unwrap_err(), "unknown camera");
         let payload = webcam_update().await;
-        for key in ["cloud_connected", "cameras", "devices", "audio_sources", "encoders", "accelerators", "blur_installed", "blur_update_available", "blur_install", "blur_install_error", "coral_udev_command"] { assert!(payload.get(key).is_some(), "{key}"); }
+        for key in ["cloud_connected", "cameras", "devices", "audio_sources", "microphones", "encoders", "accelerators", "blur_installed", "blur_update_available", "blur_install", "blur_install_error", "coral_udev_command"] { assert!(payload.get(key).is_some(), "{key}"); }
         assert_eq!((payload["blur_install"].clone(), payload["coral_udev_command"].clone()), (Value::Null, json!("")));
         let stored: Value = serde_json::from_str(&std::fs::read_to_string(&sandbox.0).unwrap()).unwrap();
         assert_eq!(stored["webcam"]["cameras"].as_array().unwrap().len(), 3);
     }
 
     #[tokio::test]
+    async fn microphones_have_their_own_list_and_are_attached_to_cameras() {
+        let _serial = SERIAL.lock().await;
+        let sandbox = Sandbox::new();
+        let source = |name: &str, description: &str| AudioSource { name: name.into(), description: description.into() };
+        runtime_state().audio_sources = vec![source("usb", "USB Mic"), source("line", "Line In")];
+        // Two cameras of the version with one microphone per camera, both with the same one.
+        std::fs::write(&sandbox.0, json!({"webcam": {"cameras": [{"id": "a", "name": "A", "audio_source": "usb"}, {"id": "b", "name": "B", "audio_source": "usb"}, {"id": "c", "name": "C", "audio_source": ""}]}}).to_string()).unwrap();
+        let updated = update_camera(&json!({"id": "a", "fps": 25})).await.unwrap();
+        let microphone = updated["microphones"][0].clone();
+        assert_eq!((updated["microphones"].as_array().unwrap().len(), &microphone["name"], &microphone["volume"], &microphone["device_present"]), (1, &json!("USB Mic"), &json!(100), &json!(true)));
+        assert_eq!((&updated["cameras"][0]["microphones"], &updated["cameras"][1]["microphones"], &updated["cameras"][2]["microphones"]), (&json!([microphone["id"]]), &json!([microphone["id"]]), &json!([])));
+        assert_eq!(updated["cameras"][1]["audio_source"], "usb");
+
+        let added = microphones_changed(microphones::add(&json!({})).await).await.unwrap();
+        assert_eq!((&added["microphones"][1]["name"], &added["microphones"][1]["source"]), (&json!("Line In"), &json!("line")), "the next free one");
+        let (first, second) = (microphone["id"].as_str().unwrap(), added["microphones"][1]["id"].as_str().unwrap());
+        let both = update_camera(&json!({"id": "a", "microphones": [first, second, first]})).await.unwrap();
+        assert_eq!(both["cameras"][0]["microphones"], json!([first, second]));
+        assert_eq!(update_camera(&json!({"id": "a", "microphones": ["nope"]})).await.unwrap_err(), "unknown microphone");
+        let muted = microphones_changed(microphones::update(&json!({"id": second, "muted": true, "volume": 150})).await).await.unwrap();
+        assert_eq!((&muted["microphones"][1]["muted"], &muted["microphones"][1]["volume"], &muted["microphones"][0]["muted"]), (&json!(true), &json!(150), &json!(false)));
+        assert!(runtime_state().microphones[1].muted, "running streams take it from here");
+
+        // Clients from before still set the source of one microphone.
+        let old = update_camera(&json!({"id": "b", "audio_source": "line"})).await.unwrap();
+        assert_eq!((&old["cameras"][1]["microphones"], old["microphones"].as_array().unwrap().len()), (&json!([second]), 2));
+        assert_eq!(update_camera(&json!({"id": "b", "audio_source": ""})).await.unwrap()["cameras"][1]["microphones"], json!([]));
+
+        let removed = microphones_changed(microphones::remove(first).await).await.unwrap();
+        assert_eq!((&removed["cameras"][0]["microphones"], removed["microphones"].as_array().unwrap().len()), (&json!([second]), 1));
+        assert_eq!(microphones_changed(microphones::remove(first).await).await.unwrap_err(), "unknown microphone");
+        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&sandbox.0).unwrap()).unwrap();
+        assert!(stored["webcam"]["cameras"].as_array().unwrap().iter().all(|camera| camera.get("audio_source").is_none()));
+    }
+
+    #[tokio::test]
     async fn the_first_single_camera_format_is_migrated() {
         let _serial = SERIAL.lock().await;
         let sandbox = Sandbox::new();
-        std::fs::write(&sandbox.0, json!({"twitch": {"keep": true}, "webcam": {"enabled": true, "device": "/dev/video0", "fps": 20}}).to_string()).unwrap();
+        std::fs::write(&sandbox.0, json!({"twitch": {"keep": true}, "webcam": {"enabled": true, "device": "/dev/video0", "fps": 20, "audio_source": "usb"}}).to_string()).unwrap();
         runtime_state().devices = vec![device("/dev/v4l/by-id/cam-a", "Cam A")];
         migrate_legacy_config().await;
         let stored: Value = serde_json::from_str(&std::fs::read_to_string(&sandbox.0).unwrap()).unwrap();
         let migrated = &stored["webcam"]["cameras"][0];
         assert_eq!((migrated["name"].clone(), migrated["device"].clone(), migrated["fps"].clone(), migrated["enabled"].clone()), (json!("Cam A"), json!("/dev/v4l/by-id/cam-a"), json!(20), json!(true)));
+        assert_eq!((&migrated["microphones"][0], &stored["webcam"]["microphones"][0]["source"]), (&stored["webcam"]["microphones"][0]["id"], &json!("usb")));
         assert_eq!(stored["twitch"], json!({"keep": true}));
         migrate_legacy_config().await;
         assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&sandbox.0).unwrap()).unwrap()["webcam"]["cameras"].as_array().unwrap().len(), 1, "an already migrated document stays as it is");

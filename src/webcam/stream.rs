@@ -4,7 +4,7 @@
 //! Every change goes through `sync_streams`, which brings each camera to the state its settings, the cloud
 //! connection and the connected devices allow. A camera that blurs faces or plates never streams without the
 //! blur: if it is unavailable the camera does not stream at all.
-use super::{blur_root, cameras, devices::Device, emit_update, encoders::{Codec, Encoder, Kind}, ffmpeg, find_device, is_blur_installed, local_publish_url, pipeline, runtime_state, Camera, Credentials, Runtime};
+use super::{blur_root, cameras, control::{Control, CONFIRM_WITHIN}, devices::Device, emit_update, encoders::{Codec, Encoder, Kind}, ffmpeg, find_device, is_blur_installed, local_publish_url, microphones::{self, Microphone}, pipeline, runtime_state, Camera, Credentials, Runtime};
 use crate::{internal::{log, runtime}, macros::js};
 use regex::Regex;
 use serde::Serialize;
@@ -22,8 +22,9 @@ const CREDENTIALS_TIMEOUT: Duration = Duration::from_secs(15);
 const STREAMING_AFTER: Duration = Duration::from_secs(3);
 const KILL_AFTER: Duration = Duration::from_secs(5);
 const MAX_LOGGED_LINES: usize = 30;
-/// Harmless messages printed on every start (MJPEG full-range input, Pulse layout guess, OpenCV DNN backend notice).
-static IGNORED_OUTPUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"deprecated pixel format used|Guessed Channel Layout|setPreferableTarget").unwrap());
+/// Harmless messages printed on every start (MJPEG full-range input, Pulse layout guess, OpenCV DNN backend notice)
+/// or for a volume change.
+static IGNORED_OUTPUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"deprecated pixel format used|Guessed Channel Layout|setPreferableTarget|^Enter command: |^Command reply for stream ").unwrap());
 
 /// What the blur worker runs on: faces on a Coral (`coral:usb:0`), the GPU, the Rockchip NPU or the CPU;
 /// plates (onnxruntime) on the GPU or the CPU.
@@ -41,8 +42,8 @@ impl StreamState {
     }
 }
 
-/// The running pipeline: how to stop it.
-pub struct Running { stop: Arc<Notify> }
+/// The running pipeline: how to stop it, and how to change its volumes.
+pub struct Running { stop: Arc<Notify>, control: Option<Control> }
 
 /// What the panels show about one camera's stream, and what keeps it going.
 pub struct Stream {
@@ -86,7 +87,7 @@ impl Default for Stream {
 /// Work `reconcile` leaves for the caller, because it needs to await or spawn.
 #[derive(Debug)]
 pub enum Effect {
-    Spawn { id: String, generation: u64, camera: Box<Camera>, accelerator: Effective, previous_exit: watch::Receiver<bool> },
+    Spawn { id: String, generation: u64, camera: Box<Camera>, microphones: Vec<Microphone>, accelerator: Effective, previous_exit: watch::Receiver<bool> },
     CredentialsTimer(String),
 }
 
@@ -124,20 +125,24 @@ pub fn stop_pipeline(stream: &mut Stream, id: &str, reason: &str) {
     }
 }
 
-fn signature(camera: &Camera, accelerator: &Effective, credentials: Option<&Credentials>) -> String {
+fn signature(camera: &Camera, microphones: &[&Microphone], accelerator: &Effective, credentials: Option<&Credentials>) -> String {
     let mut relevant = json!(camera);
-    if let Some(map) = relevant.as_object_mut() { map.remove("name"); }
+    if let Some(map) = relevant.as_object_mut() {
+        map.remove("name");
+        // Only the connected ones, and without their volume: that changes while the pipeline runs.
+        map.insert("microphones".into(), microphones.iter().map(|microphone| json!([microphone.id, microphone.source, microphone.noise_reduction])).collect());
+    }
     // New or lost cloud credentials restart the pipeline with or without the cloud output.
     json!({"camera": relevant, "accelerator": accelerator, "cloud": credentials.map_or("", |credentials| credentials.publish_url.as_str())}).to_string()
 }
 
-fn start_pipeline(stream: &mut Stream, camera: &Camera, accelerator: &Effective, effects: &mut Vec<Effect>) {
+fn start_pipeline(stream: &mut Stream, camera: &Camera, microphones: &[&Microphone], accelerator: &Effective, effects: &mut Vec<Effect>) {
     stop_pipeline(stream, &camera.id, "restart");
     stream.generation += 1;
-    stream.signature = signature(camera, accelerator, stream.credentials.as_ref());
+    stream.signature = signature(camera, microphones, accelerator, stream.credentials.as_ref());
     set_state(stream, StreamState::Starting, "");
     // V4L2 devices can only be opened once: the spawn waits until the previous process released the camera.
-    effects.push(Effect::Spawn { id: camera.id.clone(), generation: stream.generation, camera: Box::new(camera.clone()), accelerator: accelerator.clone(), previous_exit: stream.exited.clone() });
+    effects.push(Effect::Spawn { id: camera.id.clone(), generation: stream.generation, camera: Box::new(camera.clone()), microphones: microphones.iter().map(|microphone| (*microphone).clone()).collect(), accelerator: accelerator.clone(), previous_exit: stream.exited.clone() });
 }
 
 /// TS `syncStreams` without the side effects that await: every camera goes to the state its settings, the cloud
@@ -196,12 +201,13 @@ pub fn reconcile(state: &mut Runtime, cameras: &[Camera], blur_installed: bool, 
             if stream.pipeline.is_none() { set_state(stream, StreamState::Starting, ""); }
             continue;
         }
-        let wanted = signature(camera, &accelerator, stream.credentials.as_ref());
+        let microphones = microphones::connected(camera, &state.microphones, &state.audio_sources);
+        let wanted = signature(camera, &microphones, &accelerator, stream.credentials.as_ref());
         if stream.pipeline.is_some() && stream.signature != wanted {
             stream.restart_attempt = 0;
-            start_pipeline(stream, camera, &accelerator, &mut effects);
+            start_pipeline(stream, camera, &microphones, &accelerator, &mut effects);
         } else if stream.pipeline.is_none() && stream.restart_timer.is_none() && stream.state != StreamState::Error {
-            start_pipeline(stream, camera, &accelerator, &mut effects);
+            start_pipeline(stream, camera, &microphones, &accelerator, &mut effects);
         }
     }
     effects
@@ -220,6 +226,7 @@ pub(crate) async fn sync_now() {
     let Ok(_running) = SYNC_RUNNING.try_lock() else { SYNC_PENDING.store(true, SeqCst); return };
     loop {
         SYNC_PENDING.store(false, SeqCst);
+        microphones::reload().await;
         let cameras = cameras().await;
         let effects = { let mut state = runtime_state(); reconcile(&mut state, &cameras, is_blur_installed(), &mut |message| crate::cloud::send_raw(message)) };
         apply(effects);
@@ -239,14 +246,44 @@ fn apply(effects: Vec<Effect>) {
                 });
                 if let Some(stream) = runtime_state().streams.get_mut(&id) { if let Some(previous) = stream.credentials_timer.replace(task.abort_handle()) { previous.abort(); } }
             }
-            Effect::Spawn { id, generation, camera, accelerator, mut previous_exit } => {
+            Effect::Spawn { id, generation, camera, microphones, accelerator, mut previous_exit } => {
                 runtime::spawn(async move {
                     let _ = previous_exit.wait_for(|exited| *exited).await;
-                    spawn_pipeline(&id, generation, &camera, &accelerator);
+                    spawn_pipeline(&id, generation, &camera, &microphones, &accelerator);
                 });
             }
         }
     }
+}
+
+/// Tells the running pipelines the volumes that changed. A pipeline that does not take them restarts with the right
+/// ones, so that a muted microphone never stays audible.
+pub(crate) fn apply_volumes() {
+    let mut failed = false;
+    let mut state = runtime_state();
+    let Runtime { streams, microphones, .. } = &mut *state;
+    for (id, stream) in streams.iter_mut() {
+        let Some(control) = stream.pipeline.as_mut().and_then(|running| running.control.as_mut()) else { continue };
+        match control.update(microphones) {
+            Ok(false) => {}
+            Ok(true) => { runtime::spawn(check_volumes(id.clone(), stream.generation)); }
+            Err(error) => { log::warn(&format!("webcam {id}: volume not changed, restarting the stream: {error}")); stream.signature.clear(); failed = true; }
+        }
+    }
+    drop(state);
+    if failed { sync_streams(); }
+}
+
+async fn check_volumes(id: String, generation: u64) {
+    tokio::time::sleep(CONFIRM_WITHIN).await;
+    {
+        let mut state = runtime_state();
+        let Some(stream) = state.streams.get_mut(&id).filter(|stream| stream.generation == generation) else { return };
+        if !stream.pipeline.as_ref().and_then(|running| running.control.as_ref()).is_some_and(Control::is_ignored) { return; }
+        log::warn(&format!("webcam {id}: ffmpeg did not change the volume, restarting the stream"));
+        stream.signature.clear();
+    }
+    sync_streams();
 }
 
 fn credentials_timeout(id: &str) {
@@ -366,9 +403,18 @@ fn write_private_file(path: &std::path::Path, content: &[u8]) -> std::io::Result
     file.write_all(content)
 }
 
-fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, accelerator: &Effective) {
+/// The FIFO for the volumes, in the private folder of the worker configs. The volumes are the current ones: they can
+/// have changed since the start was planned.
+fn create_control(id: &str, generation: u64, microphones: &[Microphone], current: &[Microphone]) -> Result<Option<Control>, String> {
+    if microphones.is_empty() { return Ok(None); }
+    let folder = blur_root().join("run");
+    let gains = microphones.iter().map(|microphone| (microphone.id.clone(), current.iter().find(|other| other.id == microphone.id).map_or(0.0, Microphone::gain))).collect();
+    create_private_dir(&folder).and_then(|()| Control::create(folder.join(format!("volume-{id}-{generation}")), gains)).map(Some).map_err(|error| format!("no volume control: {error}"))
+}
+
+fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, microphones: &[Microphone], accelerator: &Effective) {
     let mut state = runtime_state();
-    let Runtime { streams, devices, encoders, .. } = &mut *state;
+    let Runtime { streams, devices, encoders, microphones: current, .. } = &mut *state;
     let Some(stream) = streams.get_mut(id).filter(|stream| stream.generation == generation) else { return };
 
     let Some(device) = find_device(devices, &camera.device).cloned() else { set_state(stream, StreamState::WaitingForDevice, ""); drop(state); emit_update(); return };
@@ -395,25 +441,27 @@ fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, accelerator: &Effe
     }
 
     let positive = |value: i64| u64::try_from(value).unwrap_or(0);
+    let local_url = local_publish_url(&camera.id);
     let capture = pipeline::choose_capture(&device, positive(camera.width), positive(camera.height), positive(camera.fps));
-    let options = pipeline::Options {
-        ffmpeg: ffmpeg(),
-        // The stable udev link, so a renumbered /dev/videoN still works.
-        camera_input: pipeline::build_camera_input(&camera.device, capture.input_format, &capture.size, capture.fps),
-        width: positive(camera.width), height: positive(camera.height), fps: capture.fps, bitrate_kbps: positive(camera.bitrate_kbps), audio_source: camera.audio_source.clone(), encoder: encoder.clone(),
-        publish_url: credentials.as_ref().map(|credentials| credentials.publish_url.clone()).unwrap_or_default(),
-        publish_rtsp_url: credentials.as_ref().map(|credentials| credentials.publish_rtsp_url.clone()).unwrap_or_default(),
-        local_rtsp_url: local_publish_url(&camera.id),
-    };
-    let spawned = command_for(camera, &options, accelerator, capture.fps, &encoder)
-        .and_then(|command| {
-            if cfg!(test) {
-                return Err(format!("{} is disabled in tests", command.program));
-            }
-            spawn_child(command).map_err(|error| error.to_string())
-        });
-    let mut child = match spawned {
-        Ok(child) => child,
+    // Without its microphones a camera would stream silently and nobody would know why.
+    let started = create_control(id, generation, microphones, current).and_then(|control| {
+        let options = pipeline::Options {
+            ffmpeg: ffmpeg(),
+            // The stable udev link, so a renumbered /dev/videoN still works.
+            camera_input: pipeline::build_camera_input(&camera.device, capture.input_format, &capture.size, capture.fps),
+            width: positive(camera.width), height: positive(camera.height), fps: capture.fps, bitrate_kbps: positive(camera.bitrate_kbps),
+            microphones: microphones.iter().zip(control.iter().flat_map(Control::gains)).map(|(microphone, gain)| pipeline::AudioInput { source: microphone.source.clone(), gain, noise_reduction: microphone.noise_reduction }).collect(),
+            control: control.as_ref().map(|control| control.path().to_owned()), encoder: encoder.clone(),
+            publish_url: credentials.as_ref().map(|credentials| credentials.publish_url.clone()).unwrap_or_default(),
+            publish_rtsp_url: credentials.as_ref().map(|credentials| credentials.publish_rtsp_url.clone()).unwrap_or_default(),
+            local_rtsp_url: local_url.clone(),
+        };
+        let command = command_for(camera, &options, accelerator, capture.fps, &encoder)?;
+        if cfg!(test) { return Err(format!("{} is disabled in tests", command.program)); }
+        Ok((spawn_child(command).map_err(|error| error.to_string())?, control))
+    });
+    let (mut child, control) = match started {
+        Ok(started) => started,
         Err(error) => {
             log::warn(&format!("webcam {} pipeline failed to start: {error}", camera.name));
             schedule_restart(stream, id, &format!("stream stopped (code none)"));
@@ -425,7 +473,7 @@ fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, accelerator: &Effe
 
     let (stop, (exit_sender, exit_receiver)) = (Arc::new(Notify::new()), watch::channel(false));
     let pid = child.id();
-    stream.pipeline = Some(Running { stop: stop.clone() });
+    stream.pipeline = Some(Running { stop: stop.clone(), control });
     stream.exited = exit_receiver;
     stream.started_at = Some(Instant::now());
     stream.encoder = encoder.label.clone();
@@ -435,8 +483,8 @@ fn spawn_pipeline(id: &str, generation: u64, camera: &Camera, accelerator: &Effe
     stream.hint.clear();
     log::notice(&format!("webcam {}: {} {}@{} -> {}x{}, {}{}{} -> {}", camera.name, device.name, capture.size, capture.fps, camera.width, camera.height, encoder.label,
         if blur { format!(", privacy blur (faces: {}, plates: {})", accelerator.face, accelerator.plate) } else { String::new() },
-        if camera.audio_source.is_empty() { "" } else { ", audio" },
-        [cloud_url.as_str(), options.local_rtsp_url.as_str()].iter().filter(|url| !url.is_empty()).map(|url| pipeline::redact_url(url)).collect::<Vec<_>>().join(" + ")));
+        if microphones.is_empty() { String::new() } else { format!(", {}", microphones.iter().map(|microphone| microphone.name.as_str()).collect::<Vec<_>>().join(" + ")) },
+        [cloud_url.as_str(), local_url.as_str()].iter().filter(|url| !url.is_empty()).map(|url| pipeline::redact_url(url)).collect::<Vec<_>>().join(" + ")));
     if let Some(stderr) = child.stderr.take() { runtime::spawn(read_output(id.to_owned(), generation, camera.name.clone(), stderr)); }
     runtime::spawn(supervise(id.to_owned(), generation, child, pid, stop, exit_sender, !blur));
     drop(state);
@@ -546,6 +594,7 @@ async fn read_output(id: String, generation: u64, name: String, stream: impl Asy
         if line.contains("Device or resource busy") {
             if let Some(stream) = runtime_state().streams.get_mut(&id).filter(|stream| stream.generation == generation) { stream.hint = "the camera is in use by another program (OBS?)".into(); }
         }
+        if let Some(control) = runtime_state().streams.get_mut(&id).filter(|stream| stream.generation == generation).and_then(|stream| stream.pipeline.as_mut()).and_then(|running| running.control.as_mut()) { control.read(line); }
         if IGNORED_OUTPUT.is_match(line) { continue; }
         // ffmpeg can repeat warnings every frame; keep the log readable.
         if logged < MAX_LOGGED_LINES { logged += 1; log::warn(&format!("webcam {name}: {}", pipeline::redact_line(line))); }
@@ -623,12 +672,37 @@ mod tests {
         // The cloud goes away: the credentials are void and the pipeline restarts without the cloud output.
         state.cloud_open = false;
         let stream = state.streams.get_mut("a").unwrap();
-        stream.pipeline = Some(Running { stop: Arc::new(Notify::new()) });
+        stream.pipeline = Some(Running { stop: Arc::new(Notify::new()), control: None });
         let signature_before = stream.signature.clone();
         let fourth = reconcile(&mut state, &cameras, true, &mut |message| { sent.push(message); true });
         assert_ne!(state.streams["a"].signature, signature_before);
         assert!(matches!(fourth.as_slice(), [Effect::Spawn { .. }]));
         assert!(state.streams["a"].credentials.is_none());
+    }
+
+    #[test]
+    fn a_missing_microphone_restarts_the_stream_without_it_and_a_volume_does_not() {
+        let mut state = runtime_with(&["/dev/v4l/by-id/cam"], false);
+        let source = |name: &str| crate::webcam::devices::AudioSource { name: name.into(), description: name.into() };
+        state.microphones = vec![Microphone::new("m".into(), "Desk".into(), "usb".into())];
+        state.audio_sources = vec![source("usb")];
+        let cameras = [Camera { microphones: vec!["m".into()], ..camera("a", true) }];
+        let started = |state: &mut Runtime| -> Option<usize> {
+            let effects = reconcile(state, &cameras, true, &mut |_| true);
+            state.streams.get_mut("a").unwrap().pipeline = Some(Running { stop: Arc::new(Notify::new()), control: None });
+            match effects.as_slice() { [Effect::Spawn { microphones, .. }] => Some(microphones.len()), _ => None }
+        };
+        assert_eq!(started(&mut state), Some(1));
+        (state.microphones[0].volume, state.microphones[0].muted, state.microphones[0].name) = (20, true, "Table".into());
+        assert_eq!(started(&mut state), None, "volume, mute and name keep the stream running");
+        state.audio_sources.clear();
+        assert_eq!(started(&mut state), Some(0), "the camera goes on without it");
+        state.audio_sources = vec![source("other"), source("usb")];
+        assert_eq!(started(&mut state), Some(1), "and takes it back");
+        state.microphones[0].noise_reduction = true;
+        assert_eq!(started(&mut state), Some(1));
+        state.streams.get_mut("a").unwrap().signature.clear();
+        assert_eq!(started(&mut state), Some(1), "a pipeline that ignored a volume restarts");
     }
 
     #[test]

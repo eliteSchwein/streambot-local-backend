@@ -174,11 +174,12 @@ Cava: the feeds start with the first listener (`src/cava.rs`), so the TS music-p
 
 ## Webcam (`src/webcam/`)
 
-`mod.rs` (settings, `notify_webcam_update`, APIs), `devices.rs` (v4l2 cameras, microphones, Corals/GPU/NPU), `encoders.rs` (ffmpeg argument lists, probe at startup in the background), `pipeline.rs` (capture choice, tee outputs, blur commands, URL redaction), `stream.rs` (cloud session, process supervision, restarts), `hotplug.rs`, `tools.rs` (replaceable command runner, errors under test).
+`mod.rs` (settings, `notify_webcam_update`, APIs), `devices.rs` (v4l2 cameras, microphones, Corals/GPU/NPU), `encoders.rs` (ffmpeg argument lists, probe at startup in the background), `pipeline.rs` (capture choice, tee outputs, blur commands, URL redaction), `stream.rs` (cloud session, process supervision, restarts), `microphones.rs` (their settings), `control.rs` (volumes of a running ffmpeg), `hotplug.rs`, `tools.rs` (replaceable command runner, errors under test).
 - `notify_webcam_update` is a stateful notify: a panel that connects late gets the snapshot (the card was stuck on "loading" without it).
 - Streams stop with SIGTERM to the process group and SIGKILL after 5 s (the blur worker owns two ffmpeg children); shutdown waits for them. The worker config (publish password) is written 0600 in a 0700 dir. Publish URLs are redacted in every log line.
 - Blur cameras never stream without the blur installed (fail closed).
 - The webcam blur worker is a native Rust subprocess of the backend. It uses OpenCV for image processing and optical flow, ONNX Runtime for CPU/GPU inference, and the native delegates for Coral and Rockchip. The installer uses vendor wheels to provision ONNX shared libraries. For Rockchip, keep an existing compiled YuNet model or supply one for the host SoC via `WEBCAM_RKNN_MODEL`. For Coral, provide the TensorFlow Lite C shared library via `TFLITE_C_LIBRARY` if it is unavailable on the system.
+- Rust only: microphones have their own list (`webcam.microphones`: name, source, volume, muted, noise reduction; APIs `webcam_microphone_add/update/remove`) and a camera names the ones it sends (`microphones`). The TS setting `audio_source` is migrated and still accepted by the camera APIs. Volume and mute reach the running ffmpeg as filter commands over a FIFO on its stdin; without a confirmation (`ret:0`) the stream restarts with the right volume. A microphone that is not connected is left out.
 - Not verified against a real camera, ffmpeg, MediaMTX, or the cloud's `webcam_stream_*` messages.
 
 ## Ollama (`src/ollama/`)
