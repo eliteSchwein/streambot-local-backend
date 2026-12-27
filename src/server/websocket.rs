@@ -11,8 +11,11 @@ use tokio::sync::mpsc;
 use crate::{config::ServerConfig, internal::{log, state}, status};
 use super::{registry, rpc};
 
-/// TS `connectionEndpoints`: the endpoints every registered client listens to, by `ip:port`.
-static CONNECTIONS: LazyLock<Mutex<BTreeMap<String, Vec<String>>>> = LazyLock::new(Default::default);
+/// A registered client: the endpoints it listens to and the name it gave itself.
+struct Connection { endpoints: Vec<String>, name: Option<String> }
+
+/// TS `connectionEndpoints`: the registered clients by `ip:port`.
+static CONNECTIONS: LazyLock<Mutex<BTreeMap<String, Connection>>> = LazyLock::new(Default::default);
 /// `disconnect_connection` requests (the client id to drop) for the connection loops.
 static DISCONNECTS: LazyLock<tokio::sync::broadcast::Sender<String>> = LazyLock::new(|| tokio::sync::broadcast::channel(16).0);
 
@@ -34,10 +37,24 @@ async fn send_initial(socket: &mut WebSocket, name: &str, sent: &mut HashMap<Str
     true
 }
 
-/// Tells the panels who is connected (TS `notify_connection`).
-fn publish_connections() {
-    let connections = CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    registry::notify("notify_connection", json!(connections));
+/// Changes the client list and tells the panels who is connected (TS `notify_connection`). The names are a notify of
+/// their own, so `notify_connection` keeps its format. Published under the lock: clients that register at the same
+/// time must not leave the panels with the older list.
+fn update_connections(change: impl FnOnce(&mut BTreeMap<String, Connection>)) {
+    let mut connections = CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    change(&mut connections);
+    let names: BTreeMap<&String, &String> = connections.iter().filter_map(|(client, connection)| Some((client, connection.name.as_ref()?))).collect();
+    registry::notify("notify_connection_names", json!(names));
+    let endpoints: BTreeMap<&String, &Vec<String>> = connections.iter().map(|(client, connection)| (client, &connection.endpoints)).collect();
+    registry::notify("notify_connection", json!(endpoints));
+}
+
+const MAX_NAME_LENGTH: usize = 64;
+
+/// The name a client gave itself, fit for the logs and the panel; it does not have to be unique.
+fn connection_name(given: Option<&str>) -> Option<String> {
+    let name: String = given?.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(MAX_NAME_LENGTH).collect();
+    (!name.is_empty()).then_some(name)
 }
 
 /// TS `notify_disconnect`: the reason travels with a random id, then the socket closes.
@@ -49,10 +66,10 @@ async fn refuse(socket: &mut WebSocket, reason: &str) {
 }
 
 #[derive(serde::Deserialize)]
-struct UpgradeOptions { dashboard: Option<bool> }
+struct UpgradeOptions { dashboard: Option<bool>, name: Option<String> }
 
 async fn upgrade(ws: WebSocketUpgrade, ConnectInfo(peer): ConnectInfo<SocketAddr>, Query(options): Query<UpgradeOptions>) -> Response {
-    ws.on_upgrade(move |socket| handle_socket(socket, peer.to_string(), options.dashboard == Some(true)))
+    ws.on_upgrade(move |socket| handle_socket(socket, peer.to_string(), connection_name(options.name.as_deref()), options.dashboard == Some(true)))
 }
 
 async fn send_json(socket: &mut WebSocket, value: Value) -> bool {
@@ -80,16 +97,17 @@ fn forget(sent: &mut HashMap<String, Value>, method: &str) {
 }
 
 /// Connection-specific endpoint allowlist and last successfully sent baseline.
-async fn handle_socket(mut socket: WebSocket, client: String, dashboard: bool) {
+async fn handle_socket(mut socket: WebSocket, client: String, name: Option<String>, dashboard: bool) {
+    let label = name.as_ref().map_or_else(|| client.clone(), |name| format!("{client} ({name})"));
     if !(state::is_ready() || dashboard && state::dashboard_ready()) {
-        log::debug(&format!("connection denied, backend not ready: {client}"));
+        log::debug(&format!("connection denied, backend not ready: {label}"));
         refuse(&mut socket, state::unready_message()).await;
         return;
     }
-    log::notice(&format!("new client connected: {client}"));
-    serve(&mut socket, &client).await;
-    log::debug(&format!("client disconnected: {client}"));
-    if CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).remove(&client).is_some() { publish_connections(); }
+    log::notice(&format!("new client connected: {label}"));
+    serve(&mut socket, &client, name, &label).await;
+    log::debug(&format!("client disconnected: {label}"));
+    update_connections(|connections| { connections.remove(&client); });
 }
 
 /// How long a request may hold up the next one of the same client. Quick requests keep their order (a slider sends
@@ -111,7 +129,7 @@ async fn answer_requests(mut requests: mpsc::Receiver<Utf8Bytes>, replies: mpsc:
     }
 }
 
-async fn serve(socket: &mut WebSocket, client: &str) {
+async fn serve(socket: &mut WebSocket, client: &str, name: Option<String>, label: &str) {
     let (request_sender, requests) = mpsc::channel(64);
     let (reply_sender, mut replies) = mpsc::channel(64);
     tokio::spawn(answer_requests(requests, reply_sender));
@@ -156,7 +174,7 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                                 }
                                 let Some(names) = list.filter(|list| list.iter().all(Value::is_string) && (method == "unregister_endpoints" || !list.is_empty())) else {
                                     if method == "register_endpoints" {
-                                        log::warn(&format!("client disconnected: {client} reason: invalid registration!"));
+                                        log::warn(&format!("client disconnected: {label} reason: invalid registration!"));
                                         refuse(socket, "array of endpoints required!").await;
                                         return;
                                     }
@@ -181,8 +199,10 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                                 }
                                 registered = registered || method == "register_endpoints";
                                 if registered {
-                                    CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner()).insert(client.to_owned(), { let mut list: Vec<String> = endpoints.iter().cloned().collect(); list.sort(); list });
-                                    publish_connections();
+                                    let mut endpoints: Vec<String> = endpoints.iter().cloned().collect();
+                                    endpoints.sort();
+                                    let connection = Connection { endpoints, name: name.clone() };
+                                    update_connections(|connections| { connections.insert(client.to_owned(), connection); });
                                 }
                                 if let Some(id) = id
                                     && !send_json(socket, rpc::success(id, json!({"endpoints": endpoints.iter().collect::<Vec<_>>() }))).await { break; }
@@ -198,7 +218,7 @@ async fn serve(socket: &mut WebSocket, client: &str) {
                 Some(Ok(_)) => {},
             },
             _ = &mut registration_deadline, if !registered => {
-                log::warn(&format!("client disconnected: {client} reason: not registered in time!"));
+                log::warn(&format!("client disconnected: {label} reason: not registered in time!"));
                 refuse(socket, "not registered in time!").await;
                 return;
             }
@@ -207,7 +227,7 @@ async fn serve(socket: &mut WebSocket, client: &str) {
             }
             target = disconnects.recv() => {
                 if target.is_ok_and(|target| target == client) {
-                    log::warn(&format!("client disconnected: {client} reason: disconnect message!"));
+                    log::warn(&format!("client disconnected: {label} reason: disconnect message!"));
                     refuse(socket, "disconnect message!").await;
                     return;
                 }
@@ -360,6 +380,38 @@ mod tests {
         assert_eq!(reply.unwrap()["result"]["endpoints"].as_array().map(|list| list.len()), Some(2));
         let connections = connections.unwrap();
         assert!(connections.get("params").is_some());
+    }
+
+    #[test]
+    fn connection_names_are_optional_and_cleaned() {
+        assert_eq!((connection_name(None), connection_name(Some(" \n "))), (None, None));
+        assert_eq!(connection_name(Some(" overlay-screen\n")).as_deref(), Some("overlay-screen"));
+        assert_eq!(connection_name(Some(&"ä".repeat(100))).map(|name| name.chars().count()), Some(MAX_NAME_LENGTH));
+    }
+
+    #[tokio::test]
+    async fn a_named_client_is_listed_with_its_name_until_it_disconnects() {
+        let _guard = SERVER_TEST.lock().await;
+        state::set_ready(true);
+        // The registry is global: only the entries of this test's names are compared.
+        let named = |name: &str| registry::get().snapshot("notify_connection_names").and_then(|names| names.as_object()?.iter().find(|(_, value)| *value == name).map(|(client, _)| client.clone()));
+        let register = r#"{"jsonrpc":"2.0","method":"register_endpoints","params":["notify_timer"],"id":1}"#;
+        let mut socket = connect("/?name=overlay-test%20page").await;
+        socket.send(Wire::text(register)).await.unwrap();
+        loop { if next(&mut socket).await.get("result").is_some() { break; } }
+        let client = named("overlay-test page").expect("the name is published");
+        assert_eq!(registry::get().snapshot("notify_connection").unwrap()[&client], json!(["notify_timer"]));
+
+        // Without a name only the endpoints are listed.
+        let names_before = registry::get().snapshot("notify_connection_names").unwrap().as_object().unwrap().len();
+        let mut unnamed = connect("/").await;
+        unnamed.send(Wire::text(register)).await.unwrap();
+        loop { if next(&mut unnamed).await.get("result").is_some() { break; } }
+        assert_eq!(registry::get().snapshot("notify_connection_names").unwrap().as_object().unwrap().len(), names_before);
+
+        socket.close(None).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async { while named("overlay-test page").is_some() { tokio::time::sleep(Duration::from_millis(5)).await; } }).await.expect("the name is removed");
+        assert!(registry::get().snapshot("notify_connection").unwrap().get(&client).is_none());
     }
 
     #[tokio::test]
