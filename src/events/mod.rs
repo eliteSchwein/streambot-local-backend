@@ -91,6 +91,15 @@ pub fn entry(config_name: &str) -> Option<Value> {
     state().channels.iter().flat_map(|(_, list)| list.iter()).find(|item| item["configName"] == json!(name)).cloned()
 }
 
+/// The config names of all events, also of the Twitch events that are not registered here.
+pub fn known_names() -> Vec<String> {
+    let mut names: Vec<String> = ENTRIES["twitch"].as_array().into_iter().flatten().cloned().chain(state().channels.iter().flat_map(|(_, list)| list.iter().cloned()))
+        .filter_map(|entry| entry["configName"].as_str().map(str::to_owned)).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// TS `notifyEventsUpdate`.
 fn notify_update(index: &Map<String, Value>) { registry::notify("notify_events_update", json!({"events": index})); }
 

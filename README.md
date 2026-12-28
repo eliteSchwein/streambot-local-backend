@@ -86,6 +86,34 @@ controls:
 
 - Cards are not sent to the cloud panel, and requests for them from the cloud are refused.
 
+## Bot2Bot
+
+Bots that are registered in the cloud under the same streamer can send each other alerts, macro triggers and events. The page "Bot2Bot" of the admin panel lists them. Nothing is accepted or forwarded until it is set there, per bot:
+
+| Setting | Meaning |
+|---|---|
+| `allow_alerts` | The other bot may show alerts here |
+| `allowed_macros` | Macros the other bot may run here |
+| `allowed_events` | Events of the other bot that run the macro and asset with the same name here |
+| `forward_events` | Events of this bot that are sent to the other bot, which has to allow them as well |
+
+Macros send with the channel `bot2bot`. `to` is `all`, a bot (id or name) or a list of them:
+
+```yaml
+- { channel: bot2bot, method: alert, data: { to: all, asset: hype, message: "Hype on the main bot!" } }
+- { channel: bot2bot, method: macro, data: { to: "Second PC", macro: wave, variables: { user: "${userDisplayName}" } } }
+- { channel: bot2bot, method: event, data: { to: all, event: event_music_start, variables: { title: "${title}" } } }
+```
+
+- The receiving macro or alert asset finds the variables in `${bot2bot.variables.user}` and the sender in `${bot2bot.from}`. They never replace variables of the receiving bot. Events have their fields at the top level as well, like the bot's own events.
+- An alert uses the look, sounds and macros of the asset on the receiving bot.
+- Twitch events of a channel the receiving bot is connected to itself are skipped, otherwise they would run twice. They are useful for a bot without its own Twitch connection.
+- Chat messages, announcements, new chatters, currency rewards, Ko-fi (the cloud sends it to every bot itself) and system events are never forwarded, and neither are simulated events or an event another bot sent.
+- Bots that trigger each other stop after 3 messages. What a bot sends within 5 seconds after a message counts as an answer to it, so in a busy exchange an independent message can be dropped too (it is logged). A loop with longer pauses, for example over a timer, is not detected.
+- A message-only alert is shown for 1 to 300 seconds. Shield Mode stops events of other bots, but not their macros and alerts.
+- The cloud allows 60 messages per 10 seconds and bot, 32 KiB each. Messages to a bot that is offline or still starting are lost.
+- APIs: `bot2bot_get`, `bot2bot_peer_save` (`id` and the settings above), `bot2bot_peer_remove` (`id`), `bot2bot_send` (`kind` and the `data` of the macro task). None of them is available through the cloud. The rules are stored in `integrations.json`.
+
 ## Interaction log
 
 The page "Log" of the admin panel shows the commands, events, channel points and API calls that ran, who started them, and the money and variables they changed. It needs the PostgreSQL database. Interactions and variable changes are kept for 90 days, money changes stay. Money changes without an interaction (admin panel, Twitch rewards, chat transfers) are listed on their own; chat message and watch time rewards are never stored, so they are not listed.

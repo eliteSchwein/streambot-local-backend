@@ -14,6 +14,7 @@ mod category;
 mod events;
 mod sources;
 mod connection;
+mod bot2bot;
 mod cloud;
 mod audio;
 mod cava;
@@ -98,6 +99,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     config::api::emit_update();
     server::registry::notify("notify_settings_update", config::settings::get());
 
+    bot2bot::init().await;
     let cloud = cloud::init()?;
     let mut servers = server::init(config)?;
     let mcp = mcp::start(config.server.mcpport);
@@ -117,6 +119,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     database::currencies::init();
     internal::runtime::spawn(database::connect());
     reload::register("cloud", || Box::pin(async { if let Err(error) = cloud::connect(true).await { log::warn(&format!("cloud integration reload failed: {error:#}")); } }));
+    reload::register("bot2bot", || Box::pin(bot2bot::init()));
     reload::register("ollama", || Box::pin(ollama::init()));
     reload::register("postgres", || Box::pin(async { internal::runtime::spawn(database::connect()); }));
 
@@ -143,6 +146,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     macros::register_task(music::macro_task::MusicMacroTask);
     macros::register_task(ollama::macro_task::OllamaMacroTask);
     rotating_scene::register_task();
+    bot2bot::register_task();
     led::wled::register_task();
     led::neopixel::register_task();
     yolobox::macro_task::register_task();

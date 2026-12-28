@@ -1,0 +1,325 @@
+//! Bot2Bot: alerts, macro triggers and events between the bots of one streamer, relayed by the cloud
+//! (Rust only). The cloud vouches for the sender; `peers` decides what a sender may do here.
+//!
+//! What a macro or an alert gets from another bot is only in `${bot2bot....}`: it cannot replace the
+//! variables of this bot, which macros may use in commands and requests. An event has its fields at the
+//! top level as well, like the same event of this bot.
+mod peers;
+mod task;
+
+use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, Variables}}, cloud, config::integrations, internal::{log, runtime, state as boot}, macros::{self, js}, overlay::alerts, server::{apis::register, registry}, twitch};
+use peers::{AllRules, Peer, Rules};
+use serde_json::{json, Map, Value};
+use std::{sync::{LazyLock, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
+use tokio::sync::mpsc;
+
+pub use task::register_task;
+
+/// The variable with the origin of a message. A run that has it was started by another bot.
+const ORIGIN: &str = "bot2bot";
+/// The same limit as in the cloud: bots that keep answering each other stop here.
+const MAX_HOPS: u64 = 3;
+/// What a message sets off loses its origin on the way (a macro skips the song, the player reports a new
+/// song). Whatever is sent this soon after a message counts as an answer to it.
+const ANSWER_WINDOW: Duration = Duration::from_secs(5);
+/// The seconds an alert of another bot may ask for.
+const ALERT_SECONDS: std::ops::RangeInclusive<f64> = 1.0..=300.0;
+
+#[derive(Default)]
+struct State {
+    online: Vec<Peer>,
+    rules: AllRules,
+    /// When messages were run lately, with their hops.
+    received: Vec<(Instant, u64)>,
+}
+
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
+
+fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
+
+impl State {
+    fn rules(&self, id: &str) -> Rules { self.rules.iter().find(|(peer, _)| peer == id).map(|(_, rules)| rules.clone()).unwrap_or_default() }
+
+    /// Every bot the cloud listed, then the configured ones it does not know (now).
+    fn view(&self) -> Value {
+        let mut list: Vec<Value> = Vec::new();
+        let mut add = |peer: &Peer, known: bool| {
+            let mut entry = self.rules(&peer.id).to_value();
+            entry["id"] = json!(peer.id);
+            entry["name"] = json!(peer.name);
+            entry["online"] = json!(peer.online);
+            entry["known"] = json!(known);
+            list.push(entry);
+        };
+        for peer in &self.online { add(peer, true); }
+        for (id, rules) in self.rules.iter().filter(|(id, _)| !self.online.iter().any(|peer| peer.id == *id)) {
+            add(&Peer { id: id.clone(), name: rules.name.clone(), online: false }, false);
+        }
+        let events: Vec<String> = crate::events::known_names().into_iter().filter(|name| peers::is_forwardable(name)).collect();
+        json!({"peers": list, "events": events})
+    }
+
+    /// The id of a bot given by id or, as in hand-written macros, by name.
+    fn resolve(&self, bot: &str) -> Option<String> {
+        self.online.iter().find(|peer| peer.id == bot).or_else(|| self.online.iter().find(|peer| peer.name == bot)).map(|peer| peer.id.clone())
+    }
+}
+
+/// Held while the rules are written and taken over, so the memory never ends up older than the file.
+static RULES_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Called with the state locked, so the panels get the changes in order.
+fn notify(state: &State) { registry::notify("notify_bot2bot_update", state.view()); }
+
+pub async fn init() {
+    let _change = RULES_CHANGE.lock().await;
+    let rules = peers::parse_all(&integrations::section("bot2bot").await);
+    let mut state = state();
+    state.rules = rules;
+    notify(&state);
+}
+
+// --- cloud messages --------------------------------------------------------------------------------
+
+/// Takes over the bots the cloud lists. Without a cloud none is online.
+pub fn set_peers(list: &Value) {
+    let text = |peer: &Value, key: &str| peer[key].as_str().unwrap_or_default().to_owned();
+    let mut state = state();
+    state.online = list.as_array().into_iter().flatten()
+        .map(|peer| Peer { id: text(peer, "instance_id"), name: text(peer, "name"), online: peer["online"] == true })
+        .filter(|peer| !peer.id.is_empty()).collect();
+    notify(&state);
+}
+
+/// `bot2bot_result`: what became of a message of this bot.
+pub fn handle_result(message: &Value) {
+    if let Some(error) = message["error"].as_str() { log::warn(&format!("bot2bot message refused by the cloud: {error}")); return; }
+    let receivers: Vec<&Value> = message["receivers"].as_array().into_iter().flatten().collect();
+    if receivers.is_empty() { log::warn("bot2bot message reached no other bot"); }
+    for receiver in receivers.iter().filter(|receiver| receiver["delivered"] != true) {
+        log::warn(&format!("bot2bot message not delivered, the bot is offline or too busy: {}", js::to_string(&receiver["name"])));
+    }
+}
+
+/// `bot2bot_message`: one worker takes the messages in the order they arrived.
+pub fn queue_message(message: Value) {
+    static QUEUE: OnceLock<mpsc::UnboundedSender<Value>> = OnceLock::new();
+    let queue = QUEUE.get_or_init(|| {
+        let (queue, mut messages) = mpsc::unbounded_channel();
+        runtime::spawn(async move { while let Some(message) = messages.recv().await { handle_message(message).await; } });
+        queue
+    });
+    let _ = queue.send(message);
+}
+
+/// Runs what another bot sent when its rules allow it.
+async fn handle_message(message: Value) {
+    if !boot::is_ready() { log::warn("bot2bot message ignored while the backend is starting"); return; }
+    let from = js::to_string(&message["from"]["name"]);
+    let kind = js::to_string(&message["kind"]);
+    match receive(&message).await {
+        Ok(()) => log::regular(&format!("bot2bot {kind} from {from}")),
+        Err(reason) => log::warn(&format!("bot2bot {kind} from {from} ignored: {reason}")),
+    }
+}
+
+/// `Err` says why the message is not run.
+async fn receive(message: &Value) -> Result<(), String> {
+    let (kind, payload, from) = (message["kind"].as_str().unwrap_or_default(), &message["payload"], &message["from"]);
+    let id = from["instance_id"].as_str().filter(|id| !id.is_empty()).ok_or("sender is missing")?;
+    let hops = message["hops"].as_u64().unwrap_or(0);
+    if hops >= MAX_HOPS { return Err("passed on too often".into()); }
+    {
+        let mut state = state();
+        if let Some(reason) = state.rules(id).refusal(kind, payload) { return Err(reason); }
+        state.received.push((Instant::now(), hops));
+    }
+
+    let sent = payload["variables"].as_object().cloned().unwrap_or_default();
+    let origin = json!({"from": from["name"], "from_id": id, "kind": kind, "hops": hops, "variables": sent});
+    let mut variables = Map::from_iter([(ORIGIN.to_owned(), origin)]);
+    match kind {
+        "alert" => show_alert(payload, variables).await,
+        "macro" => {
+            let name = payload["macro"].as_str().unwrap_or_default().to_owned();
+            if macros::store::get_or_load(&name).await.is_none() { return Err(format!("macro {name} does not exist")); }
+            // Macros can run for minutes; the next message does not wait for them.
+            runtime::spawn(async move { macros::trigger(&name, variables).await; });
+            Ok(())
+        }
+        _ => {
+            let name = payload["event"].as_str().unwrap_or_default().to_owned();
+            if twitch::shield::is_active() { return Err("Shield Mode is active".into()); }
+            if let Some(channel) = payload["twitch_channel_id"].as_str()
+                && twitch::client().is_some_and(|client| client.primary_channel_id() == Some(channel)) {
+                    return Err(format!("this bot gets {name} from Twitch itself"));
+                }
+            for (key, value) in sent { variables.entry(key).or_insert(value); }
+            // Normally this only queues the event. One that bypasses the queue runs its macro here: the
+            // messages behind it wait a moment to keep their order, but not until that macro is done.
+            let run = runtime::spawn(async move { twitch::events::trigger_configured_event(&name, variables, None).await; });
+            let _ = tokio::time::timeout(Duration::from_secs(1), run).await;
+            Ok(())
+        }
+    }
+}
+
+/// The fields an alert may bring along. Its look and its macros come from the assets of this bot.
+const ALERT_FIELDS: &[&str] = &["asset", "message", "speak", "locale", "voice", "duration", "icon"];
+
+fn alert_fields(data: &Value) -> Map<String, Value> {
+    ALERT_FIELDS.iter().filter_map(|key| data.get(*key).filter(|value| !value.is_null()).map(|value| ((*key).to_owned(), value.clone()))).collect()
+}
+
+/// The alert as this bot may show it: a duration the queue can handle and no placeholders, which would
+/// show variables of this bot (the sender has filled in its own already).
+fn safe_alert(payload: &Value) -> Value {
+    let mut fields = alert_fields(payload);
+    if let Some(duration) = fields.get("duration").filter(|duration| **duration != json!("tts")).map(js::to_number) {
+        if duration.is_finite() { fields.insert("duration".into(), js::number(duration.clamp(*ALERT_SECONDS.start(), *ALERT_SECONDS.end()))); } else { fields.remove("duration"); }
+    }
+    if let Some(Value::String(message)) = fields.get_mut("message") { *message = message.replace("${", "$ {"); }
+    Value::Object(fields)
+}
+
+async fn show_alert(payload: &Value, origin: Map<String, Value>) -> Result<(), String> {
+    let data = safe_alert(payload);
+    // The asset is one of this bot: it gets the same variables as when a macro shows it.
+    let mut variables = macros::context::template_variables(&Value::Null);
+    variables.extend(crate::variables::cached());
+    variables.extend(origin);
+    let variables = Variables::new(variables);
+    let asset = data["asset"].as_str().unwrap_or_default();
+    let shown = if !asset.is_empty() {
+        if crate::overlay::assets::get(asset).await.is_none() { return Err(format!("asset {asset} does not exist")); }
+        alerts::AlertMacroTask.handle("", data, &variables).await
+    } else if js::truthy(&data["message"]) {
+        alerts::DummyAlertMacroTask.handle("", data, &variables).await
+    } else {
+        return Err("alert has no asset and no message".into());
+    };
+    shown.map_err(|error| format!("{error:#}"))
+}
+
+// --- sending ---------------------------------------------------------------------------------------
+
+/// Who gets a message: `None` is every other bot.
+type Target = Option<Vec<String>>;
+
+/// `to` of a macro task or an API call: missing or `all`, a bot, or a list of bots (id or name).
+fn target(to: &Value) -> Result<Target, String> {
+    let wanted: Vec<String> = match to {
+        Value::Array(list) => list.iter().map(js::to_string).collect(),
+        Value::Null => return Ok(None),
+        one => vec![js::to_string(one)],
+    };
+    // An empty name is a variable that was not set: that must not reach every bot.
+    if wanted.is_empty() || wanted.iter().any(|bot| bot.trim().is_empty()) { return Err("no bot selected".into()); }
+    if wanted.iter().any(|bot| bot == "all") { return Ok(None); }
+    let state = state();
+    wanted.iter().map(|bot| state.resolve(bot).ok_or_else(|| format!("unknown bot: {bot}"))).collect::<Result<_, _>>().map(Some)
+}
+
+/// The payload of a message and what the cloud lists it as.
+fn build(kind: &str, data: &Value) -> Result<(String, Value), String> {
+    let variables = match &data["variables"] { Value::Object(variables) => variables.clone(), _ => Map::new() };
+    let required = |key: &str| data[key].as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).ok_or(format!("{key} is required"));
+    match kind {
+        "alert" => {
+            let mut payload = alert_fields(data);
+            let name = data["asset"].as_str().unwrap_or_default().to_owned();
+            if name.is_empty() && !js::truthy(&data["message"]) { return Err("asset or message is required".into()); }
+            payload.insert("variables".into(), Value::Object(variables));
+            Ok((name, Value::Object(payload)))
+        }
+        "macro" => { let name = required("macro")?; Ok((name.clone(), json!({"macro": name, "variables": variables}))) }
+        "event" => {
+            let name = twitch::events::normalize_config_name(&required("event")?);
+            if !peers::is_forwardable(&name) { return Err(format!("{name} cannot be sent to other bots")); }
+            Ok((name.clone(), event_payload(&name, variables)))
+        }
+        other => Err(format!("unknown bot2bot method: {other}")),
+    }
+}
+
+fn event_payload(name: &str, mut variables: Map<String, Value>) -> Value {
+    // The receiver counts its own events and interactions.
+    for key in ["eventUuid", "interactionUuid", ORIGIN] { variables.remove(key); }
+    let mut payload = json!({"event": name, "variables": variables});
+    if name.starts_with("event_twitch_")
+        && let Some(channel) = twitch::client().and_then(|client| client.primary_channel_id().map(str::to_owned)) { payload["twitch_channel_id"] = json!(channel); }
+    payload
+}
+
+fn send(kind: &str, name: &str, payload: Value, to: Target, hops: u64) -> Result<String, String> {
+    if hops >= MAX_HOPS { return Err("passed on too often, the bots trigger each other".into()); }
+    let id = uuid::Uuid::new_v4().to_string();
+    let message = json!({"type": "bot2bot_send", "id": id, "to": to, "kind": kind, "name": name, "hops": hops, "payload": payload});
+    if cloud::send_raw(message) { Ok(id) } else { Err("the cloud is not connected".into()) }
+}
+
+/// One more than the message that started this run or that arrived just before, 0 without one.
+fn next_hops(origin: Option<&Value>) -> u64 {
+    let recent = {
+        let mut state = state();
+        state.received.retain(|(at, _)| at.elapsed() < ANSWER_WINDOW);
+        state.received.iter().map(|(_, hops)| *hops).max()
+    };
+    origin.map(|origin| origin["hops"].as_u64().unwrap_or(0)).max(recent).map_or(0, |hops| hops.saturating_add(1))
+}
+
+/// Sends an event to the bots that are set to get it. An event of another bot is not passed on.
+pub fn forward_event(name: &str, variables: &Map<String, Value>) {
+    if variables.contains_key(ORIGIN) || variables.get("simulation") == Some(&json!(true)) { return; }
+    let to: Vec<String> = {
+        let state = state();
+        state.online.iter().filter(|peer| peer.online && state.rules(&peer.id).forward_events.iter().any(|event| event == name)).map(|peer| peer.id.clone()).collect()
+    };
+    if to.is_empty() { return; }
+    if let Err(error) = send("event", name, event_payload(name, variables.clone()), Some(to), next_hops(None)) { log::warn(&format!("event {name} not sent to other bots: {error}")); }
+}
+
+// --- APIs ------------------------------------------------------------------------------------------
+
+async fn save_peer(data: &Value) -> Result<Value, String> {
+    let id = data["id"].as_str().map(str::trim).filter(|id| !id.is_empty()).ok_or("id is required")?.to_owned();
+    let mut rules = Rules::from_value(data);
+    rules.name = {
+        let state = state();
+        let listed = state.online.iter().find(|peer| peer.id == id).map(|peer| peer.name.clone());
+        listed.or_else(|| state.rules.iter().find(|(peer, _)| *peer == id).map(|(_, rules)| rules.name.clone())).ok_or("unknown bot")?
+    };
+    store(|peers| { peers.insert(id, rules.to_value()); }).await
+}
+
+async fn store(edit: impl FnOnce(&mut Map<String, Value>)) -> Result<Value, String> {
+    let _change = RULES_CHANGE.lock().await;
+    let rules = peers::change(edit).await.map_err(|error| format!("{error:#}"))?;
+    let mut state = state();
+    state.rules = rules;
+    notify(&state);
+    Ok(state.view())
+}
+
+fn send_from_api(data: &Value) -> Result<Value, String> {
+    let kind = data["kind"].as_str().unwrap_or_default();
+    let (name, payload) = build(kind, data)?;
+    Ok(json!({"id": send(kind, &name, payload, target(&data["to"])?, 0)?}))
+}
+
+pub fn register_apis() -> Result<(), String> {
+    register(FnApi::get("bot2bot", "bot2bot_get", |_| async { state().view() }))?;
+    register(FnApi::post("bot2bot/peer/save", "bot2bot_peer_save", |data| async move { save_peer(&data).await.unwrap_or_else(api_error) }))?;
+    register(FnApi::post("bot2bot/peer/remove", "bot2bot_peer_remove", |data| async move {
+        let Some(id) = data["id"].as_str().map(str::to_owned) else { return api_error("id is required") };
+        store(|peers| { peers.remove(&id); }).await.unwrap_or_else(api_error)
+    }))?;
+    register(FnApi::post("bot2bot/send", "bot2bot_send", |data| async move { send_from_api(&data).unwrap_or_else(api_error) }))
+}
+
+/// The state is global: the tests that use it run one after the other.
+#[cfg(test)]
+pub static TEST_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[cfg(test)]
+mod tests;

@@ -64,6 +64,7 @@ pub const STATEFUL: &[&str] = &[
     "notify_twitch_connection",
     "notify_startup_update",
     "notify_cloud_moderators",
+    "notify_bot2bot_update",
     "notify_mcp_activity",
 ];
 
@@ -145,6 +146,7 @@ pub const KNOWN: &[&str] = &[
     "notify_users_changed",
     "notify_startup_update",
     "notify_cloud_moderators",
+    "notify_bot2bot_update",
     "notify_mcp_activity",
 ];
 

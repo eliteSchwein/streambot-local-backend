@@ -270,7 +270,10 @@ async fn connect_locked(reset_failures: bool) -> anyhow::Result<()> {
         stop_transport(&mut state);
         (state.generation, was_open)
     };
-    if was_open { crate::webcam::stream::handle_cloud_state(false); }
+    if was_open {
+        crate::webcam::stream::handle_cloud_state(false);
+        crate::bot2bot::set_peers(&Value::Null);
+    }
     let integration = integrations::cloud().await;
     if !js::truthy(&integration["enabled"]) {
         connection::set("cloud", json!({"enabled": false, "connected": false, "state": "disconnected", "message": "Cloud integration disabled"}));
@@ -310,6 +313,7 @@ async fn disconnect_locked() {
         stop_transport(&mut state);
     }
     publish_moderators(&Value::Null);
+    crate::bot2bot::set_peers(&Value::Null);
     crate::webcam::stream::handle_cloud_state(false);
     let enabled = js::truthy(&integrations::cloud().await["enabled"]);
     connection::set("cloud", json!({"enabled": enabled, "connected": false, "state": "disconnected", "message": "disconnected"}));
@@ -433,6 +437,7 @@ async fn handle_close(generation: u64, code: u16, reason: &str) {
         state.task = None;
     }
     publish_moderators(&Value::Null);
+    crate::bot2bot::set_peers(&Value::Null);
     crate::webcam::stream::handle_cloud_state(false);
     let suffix = if reason.is_empty() { String::new() } else { format!(": {reason}") };
     log::warn(&format!("cloud websocket closed ({code}{suffix})"));
@@ -640,6 +645,9 @@ fn handle_message(raw: &str, generation: u64) {
         "notify_kofi_event" => { runtime::spawn(handle_kofi(message)); return; }
         "webcam_stream_credentials" => { crate::webcam::stream::handle_cloud_message(&message); return; }
         "notify_cloud_moderators" => { publish_moderators(&message["moderators"]); return; }
+        "bot2bot_peers" => { crate::bot2bot::set_peers(&message["peers"]); return; }
+        "bot2bot_message" => { crate::bot2bot::queue_message(message); return; }
+        "bot2bot_result" => { crate::bot2bot::handle_result(&message); return; }
         "snapshot_request" | "snapshot.request" => { send_snapshot(); return; }
         _ => {}
     }
@@ -903,6 +911,19 @@ mod tests {
         cloud.send(Message::text(json!({"type": "action", "request_id": "r3", "method": "status"}).to_string())).await.unwrap();
         assert_eq!(next(&mut cloud).await["request_id"], "r3");
         assert_eq!(registry::get().snapshot("notify_cloud_moderators"), Some(json!({"moderators": [{"id": "7", "login": "mod", "display_name": "Mod"}], "kicked": []})));
+
+        // Bot2Bot messages go to their own module, never to the API requests.
+        {
+            let _bot2bot = crate::bot2bot::TEST_SERIAL.lock().await;
+            cloud.send(Message::text(json!({"type": "bot2bot_peers", "peers": [{"instance_id": "socket-peer", "name": "Second", "online": true}]}).to_string())).await.unwrap();
+            cloud.send(Message::text(json!({"type": "bot2bot_message", "id": "b1", "kind": "macro", "payload": {"macro": "x"}, "from": {"instance_id": "socket-peer", "name": "Second"}}).to_string())).await.unwrap();
+            cloud.send(Message::text(json!({"type": "bot2bot_result", "id": "b2", "error": "too many messages", "receivers": []}).to_string())).await.unwrap();
+            cloud.send(Message::text(json!({"type": "action", "request_id": "after-bot2bot", "method": "status"}).to_string())).await.unwrap();
+            assert_eq!(next(&mut cloud).await["request_id"], "after-bot2bot");
+            let peers = registry::get().snapshot("notify_bot2bot_update").unwrap()["peers"].clone();
+            assert_eq!((peers[0]["id"].clone(), peers[0]["online"].clone(), peers[0]["allow_alerts"].clone()), (json!("socket-peer"), json!(true), json!(false)));
+            crate::bot2bot::set_peers(&Value::Null);
+        }
 
         // Nobody can undo a kick or change the cloud connection through the cloud.
         cloud.send(Message::text(json!({"type": "action", "request_id": "r4", "action": "cloud_kick_moderator", "payload": {"id": "7", "kicked": false}, "requested_by": {"twitch_user_id": "8"}}).to_string())).await.unwrap();

@@ -474,6 +474,8 @@ pub fn event_option(macro_config: Option<&Value>, asset_config: Option<&Value>, 
 pub async fn trigger_configured_event(config_name: &str, mut variables: Map<String, Value>, interaction_name: Option<String>) {
     let name = normalize_config_name(config_name);
     if name.is_empty() { return; }
+    // Before anything is skipped: another bot can react to an event this one has nothing configured for.
+    crate::bot2bot::forward_event(&name, &variables);
     let config = macros::store::get_or_load(&name).await;
     let has_macro = config.as_ref().and_then(|config| config["tasks"].as_array()).is_some_and(|tasks| !tasks.is_empty());
     let has_asset = overlay::assets::has_content(&name).await;

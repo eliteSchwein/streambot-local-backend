@@ -1,0 +1,18 @@
+# Handoff: Bot2Bot (28-12-2026)
+
+Bots of one streamer send each other alerts, macro triggers and events through the cloud. Protocol: README of `streambot-remote-backend`, section "Bot2Bot". Behaviour and settings: README here, section "Bot2Bot".
+
+## Decisions
+- Only bots of the same streamer account, so no invites and no database migration
+- The receiver decides: allowlist per bot, everything is off by default
+- Sending through macros (`channel: bot2bot`) and automatic forwarding of chosen events
+- Remote variables are only in `${bot2bot.variables.*}` for macros and alerts
+- Twitch events are skipped when the receiver is connected to the same channel (double alerts)
+
+## Deploy order
+1. Cloud backend, 2. cloud frontend, 3. local backend and admin panel on every bot. Older bots ignore the new messages.
+
+## Open
+- Try it with two real bots; so far only simulated bots and a mock panel were used
+- Loops with pauses over 5 seconds (timers) are not detected
+- `npm run type-check` of the cloud frontend was already broken (vue-tsc with TypeScript 7)
