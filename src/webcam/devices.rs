@@ -54,6 +54,8 @@ pub struct Xdna {
     pub accessible: bool,
     /// Version of the installed Ryzen AI runtime.
     pub runtime: Option<String>,
+    /// Why its last installation failed.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -247,8 +249,8 @@ fn detect_xdna(roots: &Roots, blur_root: &Path) -> Option<Xdna> {
             _ => return None,
         };
         let node = roots.dev.join("accel").join(&name);
-        let runtime = Some(read(blur_root.join("xdna-runtime"))).filter(|runtime| !runtime.is_empty());
-        Some(Xdna { generation, accessible: can_open(&node), node: node.to_string_lossy().into_owned(), runtime })
+        let marker = |file: &str| Some(read(blur_root.join(file))).filter(|text| !text.is_empty());
+        Some(Xdna { generation, accessible: can_open(&node), node: node.to_string_lossy().into_owned(), runtime: marker("xdna-runtime"), error: marker("xdna-error") })
     })
 }
 
@@ -372,12 +374,15 @@ mod tests {
         assert_eq!(detect_accelerators(&roots, &blur).xdna, None);
         add("accel2", "0x1022", "0x1502");
         let node = roots.dev.join("accel/accel2").to_string_lossy().into_owned();
-        assert_eq!(detect_accelerators(&roots, &blur).xdna, Some(Xdna { generation: 1, node: node.clone(), accessible: false, runtime: None }));
+        assert_eq!(detect_accelerators(&roots, &blur).xdna, Some(Xdna { generation: 1, node: node.clone(), accessible: false, runtime: None, error: None }));
+        fs::write(blur.join("xdna-error"), "no space\n").unwrap();
+        assert_eq!(detect_accelerators(&roots, &blur).xdna.and_then(|npu| npu.error).as_deref(), Some("no space"));
+        fs::remove_file(blur.join("xdna-error")).unwrap();
         fs::create_dir_all(roots.dev.join("accel")).unwrap();
         fs::write(&node, "").unwrap();
         fs::write(blur.join("xdna-runtime"), "1.9.0\n").unwrap();
         add("accel2", "0x1022", "0x17f0");
-        assert_eq!(detect_accelerators(&roots, &blur).xdna, Some(Xdna { generation: 2, node, accessible: true, runtime: Some("1.9.0".into()) }));
+        assert_eq!(detect_accelerators(&roots, &blur).xdna, Some(Xdna { generation: 2, node, accessible: true, runtime: Some("1.9.0".into()), error: None }));
         let _ = fs::remove_dir_all(root);
     }
 

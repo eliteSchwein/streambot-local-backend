@@ -24,8 +24,8 @@ Behaviour and setup: README, section "AMD NPU for the webcam blur". Code: `src/w
 ## Decisions
 - XDNA1 is experimental and never chosen by `auto`; AMD only supports XDNA2 on Linux
 - One set of A16W8 models for both generations. A8W8 and XINT8 lose too many plates (`packaging/quantize-xdna-models.py`)
-- The runtime needs AMD's license, so the installer only fetches it with `WEBCAM_XDNA_ACCEPT_EULA=yes`
+- The runtime needs AMD's license, so the installer only fetches it with `WEBCAM_XDNA_ACCEPT_EULA=yes` (panel: `webcam_install_blur` with `accept_xdna_eula: true`)
 
 ## Open
 - Not tested on a real NPU. First test: XDNA1 on a Ryzen 5 7640U with Arch
-- The install button of the admin panel cannot accept AMD's license, so the runtime needs the script on the command line
+- Without passwordless sudo the installer cannot install XRT; the panel then shows the command

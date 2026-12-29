@@ -497,8 +497,16 @@ fn install_step(line: &str) -> Option<String> {
     (!rest.is_empty()).then(|| rest.to_owned())
 }
 
+/// The environment of the installer. The AMD NPU runtime is only installed when the user accepted AMD's license.
+fn install_environment<'a>(root: &'a str, options: &Value) -> Vec<(&'a str, &'a str)> {
+    let mut environment = vec![("WEBCAM_BLUR_ROOT", root)];
+    if options["accept_xdna_eula"] == json!(true) { environment.push(("WEBCAM_XDNA_ACCEPT_EULA", "yes")); }
+    environment
+}
+
 /// Starts the blur installer; the answer is the update right away, the installation goes on in the background.
-pub async fn install_blur() -> Result<Value, String> {
+/// `accept_xdna_eula: true` also installs the runtime of an AMD NPU.
+pub async fn install_blur(options: Value) -> Result<Value, String> {
     use std::sync::atomic::Ordering::SeqCst;
     if INSTALLING.swap(true, SeqCst) { return Ok(webcam_update().await); }
     let script = match crate::update::install_script("install_webcam_blur.sh") {
@@ -520,10 +528,12 @@ pub async fn install_blur() -> Result<Value, String> {
         });
         let root = blur_root().to_string_lossy().into_owned();
         let result = crate::update::runner::run_streaming("bash", &[&script.to_string_lossy()], None,
-            &[("WEBCAM_BLUR_ROOT", &root)], on_line).await;
+            &install_environment(&root, &options), on_line).await;
         match result {
             Ok(_) => {
                 log::success("webcam privacy blur installed");
+                // The installer may have added a GPU or NPU runtime.
+                refresh_devices().await;
                 // Cameras that were blocked by the missing blur retry now.
                 for stream in runtime_state().streams.values_mut().filter(|stream| stream.state == StreamState::Error && stream.pipeline.is_none()) { stream.state = StreamState::Starting; }
                 sync_streams();
@@ -593,7 +603,7 @@ pub fn register_apis() -> Result<(), String> {
     register(FnApi::post("webcam/microphone/add", "webcam_microphone_add", |data| async move { answer(microphones_changed(microphones::add(&object(data)).await).await, "webcam_microphone_add") }))?;
     register(FnApi::post("webcam/microphone/update", "webcam_microphone_update", |data| async move { answer(microphones_changed(microphones::update(&object(data)).await).await, "webcam_microphone_update") }))?;
     register(FnApi::post("webcam/microphone/remove", "webcam_microphone_remove", |data| async move { answer(microphones_changed(microphones::remove(&data.get("id").map(js::to_string).unwrap_or_default()).await).await, "webcam_microphone_remove") }))?;
-    register(FnApi::post("webcam/blur/install", "webcam_install_blur", |_| async { answer(install_blur().await, "webcam_install_blur") }))?;
+    register(FnApi::post("webcam/blur/install", "webcam_install_blur", |data| async move { answer(install_blur(object(data)).await, "webcam_install_blur") }))?;
     register(FnApi::post("webcam/blur/remove", "webcam_remove_blur", |_| async { answer(remove_blur().await, "webcam_remove_blur") }))?;
     Ok(())
 }
@@ -607,9 +617,16 @@ mod tests {
     fn corals(ids: &[&str]) -> Accelerators { Accelerators { corals: ids.iter().map(|id| Coral { id: (*id).into(), kind: "usb", node: String::new(), accessible: true }).collect(), ..Accelerators::default() } }
 
     #[test]
+    fn the_npu_runtime_is_only_installed_with_an_accepted_license() {
+        let plain = vec![("WEBCAM_BLUR_ROOT", "/blur")];
+        for options in [json!({}), json!({"accept_xdna_eula": false}), json!({"accept_xdna_eula": "yes"})] { assert_eq!(install_environment("/blur", &options), plain); }
+        assert_eq!(install_environment("/blur", &json!({"accept_xdna_eula": true})), [("WEBCAM_BLUR_ROOT", "/blur"), ("WEBCAM_XDNA_ACCEPT_EULA", "yes")]);
+    }
+
+    #[test]
     fn auto_takes_xdna2_but_xdna1_only_by_hand() {
         let with = |generation: u8, runtime: Option<&str>, gpu: bool| Accelerators {
-            xdna: Some(Xdna { generation, node: String::new(), accessible: true, runtime: runtime.map(str::to_owned) }),
+            xdna: Some(Xdna { generation, node: String::new(), accessible: true, runtime: runtime.map(str::to_owned), error: None }),
             gpu: Gpu { vendor: None, runtime: gpu.then(|| "rocm".to_owned()) }, ..Accelerators::default()
         };
         let assigned = |face: &str, plate: &str, accelerators: &Accelerators| {

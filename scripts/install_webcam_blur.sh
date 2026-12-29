@@ -384,6 +384,8 @@ fi
 
 XDNA_DIR="${DATA_DIR}/xdna"
 XDNA_RUNTIME_FILE="${DATA_DIR}/xdna-runtime"
+# The admin panel shows this text.
+XDNA_ERROR_FILE="${DATA_DIR}/xdna-error"
 
 # 1 = Phoenix/Hawk Point, 2 = Strix, Strix Halo, Krackan and newer.
 xdna_generation() {
@@ -473,10 +475,17 @@ if [[ -n "${XDNA_GENERATION}" && "$(uname -m)" == "x86_64" ]]; then
     if [[ "${WEBCAM_XDNA_ACCEPT_EULA:-}" == "yes" || -s "${XDNA_RUNTIME_FILE}" ]]; then
         echo "Step: amd npu runtime"
         # Optional: without it the detection runs on the GPU or the CPU.
-        if ! (set -euo pipefail; setup_xdna "${XDNA_GENERATION}"); then
+        xdna_status=0
+        (set -euo pipefail; setup_xdna "${XDNA_GENERATION}") 2> "${XDNA_ERROR_FILE}.log" || xdna_status=$?
+        cat "${XDNA_ERROR_FILE}.log" >&2
+        rm -f "${XDNA_ERROR_FILE}"
+        if (( xdna_status != 0 )); then
             rm -f "${XDNA_RUNTIME_FILE}"
+            tail -n 4 "${XDNA_ERROR_FILE}.log" > "${XDNA_ERROR_FILE}"
+            [[ -s "${XDNA_ERROR_FILE}" ]] || echo "unknown error" > "${XDNA_ERROR_FILE}"
             echo "AMD NPU setup failed, it is not used for the detection." >&2
         fi
+        rm -f "${XDNA_ERROR_FILE}.log"
     else
         echo "AMD NPU (XDNA${XDNA_GENERATION}) found. To use it, read AMD's license (${XDNA_LICENSE_URL}) and run this script with WEBCAM_XDNA_ACCEPT_EULA=yes."
     fi

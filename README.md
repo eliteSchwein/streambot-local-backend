@@ -100,14 +100,14 @@ Neither has been tested on real hardware yet.
 1. Install XRT with the `amdxdna` plugin. Arch: `sudo pacman -S xrt xrt-plugin-amdxdna`. Ubuntu: [AMD's packages](https://ryzenai.docs.amd.com/en/latest/linux.html).
 2. Your user must be able to open `/dev/accel/accel0` (group `render` on most systems).
 3. Allow the backend to lock memory: `LimitMEMLOCK=infinity` in `streambotbackend.service` (new installs have it).
-4. Read [AMD's license](https://ryzenai.docs.amd.com/en/latest/licenses.html), then install the runtime (3 GB download, XDNA1 reads another 1.5 GB; 15 GB of free space):
+4. Install the runtime (3 GB download, XDNA1 reads another 1.5 GB; 15 GB of free space): "Install AMD NPU support" on the webcam card of the admin panel, once a camera uses the blur and the blur is installed. It asks you to accept [AMD's license](https://ryzenai.docs.amd.com/en/latest/licenses.html). Or on the command line:
 
    ```sh
    WEBCAM_XDNA_ACCEPT_EULA=yes bash scripts/install_webcam_blur.sh
    ```
 
    From the Debian package the script is `/usr/lib/streambot-backend/scripts/install_webcam_blur.sh`.
-5. Restart the backend and choose "AMD NPU" as the detection hardware of the camera in the admin panel. It stays greyed out until the runtime is installed; the panel's install button does not install it.
+5. Choose "AMD NPU" as the detection hardware of the camera in the admin panel (after an installation on the command line, restart the backend first).
 
 The first start compiles the models and can take minutes; the whole picture stays pixelated until the detection runs. If the NPU cannot be used, the detection runs on the CPU and the camera status shows a warning. A camera that uses the NPU for one filter cannot use the GPU for the other one.
 
