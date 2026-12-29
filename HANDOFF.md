@@ -28,4 +28,4 @@ Behaviour and setup: README, section "AMD NPU for the webcam blur". Code: `src/w
 
 ## Open
 - Not tested on a real NPU. First test: XDNA1 on a Ryzen 5 7640U with Arch
-- The admin panel has no `xdna` choice yet; it has to be set with `webcam_camera_update`
+- The install button of the admin panel cannot accept AMD's license, so the runtime needs the script on the command line

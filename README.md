@@ -107,7 +107,7 @@ Neither has been tested on real hardware yet.
    ```
 
    From the Debian package the script is `/usr/lib/streambot-backend/scripts/install_webcam_blur.sh`.
-5. Restart the backend and set `face_accelerator` and/or `plate_accelerator` of the camera to `xdna` (`webcam_camera_update`).
+5. Restart the backend and choose "AMD NPU" as the detection hardware of the camera in the admin panel. It stays greyed out until the runtime is installed; the panel's install button does not install it.
 
 The first start compiles the models and can take minutes; the whole picture stays pixelated until the detection runs. If the NPU cannot be used, the detection runs on the CPU and the camera status shows a warning. A camera that uses the NPU for one filter cannot use the GPU for the other one.
 
