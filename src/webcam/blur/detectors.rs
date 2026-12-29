@@ -224,6 +224,58 @@ fn yunet(outputs: &[&[f32]], size: usize) -> Result<Vec<Detection>> {
     Ok(nms(found, 0.3))
 }
 
+/// The plate models for NPUs end before the box calculation, which AMD's compiler cannot handle: for each stride 16
+/// weights per side and cell for its distance to the edge of the plate, then the score.
+fn yolo_plates(outputs: &[&[f32]], size: usize) -> Result<Vec<Detection>> {
+    const STEPS: usize = 16;
+    ensure!(outputs.len() == 6, "unexpected number of plate outputs");
+    let mut found = Vec::new();
+    for (pair, stride) in outputs.as_chunks::<2>().0.iter().zip([8, 16, 32]) {
+        let [distances, scores] = pair;
+        let cols = size / stride;
+        let count = cols * cols;
+        ensure!(
+            distances.len() == count * 4 * STEPS && scores.len() == count,
+            "unexpected plate output dimensions for stride {stride}"
+        );
+        for cell in 0..count {
+            let score = 1.0 / (1.0 + (-scores[cell]).exp());
+            if !score.is_finite() || score < PLATE_THRESHOLD {
+                continue;
+            }
+            // The average of the steps, weighted by their softmax.
+            let distance = |side: usize| {
+                let weight = |step: usize| distances[(side * STEPS + step) * count + cell];
+                let largest = (0..STEPS).map(weight).fold(f32::NEG_INFINITY, f32::max);
+                let (sum, total) = (0..STEPS).fold((0.0, 0.0), |(sum, total), step| {
+                    let weight = (weight(step) - largest).exp();
+                    (sum + weight * step as f32, total + weight)
+                });
+                sum / total
+            };
+            let (x, y) = ((cell % cols) as f32 + 0.5, (cell / cols) as f32 + 0.5);
+            let stride = stride as f32;
+            let [left, top, right, bottom] = [
+                x - distance(0),
+                y - distance(1),
+                x + distance(2),
+                y + distance(3),
+            ]
+            .map(|edge| edge * stride);
+            ensure!(
+                [left, top, right, bottom].into_iter().all(f32::is_finite),
+                "non-finite plate detection"
+            );
+            found.push(Detection {
+                bounds: Box2::new(left, top, right, bottom),
+                confidence: Some(score),
+            });
+        }
+    }
+    // The same overlap as in the complete model.
+    Ok(nms(found, 0.45))
+}
+
 pub(super) trait Detector {
     fn name(&self) -> &'static str;
     fn device(&self) -> &str {
@@ -308,9 +360,11 @@ impl Onnx {
     }
 
     fn raw_outputs(&mut self, frame: &Mat) -> Result<Vec<Vec<f32>>> {
-        let outputs = self
-            .session
-            .run(ort::inputs![tensor(frame, self.size, false)?])?;
+        let outputs = self.session.run(ort::inputs![tensor(
+            frame,
+            self.size,
+            self.kind == Kind::Plate
+        )?])?;
         (0..outputs.len())
             .map(|index| Ok(outputs[index].try_extract_tensor::<f32>()?.1.to_vec()))
             .collect()
@@ -322,7 +376,22 @@ impl Onnx {
         let input = tensor(&canvas, self.size, plate)?;
         let outputs = self.session.run(ort::inputs![input])?;
         ensure!(outputs.len() != 0, "detector returned no output");
-        let mut detections = if plate {
+        let values = |count| {
+            (0..count)
+                .map(|index| {
+                    outputs[index]
+                        .try_extract_tensor::<f32>()
+                        .map(|(_, values)| values)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let mut detections = if plate && outputs.len() > 1 {
+            let mut found = yolo_plates(&values(outputs.len())?, self.size)?;
+            for Detection { bounds, .. } in &mut found {
+                *bounds = Box2::new(bounds.x1 - x, bounds.y1 - y, bounds.x2 - x, bounds.y2 - y);
+            }
+            found
+        } else if plate {
             let (_, rows) = outputs[0].try_extract_tensor::<f32>()?;
             ensure!(rows.len() % 7 == 0, "unexpected plate model outputs");
             rows.as_chunks::<7>().0.iter()
@@ -337,14 +406,7 @@ impl Onnx {
         } else {
             // ONNX and RKNN export cls, obj and bbox in stride groups.
             ensure!(outputs.len() >= 9, "missing YuNet output tensors");
-            let values = (0..9)
-                .map(|index| {
-                    outputs[index]
-                        .try_extract_tensor::<f32>()
-                        .map(|(_, values)| values)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            yunet(&values, self.size)?
+            yunet(&values(9)?, self.size)?
         };
         map_to_frame(&mut detections, tile, ratio);
         Ok(detections)
@@ -460,11 +522,7 @@ pub(super) fn compare(kind: Kind, npu: Session, cpu: Session) -> Result<String> 
     let (image, _) = drawing(kind)?;
     let measure = |session, name| -> Result<_> {
         let mut detector = Onnx::from_session(session, kind, name, "")?;
-        // Plates come as a list of findings that cannot be compared value by value.
-        let raw = match kind {
-            Kind::Face => detector.raw_outputs(&image)?,
-            Kind::Plate => Vec::new(),
-        };
+        let raw = detector.raw_outputs(&image)?;
         let confidence = detector
             .find_drawing()
             .map_or("not found".to_owned(), |confidence| {
@@ -494,13 +552,10 @@ pub(super) fn compare(kind: Kind, npu: Session, cpu: Session) -> Result<String> 
             )
         })
         .collect();
-    let deviations = match deviations.join(" ") {
-        list if list.is_empty() => list,
-        list => format!("; deviation {list}"),
-    };
     Ok(format!(
-        "test {}: NPU {npu_confidence}, CPU {cpu_confidence}; one detection: NPU {npu_ms:.1} ms, CPU {cpu_ms:.1} ms{deviations}",
-        kind.name()
+        "test {}: NPU {npu_confidence}, CPU {cpu_confidence}; one detection: NPU {npu_ms:.1} ms, CPU {cpu_ms:.1} ms; deviation {}",
+        kind.name(),
+        deviations.join(" ")
     ))
 }
 
@@ -603,12 +658,12 @@ fn xdna_models(kind: Kind, accelerator: &str) -> &'static [xdna::Model] {
     }];
     const PLATES: [xdna::Model; 1] = [xdna::Model {
         file: "plate_640_xdna.onnx",
-        convolutions: 186,
+        convolutions: 185,
     }];
     // Finds 97 % of the plates of the original model, and all that are clearly visible.
     const PLATES_XDNA1: [xdna::Model; 1] = [xdna::Model {
         file: "plate_640_xdna_xint8.onnx",
-        convolutions: 186,
+        convolutions: 185,
     }];
     match kind {
         Kind::Face if accelerator == "xdna1" => &FACES_XDNA1,
@@ -710,6 +765,46 @@ mod tests {
         assert_eq!(files(Kind::Face, "xdna2"), ["face_yunet_xdna.onnx"]);
         assert_eq!(files(Kind::Plate, "xdna1"), ["plate_640_xdna_xint8.onnx"]);
         assert_eq!(files(Kind::Plate, "xdna2"), ["plate_640_xdna.onnx"]);
+    }
+
+    #[test]
+    fn plates_are_calculated_from_the_distances_to_their_edges() {
+        const SIZE: usize = 64;
+        let empty = |stride: usize| {
+            let count = (SIZE / stride).pow(2);
+            (vec![0.0; count * 64], vec![-10.0; count])
+        };
+        let mut outputs = [empty(8), empty(16), empty(32)];
+        // Column 3, row 4 of the first stride: 2, 1, 3 and 1.5 cells to the left, top, right and bottom edge.
+        let (count, cell) = (64, 4 * 8 + 3);
+        let (distances, scores) = &mut outputs[0];
+        for (side, steps) in [vec![2], vec![1], vec![3], vec![1, 2]].iter().enumerate() {
+            for step in steps {
+                distances[(side * 16 + step) * count + cell] = 50.0;
+            }
+        }
+        scores[cell] = 2.0;
+        // Its neighbour finds the same plate with less confidence.
+        scores[cell + 1] = 1.0;
+        for (side, step) in [3, 1, 2, 1].into_iter().enumerate() {
+            distances[(side * 16 + step) * count + cell + 1] = 50.0;
+        }
+        let values: Vec<&[f32]> = outputs
+            .iter()
+            .flat_map(|(distances, scores)| [distances.as_slice(), scores.as_slice()])
+            .collect();
+        let found = yolo_plates(&values, SIZE).unwrap();
+        assert_eq!(found.len(), 1);
+        let Box2 { x1, y1, x2, y2 } = found[0].bounds;
+        for (edge, expected) in [(x1, 12.0), (y1, 28.0), (x2, 52.0), (y2, 48.0)] {
+            assert!(
+                (edge - expected).abs() < 0.01,
+                "{edge} instead of {expected}"
+            );
+        }
+        assert!((found[0].confidence.unwrap() - 0.881).abs() < 0.001);
+        assert!(yolo_plates(&values[..4], SIZE).is_err());
+        assert!(yolo_plates(&values, SIZE * 2).is_err());
     }
 
     #[test]

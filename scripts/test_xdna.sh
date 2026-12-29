@@ -70,9 +70,6 @@ best=""
 attempt() {
   local name="$1" kind="$2" model="$3" folder log result
   shift 3
-  local path="${MODELS}/${model}"
-  [[ "${model}" == /* ]] && path="${model}"
-  model="$(basename "${model}")"
   local -a variables=()
   while (($#)) && [[ "$1" != -- ]]; do variables+=("$1"); shift; done
   (($#)) && shift
@@ -84,17 +81,15 @@ attempt() {
   env "LD_LIBRARY_PATH=${library}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" "XILINX_XRT=${XILINX_XRT:-${XRT}}" \
     XLNX_ONNX_EP_REPORT_FILE=vitisai_ep_report.json XLNX_ONNX_EP_DPU_REPORT_FILE=dpu_report.json \
     XLNX_ONNX_EP_VERBOSE=1 DEBUG_VITIS_AI_EP=1 DEBUG_LEVEL1_DPU=1 DEBUG_COMPILE_MODEL=1 "${variables[@]}" \
-    timeout -k 5 "${ATTEMPT_TIMEOUT}" "${BACKEND}" --webcam-xdna-test "${kind}" "${path}" "${folder}/cache" "$@" \
+    timeout -k 5 "${ATTEMPT_TIMEOUT}" "${BACKEND}" --webcam-xdna-test "${kind}" "${MODELS}/${model}" "${folder}/cache" "$@" \
     > "${log}" 2>&1
   local code=$?
   result="$(grep '^RESULT' "${log}")"
   report "exit code ${code}, ${result:-no result}"
   report "$(grep '^CHECK' "${log}" || echo 'no comparison with the CPU')"
-  # The face model has 53 convolutions, the plate model 186; those the NPU takes disappear from the count.
+  # The face model has 53 convolutions, the plate models 185; those the NPU takes disappear from the count.
   local most=27
   [[ "${model}" == plate* ]] && most=93
-  # The name of a part says how many it has.
-  [[ "${model}" =~ _c([0-9]+)\.onnx$ ]] && most=$(((BASH_REMATCH[1] + 1) / 2))
   if [[ "${result}" =~ ^RESULT\ ([0-9]+) ]] && ((BASH_REMATCH[1] < most)) && [[ "${result}" != *"reports 0 NPU"* ]]; then
     best="${best:+${best}, }${name}"
   fi
@@ -116,12 +111,6 @@ if [[ "${generation}" == xdna1 ]]; then
   attempt old-qdq xdna1 "${xint8}" -- target=X1-Benchmark
   attempt plates xdna1 "${plate_xint8}"
   attempt plates-old-qdq xdna1 "${plate_xint8}" -- target=X1-Benchmark
-  # AMD's compiler rejects the plate model without a reason. Parts of it show where: without the box decoding
-  # (`nodecode`, `nodecode11` in the older ONNX format of the face model) or only up to a layer (`to..`).
-  for part in "${SCRIPT_DIR}"/xdna1_plate_parts/*.onnx; do
-    name="$(basename "${part}" .onnx)"
-    attempt "${name#plate_}" xdna1 "${part}"
-  done
 else
   attempt backend xdna2 "${a16w8}"
   attempt x1 xdna2 "${xint8}" -- target=X1

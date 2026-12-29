@@ -14,6 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import onnx
+from onnx import TensorProto, helper
 from onnxruntime.quantization.calibrate import CalibrationDataReader
 from quark.onnx import ModelQuantizer
 from quark.onnx.quantization.config import Config
@@ -52,39 +53,52 @@ class Images(CalibrationDataReader):
         return None if path is None else {self.name: preprocess(path, self.plate)}
 
 
-def restore_plate_postprocessing(path: str) -> None:
-    """Quark rounds the box decoding although it is excluded, as it renames these nodes. With 8 bits the corners then
-    are multiples of 4 pixels and end at 508, which loses a fifth of the plates."""
+def remove_plate_postprocessing(path: str) -> None:
+    """Ends the model at the convolutions whose values `yolo_plates` in src/webcam/blur/detectors.rs turns into boxes:
+    AMD's compiler fails on the box decoding and then leaves the whole model to the CPU. Quark also rounds it to
+    multiples of 4 pixels with 8 bits, although it is excluded."""
     model = onnx.load(path)
     graph = model.graph
     producers = {output: node for node in graph.node for output in node.output}
-    decoding: set[str] = set()
-    pending = [output for node in graph.node if node.name == PLATE_POSTPROCESSING for output in node.output]
-    if not pending:
-        sys.exit(f"{PLATE_POSTPROCESSING} is not in the quantized model")
-    while pending:
-        tensor = pending.pop()
-        if tensor not in decoding:
-            decoding.add(tensor)
-            pending += [output for node in graph.node if tensor in node.input for output in node.output]
+    consumers: dict[str, list[onnx.NodeProto]] = {}
+    for node in graph.node:
+        for tensor in node.input:
+            consumers.setdefault(tensor, []).append(node)
 
-    exact = {}
-    for node in graph.node:
-        source = producers.get(node.input[0]) if node.op_type == "DequantizeLinear" else None
-        if source is not None and source.op_type == "QuantizeLinear" and node.output[0] in decoding:
-            exact[node.output[0]] = source.input[0]
-    for node in graph.node:
-        for index, tensor in enumerate(node.input):
-            while tensor in exact:
-                tensor = exact[tensor]
-            node.input[index] = tensor
-    unused = {id(node) for node in graph.node if node.output[0] in exact}
-    unused |= {id(producers[producers[tensor].input[0]]) for tensor in exact}
-    used = {tensor for node in graph.node if id(node) not in unused for tensor in node.input}
-    kept = [node for node in graph.node if id(node) not in unused or used & set(node.output)]
-    del graph.node[:]
-    graph.node.extend(kept)
-    onnx.save(model, path)
+    def following(tensor: str, operator: str) -> str:
+        return next(node for node in consumers[tensor] if node.op_type == operator).output[0]
+
+    outputs = [
+        following(following(f"/model/model.22/{head}.{scale}/{head}.{scale}.2/Conv_output_0", "QuantizeLinear"), "DequantizeLinear")
+        for scale in range(3) for head in ("cv2", "cv3")
+    ]
+    cells = [SIZE // stride for stride in (8, 8, 16, 16, 32, 32)]
+    shapes = [[1, 1 if index % 2 else 64, count, count] for index, count in enumerate(cells)]
+    # Depth first, so every node comes after the ones it needs.
+    nodes, visited, pending = [], set(), [(output, False) for output in reversed(outputs)]
+    while pending:
+        tensor, inputs_done = pending.pop()
+        node = producers.get(tensor)
+        if node is None:
+            continue
+        if inputs_done:
+            nodes.append(node)
+        elif id(node) not in visited:
+            visited.add(id(node))
+            pending.append((tensor, True))
+            pending += [(name, False) for name in node.input]
+    used = {name for node in nodes for name in node.input}
+    cut = helper.make_model(
+        helper.make_graph(
+            nodes, "plates", graph.input,
+            [helper.make_tensor_value_info(output, TensorProto.FLOAT, shape) for output, shape in zip(outputs, shapes)],
+            [tensor for tensor in graph.initializer if tensor.name in used],
+        ),
+        opset_imports=model.opset_import, ir_version=model.ir_version, producer_name=model.producer_name,
+    )
+    cut = onnx.shape_inference.infer_shapes(cut)
+    onnx.checker.check_model(cut)
+    onnx.save(cut, path)
 
 
 def main() -> None:
@@ -105,7 +119,7 @@ def main() -> None:
     reader = Images(Path(folder), graph.input[0].name, kind == "plate", images)
     ModelQuantizer(Config(global_quant_config=config)).quantize_model(source, output, reader)
     if kind == "plate":
-        restore_plate_postprocessing(output)
+        remove_plate_postprocessing(output)
 
 
 if __name__ == "__main__":

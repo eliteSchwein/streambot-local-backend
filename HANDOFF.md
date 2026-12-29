@@ -27,15 +27,15 @@ Behaviour and setup: README, section "AMD NPU for the webcam blur". Code: `src/w
 
 ## Decisions
 - XDNA1 is experimental and never chosen by `auto`; AMD only supports XDNA2 on Linux
-- XDNA2 uses A16W8 models, XDNA1 only runs XINT8 (`packaging/quantize-xdna-models.py`). Quark also rounds the box decoding of the plate model, which lost a fifth of the plates; the script undoes that
+- XDNA2 uses A16W8 models, XDNA1 only runs XINT8 (`packaging/quantize-xdna-models.py`). AMD's compiler crashes on the box decoding of the plate model (`undo_transpose_shape`) and then leaves the whole model to the CPU, so the NPU models end before it and `yolo_plates` calculates the boxes
 - XDNA1 runs one filter of all cameras (`assign_accelerators`), because it is slow; the others use the CPU with a warning
 - Only European license plates are needed for now. Others are not filtered out: the shape does not tell a US plate from a European one seen at an angle, which would then stay visible
 - The runtime needs AMD's license, so the installer only fetches it with `WEBCAM_XDNA_ACCEPT_EULA=yes` (panel: `webcam_install_blur` with `accept_xdna_eula: true`)
 
 ## Open
-- XDNA1 on a Ryzen 5 7640U with Arch: the XINT8 face model runs completely on the NPU with AMD's preset `RyzenAI_vision_config_2` (`X1-Benchmark` works too, the documented `X1` leaves everything to the CPU). Speed and accuracy on the NPU are not measured yet (`scripts/test_xdna.sh`)
+- XDNA1 on a Ryzen 5 7640U with Arch: the XINT8 face model runs completely on the NPU with AMD's preset `RyzenAI_vision_config_2` (`X1-Benchmark` works too, the documented `X1` leaves everything to the CPU). Its values deviate up to 8 % from the CPU, the test face has the same confidence
 - Faces: boxes of different tiles are joined (`merge`), because a tile border cuts a face in the middle of a wide picture; before, one half could stay visible. On the NPU the whole picture is checked too. The finetuned XINT8 model has not run on the laptop yet
-- AMD's compiler rejects the whole plate model on the Ryzen 5 7640U (186 of 186 convolutions on the CPU), so plates use the CPU there. `scripts/test_xdna.sh` tries parts of it (`scripts/xdna1_plate_parts`, remove them when the cause is found)
+- The plate model with its new ending has not detected anything on the laptop's NPU yet: all 185 convolutions run there, but its speed and result are not measured (`scripts/test_xdna.sh`, `CHECK` lines). The face model takes 33 ms on the NPU and 31 ms on the CPU of the Ryzen 5 7640U: it frees the CPU, it is not faster
 - Arch: `xrt` 2.25 does not load `xrt-plugin-amdxdna` 2.21.75 (undefined symbol, no device; https://github.com/amd/xdna-driver/issues/1806). `xrt` 1:2.21.75-14 from the Arch archive fits
 - XDNA2 is not tested on a real NPU
 - Without passwordless sudo the installer cannot install XRT; the panel then shows the command
