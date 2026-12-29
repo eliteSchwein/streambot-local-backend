@@ -92,7 +92,10 @@ fn output_args(options: &Options) -> Result<Vec<String>, String> {
     let slaves = build_outputs(&options.encoder, &options.publish_url, &options.publish_rtsp_url, &options.local_rtsp_url);
     if slaves.is_empty() { return Err("webcam pipeline has no output".into()); }
     // One encode, fanned out by the tee muxer.
-    let mut args = if options.encoder.codec == Codec::Av1 { strings(&["-strict", "experimental"]) } else { Vec::new() };
+    // Every camera frame once: the default repeats frames up to the nominal rate, which doubles the work of the encoder
+    // in low light and makes it encode a burst of copies after a pause.
+    let mut args = strings(&["-fps_mode", "vfr"]);
+    if options.encoder.codec == Codec::Av1 { args.extend(strings(&["-strict", "experimental"])); }
     args.extend(strings(&["-f", "tee", &slaves.join("|")]));
     Ok(args)
 }
@@ -207,7 +210,7 @@ mod tests {
             -c:v libx264 -preset veryfast -tune zerolatency -profile:v baseline -b:v 2500k -maxrate 2500k -bufsize 5000k -g 60 \
             -filter_complex [1:a:0]aresample=async=1,volume@mic0=volume=1[mic0];[mic0]amix=inputs=1:duration=longest:normalize=0,alimiter=limit=0.95:level=disabled[audio] \
             -map [audio] -c:a libopus -b:a 96k -ac 2 -ar 48000 \
-            -f tee [f=mpegts:mpegts_flags=+resend_headers]srt://cloud:8890?streamid=publish:k:secret&pkt_size=1316|[f=rtsp:rtsp_transport=tcp:onfail=ignore]rtsp://127.0.0.1:8554/streambot/webcam-a");
+            -fps_mode vfr -f tee [f=mpegts:mpegts_flags=+resend_headers]srt://cloud:8890?streamid=publish:k:secret&pkt_size=1316|[f=rtsp:rtsp_transport=tcp:onfail=ignore]rtsp://127.0.0.1:8554/streambot/webcam-a");
         let mut local_only = options(Codec::H264);
         local_only.publish_url.clear();
         assert!(build_direct_command(&local_only).unwrap().last().unwrap().starts_with("[f=rtsp:rtsp_transport=tcp:onfail=ignore]"));
@@ -240,7 +243,7 @@ mod tests {
         assert_eq!(commands.capture.join(" "), "ffmpeg -hide_banner -loglevel warning -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam -vf scale=1280:720 -fps_mode passthrough -f rawvideo -pix_fmt bgr24 -");
         let encode = commands.encode.join(" ");
         assert!(encode.starts_with("ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt bgr24 -video_size 1280x720 -framerate 30 -i pipe:0 -map 0:v:0 -vf format=yuv420p -c:v libx264"), "{encode}");
-        assert!(encode.contains(" -f tee [f=mpegts"));
+        assert!(encode.contains(" -fps_mode vfr -f tee [f=mpegts"));
     }
 
     #[test]
