@@ -24,6 +24,11 @@ find_backend() {
   echo "${candidate}"
 }
 
+# The models and the code that reads them belong together: an old build fails with new models.
+if (($# == 0)) && [[ -f "${SCRIPT_DIR}/../Cargo.toml" ]] && command -v cargo > /dev/null; then
+  echo "Building the backend..."
+  cargo build --manifest-path "${SCRIPT_DIR}/../Cargo.toml" || exit 1
+fi
 BACKEND="${1:-$(find_backend)}"
 if [[ ! -x "${BACKEND}" ]]; then
   echo "No backend binary found. Run 'cargo build' first." >&2
