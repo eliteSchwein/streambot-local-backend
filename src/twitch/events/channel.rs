@@ -63,7 +63,7 @@ pub(super) const ANNOUNCEMENT_CONFIG: &str = "event_twitch_announcement";
 /// TS `AnnouncementEvent.shouldHandleEvent`.
 pub(super) fn announcement_should_handle(payload: Value) -> BoxFuture<'static, bool> {
     Box::pin(async move {
-        if text_is_empty_after_filters(ANNOUNCEMENT_CONFIG, payload["message"]["text"].as_str().unwrap_or_default()).await {
+        if text_is_empty_after_filters(ANNOUNCEMENT_CONFIG, &payload["message"]).await {
             log::regular("skip Twitch announcement event after text filters produced empty content");
             return false;
         }

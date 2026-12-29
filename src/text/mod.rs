@@ -62,22 +62,35 @@ pub fn strip_text_emoticons(text: &str) -> String {
     result
 }
 
+/// Well-known emotes of 7TV, BetterTTV, FrankerFaceZ and Twitch whose spelling alone does not tell them
+/// from a word: `KEKW` looks like `NASA`. Compared with their exact case.
+const KNOWN_EMOTES: &[&str] = &[
+    // Capitals
+    "LUL", "LULW", "KEKW", "KEKL", "KEK", "KEKWait", "OMEGALUL", "OMEGALULiguess", "ICANT", "POG", "POGGERS", "POGGIES", "POGU", "POGSLIDE", "WAYTOODANK",
+    "PEPELAUGH", "PEPEGA", "PEPW", "HYPERS", "HYPERCLAP", "HYPERPOGGER", "EZ", "RIPBOZO", "BOOBA", "COPIUM", "HOPIUM", "SADGE", "GIGACHAD",
+    "DESKCHAN", "NOWAY", "NOOOO", "PJSALT", "NOPERS", "NODDERS", "COGGERS", "LETHIMCOOK", "AINTNOWAY", "BRUHMM", "SNIFFA", "DIESOFCRINGE",
+    // Capitalised or mixed
+    "LuL", "PoG", "Kappa", "KappaPride", "KappaHD", "KappaClaus", "KappaRoss", "KappaCool", "Keepo", "Kreygasm", "BibleThump", "BabyRage", "ResidentSleeper", "NotLikeThis", "HeyGuys",
+    "VoHiYo", "TriHard", "WutFace", "SwiftRage", "PJSalt", "DansGame", "FailFish", "BrokeBack", "CoolStoryBob", "SeemsGood", "MrDestructoid", "SMOrc", "ThunBeast", "GlitchCat",
+    "CoolCat", "MingLee", "OhMyDog", "ItsBoshyTime", "KonCha", "TwitchUnity", "PowerUpL", "PowerUpR", "StinkyCheese", "BloodTrail", "SourPls", "RareParrot", "PartyParrot",
+    "Sadge", "Madge", "Bedge", "Wokege", "Susge", "Hmmge", "Despairge", "Okayge", "Prayge", "Gladge", "Peepo", "Pepega", "Jebaited", "GuitarTime", "AlienPls", "ApuApustaja",
+    "EZClap", "HYPERCLAPS", "VisLaud", "ZreknarF", "YetiZ", "ZULUL", "LilZ", "ArsonNoSexy", "CruW", "WideHardo", "RainTime", "ForeverAlone", "GivePLZ", "TakeNRG",
+];
+
+/// Names that start small and still are no emote.
+const NOT_EMOTES: &[&str] = &["macOS", "watchOS", "javaScript"];
+
+/// Twitch reports its own emotes by name, but not those of 7TV, BetterTTV and FrankerFaceZ. Only known names
+/// and spellings no word has count: a missed emote is read out, a wrongly removed word breaks the message.
 fn is_likely_third_party_emote(word: &str) -> bool {
     let cleaned: String = word.chars().filter(|c| !matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'')).collect();
-    if cleaned.is_empty() { return false; }
-    // LUL, KEKW, OMEGALUL, ...
-    if cleaned.len() >= 3 && cleaned.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) { return true; }
-    // LuL, PoG, ...
-    let chars: Vec<char> = cleaned.chars().collect();
-    let upper = |c: char| c.is_ascii_uppercase();
-    let lower = |c: char| c.is_ascii_lowercase();
-    if (chars.len() == 2 && upper(chars[0]) && upper(chars[1])) || (chars.len() == 3 && upper(chars[0]) && lower(chars[1]) && upper(chars[2])) { return true; }
-    // sillyp3Shy, elites64Note, widepeepoHappy, monkaS, ...
-    cleaned.chars().count() >= 4
-        && cleaned.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && cleaned.chars().any(lower)
-        && cleaned.chars().any(upper)
-        && (cleaned.chars().any(|c| c.is_ascii_digit()) || chars.windows(2).any(|pair| lower(pair[0]) && upper(pair[1])))
+    if KNOWN_EMOTES.contains(&cleaned.as_str()) { return true; }
+    if NOT_EMOTES.contains(&cleaned.as_str()) || !cleaned.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { return false; }
+    // monkaS, widepeepoHappy, catJAM, sillyp3Shy, elites64Note: a capital after a small prefix (not iPhone, eBay).
+    let prefix = cleaned.chars().take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).collect::<String>();
+    if prefix.len() >= 3 && prefix.starts_with(|c: char| c.is_ascii_lowercase()) && cleaned[prefix.len()..].starts_with(|c: char| c.is_ascii_uppercase()) { return true; }
+    // FeelsGoodMan, PepeHands, PogChamp, PogU: the families most emotes belong to.
+    ["Feels", "Pepe", "Pepo", "Peepo", "Pog", "Monka"].iter().any(|family| cleaned.strip_prefix(family).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase())))
 }
 
 /// Drops words that look like third party emotes, joining the rest with single spaces
@@ -111,6 +124,12 @@ fn strip_twitch_emotes_by_name(text: &str, emote_names: &[String]) -> String {
         cleaned = result;
     }
     cleaned
+}
+
+/// The names of the Twitch emotes in the `fragments` of a chat message.
+pub fn emote_names(fragments: &serde_json::Value) -> Vec<String> {
+    fragments.as_array().into_iter().flatten().filter(|part| part["type"] == "emote")
+        .filter_map(|part| part["text"].as_str().map(str::trim).filter(|name| !name.is_empty())).map(str::to_owned).collect()
 }
 
 /// TS `stripEmotes`: Twitch emotes by name, emoji, symbols, `<3` and look-alike third party emotes,
@@ -174,13 +193,14 @@ mod tests {
 
     #[test]
     fn third_party_emotes_by_shape() {
-        for emote in ["LUL", "KEKW", "OMEGALUL", "LuL", "PoG", "monkaS", "sillyp3Shy", "widepeepoHappy", "KEKW!", "OK"] {
+        for emote in ["LUL", "KEKW", "OMEGALUL", "LuL", "PoG", "monkaS", "sillyp3Shy", "elites64Note", "widepeepoHappy", "catJAM", "FeelsGoodMan", "PogChamp", "PogU", "KEKW!"] {
             assert!(is_likely_third_party_emote(emote), "{emote}");
         }
-        for word in ["hello", "Hello", "Hi", "I", "a1", "abc", "ab", "NASA's"] {
-            // "ab" (2 chars) and "Hi" (upper+lower, 2 chars) are plain words.
-            assert!(!is_likely_third_party_emote(word) || word == "NASA's", "{word}");
+        for word in ["hello", "Hello", "Hi", "I", "a1", "PI", "OK", "OBS", "NASA", "NASA's", "HDMI", "USB3", "RTX4090", "GG", "100", "2026", "BASED", "YEP", "3D", "YouTube", "GitHub", "iPhone", "eBay", "macOS", "McDonald", "PoE", "DnD",
+            "Pepe", "Feels", "Pogba", "HALLO", "Straßenbahn", "GEÖFFNET", ""] {
+            assert!(!is_likely_third_party_emote(word), "{word}");
         }
+        assert_eq!(strip_emotes("Der Raspberry PI kostet 100 Euro, OK? KEKW", &[]), "Der Raspberry PI kostet 100 Euro, OK?");
         assert_eq!(strip_likely_third_party_emotes("nice KEKW play monkaS"), "nice play");
         assert_eq!(strip_likely_third_party_emotes(" hi"), " hi", "leading whitespace keeps an empty first word, like split(/\\s+/)");
     }

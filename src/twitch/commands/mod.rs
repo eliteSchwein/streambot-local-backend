@@ -44,8 +44,7 @@ impl Context {
         let text = |key: &str| payload[key].as_str().unwrap_or_default().to_owned();
         let badge_info = payload["badges"].as_array().into_iter().flatten()
             .filter_map(|badge| Some((badge["set_id"].as_str()?.to_owned(), badge["info"].as_str().filter(|info| !info.is_empty())?.to_owned()))).collect();
-        let emote_names = payload["message"]["fragments"].as_array().into_iter().flatten()
-            .filter(|fragment| fragment["type"] == "emote").filter_map(|fragment| fragment["text"].as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned)).collect();
+        let emote_names = crate::text::emote_names(&payload["message"]["fragments"]);
         Self {
             broadcaster_id: text("broadcaster_user_id"), broadcaster_name: text("broadcaster_user_login"),
             user_id: text("chatter_user_id"), user_name: text("chatter_user_login"), user_display_name: text("chatter_user_name"),

@@ -6,8 +6,7 @@ use crate::twitch::message_links;
 /// before they use up a slot.
 pub(super) fn message_should_handle(payload: Value) -> BoxFuture<'static, bool> {
     Box::pin(async move {
-        let text = payload["message"]["text"].as_str().unwrap_or_default();
-        if text_is_empty_after_filters(MESSAGE_CONFIG, text).await {
+        if text_is_empty_after_filters(MESSAGE_CONFIG, &payload["message"]).await {
             log::regular("skip Twitch message event after text filters produced empty content");
             return false;
         }

@@ -420,21 +420,20 @@ pub fn macro_variables(event: Value, event_uuid: &str) -> Map<String, Value> {
 const TEXT_KEYS: &[&str] = &["message", "messageText", "input", "text", "content", "userInput", "rewardInput", "query"];
 
 /// TS `sanitizeConfiguredEventText`: strips emotes/URLs from the text-like values of the event
-/// variables, down to depth 5. Event payloads carry no IRC emote offsets, so only the emoji and
-/// look-alike filters apply (as in TS, where the context has no `msg`).
-fn sanitize_text(value: &Value, strip_emotes: bool, strip_urls: bool, depth: usize) -> Value {
+/// variables, down to depth 5. `emote_names` are the Twitch emotes of the message, if the event has one.
+fn sanitize_text(value: &Value, emote_names: &[String], strip_emotes: bool, strip_urls: bool, depth: usize) -> Value {
     if depth > 5 { return value.clone(); }
     match value {
-        Value::Array(items) => Value::Array(items.iter().map(|item| sanitize_text(item, strip_emotes, strip_urls, depth + 1)).collect()),
+        Value::Array(items) => Value::Array(items.iter().map(|item| sanitize_text(item, emote_names, strip_emotes, strip_urls, depth + 1)).collect()),
         Value::Object(fields) => Value::Object(fields.iter().map(|(key, current)| {
             let cleaned = match current {
                 Value::String(text) if TEXT_KEYS.contains(&key.as_str()) => {
                     let mut text = text.clone();
-                    if strip_emotes { text = crate::text::strip_emotes(&text, &[]); }
+                    if strip_emotes { text = crate::text::strip_emotes(&text, emote_names); }
                     if strip_urls { text = crate::text::strip_urls_and_normalize_whitespace(&text); }
                     Value::String(text)
                 }
-                Value::Object(_) | Value::Array(_) => sanitize_text(current, strip_emotes, strip_urls, depth + 1),
+                Value::Object(_) | Value::Array(_) => sanitize_text(current, emote_names, strip_emotes, strip_urls, depth + 1),
                 other => other.clone(),
             };
             (key.clone(), cleaned)
@@ -444,13 +443,13 @@ fn sanitize_text(value: &Value, strip_emotes: bool, strip_urls: bool, depth: usi
 }
 
 /// TS `shouldSkipMessageLikeConfiguredEventBeforeQuery`: whether the configured filters leave
-/// nothing of a chat message.
-pub async fn text_is_empty_after_filters(config_name: &str, text: &str) -> bool {
+/// nothing of a chat message (`text` and `fragments`).
+pub async fn text_is_empty_after_filters(config_name: &str, message: &Value) -> bool {
     let name = normalize_config_name(config_name);
     let config = if name.is_empty() { None } else { macros::store::get_or_load(&name).await };
     let option = |option: &str| config.as_ref().and_then(|config| config.get(option)).is_some_and(truthy);
-    let mut filtered = text.to_owned();
-    if option("strip_emotes") { filtered = crate::text::strip_emotes(&filtered, &[]); }
+    let mut filtered = message["text"].as_str().unwrap_or_default().to_owned();
+    if option("strip_emotes") { filtered = crate::text::strip_emotes(&filtered, &crate::text::emote_names(&message["fragments"])); }
     if option("strip_urls") { filtered = crate::text::strip_urls_and_normalize_whitespace(&filtered); }
     filtered.trim().is_empty()
 }
@@ -492,7 +491,8 @@ pub async fn trigger_configured_event(config_name: &str, mut variables: Map<Stri
         event_option(config.as_ref(), asset.as_ref(), "strip_urls"),
     );
     if strip_emotes || strip_urls {
-        variables = sanitize_text(&Value::Object(variables), strip_emotes, strip_urls, 0).as_object().cloned().unwrap_or_default();
+        let emote_names = variables.get("messageParts").map(crate::text::emote_names).unwrap_or_default();
+        variables = sanitize_text(&Value::Object(variables), &emote_names, strip_emotes, strip_urls, 0).as_object().cloned().unwrap_or_default();
     }
 
     let event_uuid = variables.get("eventUuid").filter(|uuid| !uuid.is_null()).map(macros::template::to_js_string)
@@ -661,15 +661,27 @@ mod tests {
         assert_eq!(normalize_config_name("   "), "");
     }
 
+    #[tokio::test]
+    async fn emotes_are_removed_by_their_name_and_words_stay() {
+        macros::store::insert("event_test_emote_filter".to_owned(), json!({"name": "event_test_emote_filter", "strip_emotes": true, "tasks": []}));
+        let emote = |name: &str| json!({"text": name, "fragments": [{"type": "emote", "text": name}]});
+        assert!(text_is_empty_after_filters("event_test_emote_filter", &emote("Hallo5")).await, "Twitch says it is an emote");
+        for word in ["PI", "100", "OBS"] {
+            assert!(!text_is_empty_after_filters("event_test_emote_filter", &json!({"text": word, "fragments": [{"type": "text", "text": word}]})).await, "{word}");
+        }
+        let value = json!({"messageText": "PI Hallo5 KEKW 2026", "event": {"messageText": "Hallo5 OK"}});
+        assert_eq!(sanitize_text(&value, &["Hallo5".to_owned()], true, false, 0), json!({"messageText": "PI 2026", "event": {"messageText": "OK"}}));
+    }
+
     #[test]
     fn text_filters_only_touch_text_keys_and_nest() {
         let value = json!({"messageText": "hi KEKW https://a.com/x", "userName": "KEKW", "event": {"message": "yo 😀", "count": 3}, "list": [{"input": "<3 ok"}]});
-        let cleaned = sanitize_text(&value, true, true, 0);
+        let cleaned = sanitize_text(&value, &[], true, true, 0);
         assert_eq!(cleaned["messageText"], "hi");
         assert_eq!(cleaned["userName"], "KEKW", "only text-like keys are filtered");
         assert_eq!((&cleaned["event"]["message"], &cleaned["event"]["count"]), (&json!("yo"), &json!(3)));
         assert_eq!(cleaned["list"][0]["input"], "ok");
-        assert_eq!(sanitize_text(&value, false, false, 0), value);
+        assert_eq!(sanitize_text(&value, &[], false, false, 0), value);
     }
 
     #[test]
