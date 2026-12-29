@@ -252,14 +252,13 @@ impl Onnx {
             .context("no supported NPU found or its runtime is not installed")?;
         let session = xdna::session(&init_ort(root)?, model, root, generation)?;
         let mut detector = Self::from_session(session, kind, "xdna", generation.label())?;
-        // An NPU that computes nonsense would leave faces visible without any error.
-        if kind == Kind::Face {
-            let confidence = detector.find_drawn_face()?;
-            eprintln!(
-                "blur worker: {} finds the test face ({confidence:.2})",
-                generation.label()
-            );
-        }
+        // An NPU that computes nonsense would leave faces and plates visible without any error.
+        let confidence = detector.find_drawing()?;
+        eprintln!(
+            "blur worker: {} finds the test {} ({confidence:.2})",
+            generation.label(),
+            kind.name()
+        );
         Ok(detector)
     }
 
@@ -297,14 +296,15 @@ impl Onnx {
         })
     }
 
-    /// The confidence of the face in `drawn_face`; an error when it is not found where it is.
-    fn find_drawn_face(&mut self) -> Result<f32> {
-        self.detect(&drawn_face()?)?
+    /// The confidence of what `drawing` shows; an error when it is not found where it is.
+    fn find_drawing(&mut self) -> Result<f32> {
+        let (image, place) = drawing(self.kind)?;
+        self.detect(&image)?
             .iter()
-            .filter(|found| found.bounds.iou(DRAWN_FACE) > 0.4)
+            .filter(|found| found.bounds.iou(place) > 0.4)
             .filter_map(|found| found.confidence)
             .max_by(f32::total_cmp)
-            .context("the NPU does not find the test face")
+            .with_context(|| format!("the NPU does not find the test {}", self.kind.name()))
     }
 
     fn raw_outputs(&mut self, frame: &Mat) -> Result<Vec<Vec<f32>>> {
@@ -397,14 +397,76 @@ fn drawn_face() -> Result<Mat> {
     Ok(image)
 }
 
-/// Compares a face model on the NPU with the same model on the CPU, for `scripts/test_xdna.sh`.
-pub(super) fn compare_faces(npu: Session, cpu: Session) -> Result<String> {
-    let image = drawn_face()?;
+/// The plate in `drawn_plate`.
+const DRAWN_PLATE: Box2 = Box2 {
+    x1: 230.0,
+    y1: 430.0,
+    x2: 410.0,
+    y2: 470.0,
+};
+
+/// The back of a car (640x640), simple but with a readable number plate.
+fn drawn_plate() -> Result<Mat> {
+    let color = |blue: i32, green: i32, red: i32| {
+        Scalar::new(f64::from(blue), f64::from(green), f64::from(red), 0.0)
+    };
+    let mut image = Mat::new_rows_cols_with_default(640, 640, core::CV_8UC3, color(120, 125, 120))?;
+    // Corners (the second one included) and BGR color: body, window, lights, bumper, plate with its frame.
+    let shapes = [
+        ((60, 120), (580, 560), (60, 50, 45)),
+        ((130, 140), (510, 290), (35, 30, 28)),
+        ((70, 330), (170, 390), (40, 40, 190)),
+        ((470, 330), (570, 390), (40, 40, 190)),
+        ((60, 500), (580, 560), (30, 30, 30)),
+        ((227, 427), (413, 473), (20, 20, 20)),
+        ((230, 430), (410, 470), (235, 235, 235)),
+    ];
+    for ((left, top), (right, bottom), (blue, green, red)) in shapes {
+        imgproc::rectangle(
+            &mut image,
+            Rect::new(left, top, right - left + 1, bottom - top + 1),
+            color(blue, green, red),
+            imgproc::FILLED,
+            imgproc::LINE_8,
+            0,
+        )?;
+    }
+    let (text, font, scale) = ("AB 1234", imgproc::FONT_HERSHEY_DUPLEX, 0.99);
+    let size = imgproc::get_text_size(text, font, scale, 1, &mut 0)?;
+    imgproc::put_text(
+        &mut image,
+        text,
+        core::Point::new(320 - size.width / 2, 430 + (40 + size.height) / 2),
+        font,
+        scale,
+        color(20, 20, 20),
+        1,
+        imgproc::LINE_8,
+        false,
+    )?;
+    Ok(image)
+}
+
+/// A test image for the detector and where it has to find something.
+fn drawing(kind: Kind) -> Result<(Mat, Box2)> {
+    Ok(match kind {
+        Kind::Face => (drawn_face()?, DRAWN_FACE),
+        Kind::Plate => (drawn_plate()?, DRAWN_PLATE),
+    })
+}
+
+/// Compares a model on the NPU with the same model on the CPU, for `scripts/test_xdna.sh`.
+pub(super) fn compare(kind: Kind, npu: Session, cpu: Session) -> Result<String> {
+    let (image, _) = drawing(kind)?;
     let measure = |session, name| -> Result<_> {
-        let mut detector = Onnx::from_session(session, Kind::Face, name, "")?;
-        let raw = detector.raw_outputs(&image)?;
-        let face = detector
-            .find_drawn_face()
+        let mut detector = Onnx::from_session(session, kind, name, "")?;
+        // Plates come as a list of findings that cannot be compared value by value.
+        let raw = match kind {
+            Kind::Face => detector.raw_outputs(&image)?,
+            Kind::Plate => Vec::new(),
+        };
+        let confidence = detector
+            .find_drawing()
             .map_or("not found".to_owned(), |confidence| {
                 format!("{confidence:.2}")
             });
@@ -415,10 +477,10 @@ pub(super) fn compare_faces(npu: Session, cpu: Session) -> Result<String> {
             times.push(started.elapsed().as_secs_f64() * 1000.0);
         }
         times.sort_by(f64::total_cmp);
-        Ok((raw, face, times[times.len() / 2]))
+        Ok((raw, confidence, times[times.len() / 2]))
     };
-    let (npu, npu_face, npu_ms) = measure(npu, "xdna")?;
-    let (cpu, cpu_face, cpu_ms) = measure(cpu, "cpu")?;
+    let (npu, npu_confidence, npu_ms) = measure(npu, "xdna")?;
+    let (cpu, cpu_confidence, cpu_ms) = measure(cpu, "cpu")?;
     // Average deviation of each output, relative to its largest value.
     let deviations: Vec<String> = npu
         .iter()
@@ -432,9 +494,13 @@ pub(super) fn compare_faces(npu: Session, cpu: Session) -> Result<String> {
             )
         })
         .collect();
+    let deviations = match deviations.join(" ") {
+        list if list.is_empty() => list,
+        list => format!("; deviation {list}"),
+    };
     Ok(format!(
-        "test face: NPU {npu_face}, CPU {cpu_face}; one detection: NPU {npu_ms:.1} ms, CPU {cpu_ms:.1} ms; deviation {}",
-        deviations.join(" ")
+        "test {}: NPU {npu_confidence}, CPU {cpu_confidence}; one detection: NPU {npu_ms:.1} ms, CPU {cpu_ms:.1} ms{deviations}",
+        kind.name()
     ))
 }
 
@@ -539,11 +605,15 @@ fn xdna_models(kind: Kind, accelerator: &str) -> &'static [xdna::Model] {
         file: "plate_640_xdna.onnx",
         convolutions: 186,
     }];
+    // Finds 97 % of the plates of the original model, and all that are clearly visible.
+    const PLATES_XDNA1: [xdna::Model; 1] = [xdna::Model {
+        file: "plate_640_xdna_xint8.onnx",
+        convolutions: 186,
+    }];
     match kind {
         Kind::Face if accelerator == "xdna1" => &FACES_XDNA1,
         Kind::Face => &FACES,
-        // In the format of XDNA1 the model misses a fifth of the plates.
-        Kind::Plate if accelerator == "xdna1" => &[],
+        Kind::Plate if accelerator == "xdna1" => &PLATES_XDNA1,
         Kind::Plate => &PLATES,
     }
 }
@@ -555,16 +625,18 @@ pub(super) fn load(
 ) -> Result<(Box<dyn Detector>, Vec<String>)> {
     let root = models.parent().unwrap_or(models);
     let mut warnings = Vec::new();
+    let filter = match kind {
+        Kind::Face => "faces",
+        Kind::Plate => "plates",
+    };
+    if accelerator == super::XDNA1_BUSY {
+        warnings.push(format!(
+            "xdna: XDNA1 runs only one filter at a time; {filter} are detected on the CPU"
+        ));
+    }
     if xdna::is_requested(accelerator) {
-        let filter = match kind {
-            Kind::Face => "faces",
-            Kind::Plate => "plates",
-        };
         let models_to_try = xdna_models(kind, accelerator);
         let mut reasons = Vec::new();
-        if models_to_try.is_empty() {
-            reasons.push(format!("XDNA1 cannot detect {filter} yet"));
-        }
         for model in models_to_try {
             match Onnx::xdna(model, root, kind, accelerator) {
                 Ok(detector) => return Ok((Box::new(detector), warnings)),
@@ -636,7 +708,7 @@ mod tests {
         };
         assert_eq!(files(Kind::Face, "xdna1"), ["face_yunet_xdna_xint8.onnx"]);
         assert_eq!(files(Kind::Face, "xdna2"), ["face_yunet_xdna.onnx"]);
-        assert!(files(Kind::Plate, "xdna1").is_empty());
+        assert_eq!(files(Kind::Plate, "xdna1"), ["plate_640_xdna_xint8.onnx"]);
         assert_eq!(files(Kind::Plate, "xdna2"), ["plate_640_xdna.onnx"]);
     }
 
@@ -647,7 +719,7 @@ mod tests {
             let model = Path::new("meta/webcam").join(file);
             let mut detector =
                 Onnx::new(&model, Path::new("/nonexistent"), Kind::Face, false).unwrap();
-            assert!(detector.find_drawn_face().unwrap() > 0.8);
+            assert!(detector.find_drawing().unwrap() > 0.8);
 
             // In the middle of a wide picture, where a tile border cuts the face on each side.
             let mut wide =
@@ -667,9 +739,23 @@ mod tests {
             }
 
             let session = || session(&model, Path::new("/nonexistent"), false).unwrap().0;
-            let comparison = compare_faces(session(), session()).unwrap();
+            let comparison = compare(Kind::Face, session(), session()).unwrap();
             println!("{comparison}");
             assert!(comparison.ends_with(&["0.000"; 12].join(" ")));
+        }
+    }
+
+    #[test]
+    #[ignore = "needs ONNX Runtime (ORT_DYLIB_PATH)"]
+    fn the_npu_models_find_the_drawn_plate() {
+        for file in ["plate_640_xdna.onnx", "plate_640_xdna_xint8.onnx"] {
+            let model = Path::new("meta/webcam").join(file);
+            let mut detector =
+                Onnx::new(&model, Path::new("/nonexistent"), Kind::Plate, false).unwrap();
+            let confidence = detector.find_drawing().unwrap();
+            println!("{file}: {confidence}");
+            // Well above the threshold, as the NPU rounds a little differently.
+            assert!(confidence > 0.6);
         }
     }
 }

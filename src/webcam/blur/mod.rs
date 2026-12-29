@@ -45,6 +45,10 @@ struct Config {
 
 pub(super) use xdna::{REPORT_FILE as XDNA_REPORT_FILE, test as test_xdna};
 
+/// Accelerator of a filter that finds XDNA1 taken by another one: the CPU, with a warning. Not an XDNA name, so a
+/// worker without the NPU does not load AMD's runtime.
+pub(super) const XDNA1_BUSY: &str = "busy:xdna1";
+
 /// Where AMD's own XRT packages install to; distribution packages use the system library path.
 const XRT_DIR: &str = "/opt/xilinx/xrt";
 

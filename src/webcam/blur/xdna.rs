@@ -6,6 +6,7 @@ use ort::{
     session::Session,
     value::Tensor,
 };
+use super::tracking::Kind;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -282,7 +283,7 @@ pub(super) fn session(
 }
 
 /// One attempt of `scripts/test_xdna.sh`: `xdna1|xdna2 <model> <empty cache folder> [provider option=value ...]`.
-/// The model is a face model. Prints everything the runtime logs, the placement (`RESULT`) and the comparison with the
+/// Prints everything the runtime logs, the placement (`RESULT`) and the comparison with the
 /// CPU (`CHECK`).
 pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
     let [generation, model, cache, options @ ..] = args else {
@@ -319,7 +320,11 @@ pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
         placement.summary
     );
     let cpu = Session::builder(&environment)?.commit_from_file(model)?;
-    println!("CHECK {}", super::detectors::compare_faces(session, cpu)?);
+    let is_plate = Path::new(model)
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("plate"));
+    let kind = if is_plate { Kind::Plate } else { Kind::Face };
+    println!("CHECK {}", super::detectors::compare(kind, session, cpu)?);
     Ok(())
 }
 

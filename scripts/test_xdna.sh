@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests whether the AMD NPU can run the face model of the webcam blur, with several settings of AMD's runtime.
+# Tests whether the AMD NPU can run the models of the webcam blur (faces, license plates), with several settings of AMD's runtime.
 # Changes nothing in the installation: every attempt compiles into its own temporary folder.
 #
 # Usage: test_xdna.sh [backend binary]
@@ -12,7 +12,8 @@ MODELS="${SCRIPT_DIR}/../meta/webcam"
 # AMD's packages install XRT to /opt, distributions like Arch to /usr.
 XRT=/opt/xilinx/xrt
 [[ -e "${XRT}/lib/libxrt_core.so.2" ]] || XRT=/usr
-ATTEMPT_TIMEOUT=90
+# Compiling the plate model takes longest.
+ATTEMPT_TIMEOUT=240
 
 find_backend() {
   local candidate
@@ -86,8 +87,10 @@ attempt() {
   result="$(grep '^RESULT' "${log}")"
   report "exit code ${code}, ${result:-no result}"
   report "$(grep '^CHECK' "${log}" || echo 'no comparison with the CPU')"
-  # The model has 53 convolutions; those the NPU takes disappear from the count.
-  if [[ "${result}" =~ ^RESULT\ ([0-9]+) ]] && ((BASH_REMATCH[1] < 27)) && [[ "${result}" != *"reports 0 NPU"* ]]; then
+  # The face model has 53 convolutions, the plate model 186; those the NPU takes disappear from the count.
+  local most=27
+  [[ "${model}" == plate* ]] && most=93
+  if [[ "${result}" =~ ^RESULT\ ([0-9]+) ]] && ((BASH_REMATCH[1] < most)) && [[ "${result}" != *"reports 0 NPU"* ]]; then
     best="${best:+${best}, }${name}"
   fi
   {
@@ -100,13 +103,18 @@ attempt() {
 
 xint8=face_yunet_xdna_xint8.onnx
 a16w8=face_yunet_xdna.onnx
+plate_xint8=plate_640_xdna_xint8.onnx
+plate_a16w8=plate_640_xdna.onnx
 if [[ "${generation}" == xdna1 ]]; then
   # AMD's documented X1 mode leaves everything to the CPU on XDNA1; these two older ones compile for the NPU.
   attempt backend xdna1 "${xint8}"
   attempt old-qdq xdna1 "${xint8}" -- target=X1-Benchmark
+  attempt plates xdna1 "${plate_xint8}"
+  attempt plates-old-qdq xdna1 "${plate_xint8}" -- target=X1-Benchmark
 else
   attempt backend xdna2 "${a16w8}"
   attempt x1 xdna2 "${xint8}" -- target=X1
+  attempt plates xdna2 "${plate_a16w8}"
 fi
 
 report ""

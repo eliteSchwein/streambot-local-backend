@@ -6,4 +6,5 @@
 | --- | --- | --- |
 | `face_yunet_xdna.onnx` | [YuNet 2023mar](https://huggingface.co/opencv/face_detection_yunet) (OpenCV Zoo) | MIT |
 | `face_yunet_xdna_xint8.onnx` | the same | MIT |
+| `plate_640_xdna_xint8.onnx` | `yolo-v9-t-640-license-plates-end2end` of [open-image-models](https://github.com/ankandrew/open-image-models) | MIT |
 | `plate_640_xdna.onnx` | `yolo-v9-t-640-license-plates-end2end` of [open-image-models](https://github.com/ankandrew/open-image-models) | MIT |
