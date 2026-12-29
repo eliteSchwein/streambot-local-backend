@@ -121,7 +121,15 @@ The first start compiles the models and can take minutes; the whole picture stay
 
 ## Bot2Bot
 
-Bots that are registered in the cloud under the same streamer can send each other alerts, macro triggers and events. The page "Bot2Bot" of the admin panel lists them. Nothing is accepted or forwarded until it is set there, per bot:
+Bots that are registered in the cloud under the same streamer can send each other alerts, macro triggers and events. The page "Bot2Bot" of the admin panel lists them.
+
+1. Link both bots to the cloud under the same account.
+2. In the admin panel of the bot that should react, allow what the other one may do ("Allow everything" selects all of it) and save.
+3. In the admin panel of the other bot, send a message, a macro or an event. What was sent lately can be repeated with one click.
+
+The panel only knows that something was sent. When the other bot refuses it, the reason is in the log of that bot.
+
+Nothing is accepted or forwarded until it is set, per bot:
 
 | Setting | Meaning |
 |---|---|
