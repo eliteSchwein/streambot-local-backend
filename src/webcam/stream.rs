@@ -385,8 +385,8 @@ fn command_for(camera: &Camera, options: &pipeline::Options, accelerator: &Effec
     let xdna = accelerator.face.starts_with("xdna") || accelerator.plate.starts_with("xdna");
     let library = super::blur::library_search_path(&root, xdna).map_err(|error| error.to_string())?;
     if xdna { env.push(("XLNX_ONNX_EP_REPORT_FILE".into(), super::blur::XDNA_REPORT_FILE.into())); }
-    if xdna && std::env::var_os("XILINX_XRT").is_none() && std::path::Path::new(super::blur::XRT_DIR).is_dir() {
-        env.push(("XILINX_XRT".into(), super::blur::XRT_DIR.into()));
+    if xdna && std::env::var_os("XILINX_XRT").is_none() && let Some(prefix) = super::blur::xrt_prefix() {
+        env.push(("XILINX_XRT".into(), prefix.into()));
     }
     env.push(("LD_LIBRARY_PATH".into(), library.to_string_lossy().into_owned()));
     Ok(PipelineCommand {

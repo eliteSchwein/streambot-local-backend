@@ -9,7 +9,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${HOME}/.local/share/streambot/webcam"
 XDNA="${ROOT}/xdna"
 MODELS="${SCRIPT_DIR}/../meta/webcam"
+# AMD's packages install XRT to /opt, distributions like Arch to /usr.
 XRT=/opt/xilinx/xrt
+[[ -e "${XRT}/lib/libxrt_core.so.2" ]] || XRT=/usr
 ATTEMPT_TIMEOUT=90
 
 find_backend() {
@@ -60,7 +62,7 @@ else
   report "xrt-smi not found"
 fi
 
-library="${ROOT}/lib:${XRT}/lib:${XDNA}/python/onnxruntime/capi:${XDNA}/python/voe/lib"
+library="${ROOT}/lib:/opt/xilinx/xrt/lib:${XDNA}/python/onnxruntime/capi:${XDNA}/python/voe/lib"
 best=""
 
 # attempt <name> <generation> <model> [ENVIRONMENT=value ...] [-- option=value ...]
@@ -89,7 +91,7 @@ attempt() {
   fi
   {
     grep -iE 'error|fail|unsupport|not support|fallback|fall back|fingerprint|xclbin|overlay|subgraph|exception|NPU' "${log}" \
-      | grep -vE '^RESULT|It will be overwritten|Getting runtime path' | cut -c1-300 | sort -u | head -n 40
+      | grep -vE '^RESULT|^_R|\[Verbose\]|anchor point|It will be overwritten|CACHE VERSION|EXEC VERSION' | cut -c1-300 | sort -u | head -n 40
     [[ -n "${result}" ]] || tail -n 10 "${log}" | cut -c1-300
     echo "files: $(cd "${folder}/cache" && find . -type f -printf '%f(%s) ' | head -c 1500)"
   } >> "${REPORT}"
@@ -98,14 +100,10 @@ attempt() {
 xint8=face_yunet_xdna_xint8.onnx
 a16w8=face_yunet_xdna.onnx
 if [[ "${generation}" == xdna1 ]]; then
-  # AMD's X1 mode switches these on, but its preset is made for the hardware file of XDNA2.
-  plain=(enable_txn_elf=0 is_preemptible=0 dd_use_elf_flow=0 enable_preemption=0)
-  attempt backend xdna1 "${xint8}"
-  attempt plain xdna1 "${xint8}" -- "${plain[@]}"
-  attempt plain-a16w8 xdna1 "${a16w8}" -- "${plain[@]}"
+  # AMD's documented X1 mode leaves everything to the CPU on XDNA1; these two older ones compile for the NPU.
   attempt old-qdq xdna1 "${xint8}" -- target=X1-Benchmark
-  attempt vision xdna1 "${xint8}" -- target=RyzenAI_vision_config_2 "${plain[@]}"
-  attempt overlay xdna1 "${xint8}" XLNX_TARGET_NAME=AMD_AIE2_4x4_Overlay -- "${plain[@]}"
+  attempt vision xdna1 "${xint8}" -- target=RyzenAI_vision_config_2 \
+    enable_txn_elf=0 is_preemptible=0 dd_use_elf_flow=0 enable_preemption=0
 else
   attempt backend xdna2 "${a16w8}"
   attempt x1 xdna2 "${xint8}" -- target=X1

@@ -46,7 +46,14 @@ struct Config {
 pub(super) use xdna::{REPORT_FILE as XDNA_REPORT_FILE, test as test_xdna};
 
 /// Where AMD's own XRT packages install to; distribution packages use the system library path.
-pub(super) const XRT_DIR: &str = "/opt/xilinx/xrt";
+const XRT_DIR: &str = "/opt/xilinx/xrt";
+
+/// The installation prefix for `XILINX_XRT`: AMD's packages use `/opt`, distributions like Arch `/usr`.
+pub(super) fn xrt_prefix() -> Option<&'static str> {
+    [XRT_DIR, "/usr"]
+        .into_iter()
+        .find(|prefix| Path::new(prefix).join("lib/libxrt_core.so.2").exists())
+}
 
 pub(super) fn library_search_path(root: &Path, xdna: bool) -> Result<std::ffi::OsString> {
     let mut paths = vec![root.join("lib")];
