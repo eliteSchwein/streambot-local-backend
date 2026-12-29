@@ -13,7 +13,8 @@ Bots of one streamer send each other alerts, macro triggers and events through t
 1. Cloud backend, 2. cloud frontend, 3. local backend and admin panel on every bot. Older bots ignore the new messages.
 
 ## Open
-- The sender does not learn that the other bot refused a message; that needs an answer through the cloud backend. The panel explains what to allow instead
+- Local network (`src/bot2bot/lan.rs`, 29-12-2026): tested with two bots in one process over HTTP, not yet on two PCs. No automatic discovery: the pairing code holds the addresses
+- Through the cloud the sender does not learn that the other bot refused a message; that needs an answer through the cloud backend. The panel explains what to allow instead
 - Try it with two real bots; so far only simulated bots and a mock panel were used
 - Loops with pauses over 5 seconds (timers) are not detected
 - `npm run type-check` of the cloud frontend was already broken (vue-tsc with TypeScript 7)

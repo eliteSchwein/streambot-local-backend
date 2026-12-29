@@ -1,17 +1,19 @@
-//! Bot2Bot: alerts, macro triggers and events between the bots of one streamer, relayed by the cloud
-//! (Rust only). The cloud vouches for the sender; `peers` decides what a sender may do here.
+//! Bot2Bot: alerts, macro triggers and events between bots, over the local network (`lan`) or relayed by
+//! the cloud (Rust only). The cloud or the pairing vouches for the sender; `peers` decides what a sender may do here.
 //!
 //! What a macro or an alert gets from another bot is only in `${bot2bot....}`: it cannot replace the
 //! variables of this bot, which macros may use in commands and requests. An event has its fields at the
 //! top level as well, like the same event of this bot.
+mod lan;
 mod peers;
 mod task;
 
 use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, Variables}}, cloud, config::integrations, internal::{log, runtime, state as boot}, macros::{self, js}, overlay::alerts, server::{apis::register, registry}, twitch};
-use peers::{AllRules, Peer, Rules};
+use lan::{Hooks, Identity, Node, Outcome};
+use peers::{AllRules, LanPeer, Peer, Rules};
 use serde_json::{json, Map, Value};
-use std::{sync::{LazyLock, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
-use tokio::sync::mpsc;
+use std::{sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
+use tokio::sync::{mpsc, oneshot};
 
 pub use task::register_task;
 
@@ -22,15 +24,20 @@ const MAX_HOPS: u64 = 3;
 /// What a message sets off loses its origin on the way (a macro skips the song, the player reports a new
 /// song). Whatever is sent this soon after a message counts as an answer to it.
 const ANSWER_WINDOW: Duration = Duration::from_secs(5);
+/// A message can arrive over the local network and again through the cloud when its reply was lost.
+const DUPLICATE_WINDOW: Duration = Duration::from_secs(60);
 /// The seconds an alert of another bot may ask for.
 const ALERT_SECONDS: std::ops::RangeInclusive<f64> = 1.0..=300.0;
 
 #[derive(Default)]
 struct State {
     online: Vec<Peer>,
+    lan: Vec<LanPeer>,
     rules: AllRules,
     /// When messages were run lately, with their hops.
     received: Vec<(Instant, u64)>,
+    /// The ids of these messages.
+    ids: Vec<(Instant, String)>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
@@ -40,28 +47,57 @@ fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.int
 impl State {
     fn rules(&self, id: &str) -> Rules { self.rules.iter().find(|(peer, _)| peer == id).map(|(_, rules)| rules.clone()).unwrap_or_default() }
 
-    /// Every bot the cloud listed, then the configured ones it does not know (now).
+    /// Every bot the cloud listed and every paired one, then the configured ones that are neither (now).
     fn view(&self) -> Value {
         let mut list: Vec<Value> = Vec::new();
         let mut add = |peer: &Peer, known: bool| {
             let mut entry = self.rules(&peer.id).to_value();
             entry["id"] = json!(peer.id);
             entry["name"] = json!(peer.name);
-            entry["online"] = json!(peer.online);
+            let lan = self.lan.iter().find(|lan| lan.id == peer.id);
+            entry["online"] = json!(peer.online || lan.is_some_and(|lan| lan.online));
             entry["known"] = json!(known);
+            entry["cloud"] = json!(self.online.iter().any(|listed| listed.id == peer.id));
+            entry["lan"] = lan.map_or(Value::Null, |lan| json!({"online": lan.online, "problem": lan.problem}));
             list.push(entry);
         };
         for peer in &self.online { add(peer, true); }
-        for (id, rules) in self.rules.iter().filter(|(id, _)| !self.online.iter().any(|peer| peer.id == *id)) {
+        for lan in self.lan.iter().filter(|lan| !self.is_listed(&lan.id)) { add(&Peer { id: lan.id.clone(), name: lan.name.clone(), online: lan.online }, true); }
+        for (id, rules) in self.rules.iter().filter(|(id, _)| !self.is_listed(id) && !self.lan.iter().any(|lan| lan.id == *id)) {
             add(&Peer { id: id.clone(), name: rules.name.clone(), online: false }, false);
         }
         let events: Vec<String> = crate::events::known_names().into_iter().filter(|name| peers::is_forwardable(name)).collect();
         json!({"peers": list, "events": events})
     }
 
-    /// The id of a bot given by id or, as in hand-written macros, by name.
+    /// Whether the cloud lists a bot.
+    fn is_listed(&self, id: &str) -> bool { self.online.iter().any(|peer| peer.id == id) }
+
+    fn name(&self, id: &str) -> Option<String> {
+        self.online.iter().find(|peer| peer.id == id).map(|peer| peer.name.clone()).or_else(|| self.lan.iter().find(|lan| lan.id == id).map(|lan| lan.name.clone()))
+    }
+
+    /// The id of a bot given by id or, as in hand-written macros, by name. Macros made before a paired bot
+    /// was registered in the cloud have its `lan_id`.
     fn resolve(&self, bot: &str) -> Option<String> {
-        self.online.iter().find(|peer| peer.id == bot).or_else(|| self.online.iter().find(|peer| peer.name == bot)).map(|peer| peer.id.clone())
+        if self.name(bot).is_some() { return Some(bot.to_owned()); }
+        self.lan.iter().find(|lan| lan.lan_id == bot).map(|lan| lan.id.clone())
+            .or_else(|| self.online.iter().find(|peer| peer.name == bot).map(|peer| peer.id.clone()))
+            .or_else(|| self.lan.iter().find(|lan| lan.name == bot).map(|lan| lan.id.clone()))
+    }
+
+    /// Which way a message takes: the paired bots to send it to directly, and who gets it from the cloud.
+    fn route(&self, to: &Target) -> (Vec<LanPeer>, Option<Target>) {
+        let Some(ids) = to else {
+            let direct: Vec<LanPeer> = self.lan.iter().filter(|lan| lan.online).cloned().collect();
+            if direct.is_empty() { return (direct, Some(None)); }
+            let rest: Vec<String> = self.online.iter().filter(|peer| peer.online && !direct.iter().any(|lan| lan.id == peer.id)).map(|peer| peer.id.clone()).collect();
+            return (direct, (!rest.is_empty()).then_some(Some(rest)));
+        };
+        // One that is offline is tried directly when the cloud does not know it either.
+        let direct: Vec<LanPeer> = self.lan.iter().filter(|lan| ids.contains(&lan.id) && (lan.online || !self.is_listed(&lan.id))).cloned().collect();
+        let rest: Vec<String> = ids.iter().filter(|id| !direct.iter().any(|lan| lan.id == **id)).cloned().collect();
+        (direct, (!rest.is_empty()).then_some(Some(rest)))
     }
 }
 
@@ -72,11 +108,59 @@ static RULES_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 fn notify(state: &State) { registry::notify("notify_bot2bot_update", state.view()); }
 
 pub async fn init() {
-    let _change = RULES_CHANGE.lock().await;
-    let rules = peers::parse_all(&integrations::section("bot2bot").await);
+    let section = {
+        let _change = RULES_CHANGE.lock().await;
+        let section = integrations::section("bot2bot").await;
+        let mut state = state();
+        state.rules = peers::parse_all(&section);
+        notify(&state);
+        section
+    };
+    NODE.load(&section["lan"]);
+}
+
+// --- local network ---------------------------------------------------------------------------------
+
+static NODE: LazyLock<Arc<Node>> = LazyLock::new(|| Node::new(Hooks {
+    identity: Box::new(|| Box::pin(async {
+        let cloud = integrations::section("cloud").await;
+        let text = |key: &str| cloud[key].as_str().unwrap_or_default().to_owned();
+        let name = Some(text("name")).filter(|name| !name.is_empty()).unwrap_or_else(cloud::hostname);
+        Identity { name, cloud_id: text("instance_id"), port: crate::config::get().server.restport }
+    })),
+    save: Box::new(|lan| Box::pin(async move {
+        integrations::update(|document| {
+            let section = document.entry("bot2bot").or_insert_with(|| json!({}));
+            if !section.is_object() { *section = json!({}); }
+            section["lan"] = lan;
+            true
+        }).await.map(|_| ())
+    })),
+    changed: Box::new(set_lan),
+    receive: Box::new(|message| Box::pin(async move {
+        let (done, result) = oneshot::channel();
+        queue(message, Some(done));
+        result.await.unwrap_or_else(|_| Err("the bot is stopping".into()))
+    })),
+}));
+
+pub fn routes() -> axum::Router { NODE.routes() }
+
+/// Takes over the paired bots. The rules of one that got an id from the cloud move there.
+fn set_lan(list: Vec<LanPeer>) {
     let mut state = state();
-    state.rules = rules;
+    let renamed: Vec<(String, String)> = state.lan.iter()
+        .filter_map(|old| list.iter().find(|new| new.lan_id == old.lan_id && new.id != old.id).map(|new| (old.id.clone(), new.id.clone()))).collect();
+    state.lan = list;
     notify(&state);
+    drop(state);
+    if renamed.is_empty() { return; }
+    runtime::spawn(async move {
+        let moved = store(|peers| for (old, new) in renamed {
+            if let Some(rules) = peers.remove(&old) { peers.entry(new).or_insert(rules); }
+        }).await;
+        if let Err(error) = moved { log::warn(&format!("bot2bot rules not moved to the cloud id of the bot: {error}")); }
+    });
 }
 
 // --- cloud messages --------------------------------------------------------------------------------
@@ -102,25 +186,35 @@ pub fn handle_result(message: &Value) {
 }
 
 /// `bot2bot_message`: one worker takes the messages in the order they arrived.
-pub fn queue_message(message: Value) {
-    static QUEUE: OnceLock<mpsc::UnboundedSender<Value>> = OnceLock::new();
+pub fn queue_message(message: Value) { queue(message, None); }
+
+type Done = oneshot::Sender<Result<(), String>>;
+
+/// `done` gets the result.
+fn queue(message: Value, done: Option<Done>) {
+    static QUEUE: OnceLock<mpsc::UnboundedSender<(Value, Option<Done>)>> = OnceLock::new();
     let queue = QUEUE.get_or_init(|| {
-        let (queue, mut messages) = mpsc::unbounded_channel();
-        runtime::spawn(async move { while let Some(message) = messages.recv().await { handle_message(message).await; } });
+        let (queue, mut messages) = mpsc::unbounded_channel::<(Value, Option<Done>)>();
+        runtime::spawn(async move { while let Some((message, done)) = messages.recv().await {
+            let result = handle_message(message).await;
+            if let Some(done) = done { let _ = done.send(result); }
+        } });
         queue
     });
-    let _ = queue.send(message);
+    let _ = queue.send((message, done));
 }
 
 /// Runs what another bot sent when its rules allow it.
-async fn handle_message(message: Value) {
-    if !boot::is_ready() { log::warn("bot2bot message ignored while the backend is starting"); return; }
+async fn handle_message(message: Value) -> Result<(), String> {
+    if !boot::is_ready() { log::warn("bot2bot message ignored while the backend is starting"); return Err("the bot is still starting".into()); }
     let from = js::to_string(&message["from"]["name"]);
     let kind = js::to_string(&message["kind"]);
-    match receive(&message).await {
+    let result = receive(&message).await;
+    match &result {
         Ok(()) => log::regular(&format!("bot2bot {kind} from {from}")),
         Err(reason) => log::warn(&format!("bot2bot {kind} from {from} ignored: {reason}")),
     }
+    result
 }
 
 /// `Err` says why the message is not run.
@@ -132,6 +226,12 @@ async fn receive(message: &Value) -> Result<(), String> {
     {
         let mut state = state();
         if let Some(reason) = state.rules(id).refusal(kind, payload) { return Err(reason); }
+        let message_id = message["id"].as_str().unwrap_or_default();
+        state.ids.retain(|(at, _)| at.elapsed() < DUPLICATE_WINDOW);
+        if !message_id.is_empty() {
+            if state.ids.iter().any(|(_, seen)| seen == message_id) { return Err("it arrived already".into()); }
+            state.ids.push((Instant::now(), message_id.to_owned()));
+        }
         state.received.push((Instant::now(), hops));
     }
 
@@ -251,11 +351,51 @@ fn event_payload(name: &str, mut variables: Map<String, Value>) -> Value {
     payload
 }
 
-fn send(kind: &str, name: &str, payload: Value, to: Target, hops: u64) -> Result<String, String> {
+/// A message on its way. The bots of the local network answer, the cloud only passes it on.
+#[derive(Debug)]
+struct Sent { id: String, answers: Vec<oneshot::Receiver<Value>>, cloud: bool }
+
+fn send(kind: &str, name: &str, payload: Value, to: Target, hops: u64) -> Result<Sent, String> {
     if hops >= MAX_HOPS { return Err("passed on too often, the bots trigger each other".into()); }
     let id = uuid::Uuid::new_v4().to_string();
-    let message = json!({"type": "bot2bot_send", "id": id, "to": to, "kind": kind, "name": name, "hops": hops, "payload": payload});
-    if cloud::send_raw(message) { Ok(id) } else { Err("the cloud is not connected".into()) }
+    let message = json!({"type": "bot2bot_send", "id": id, "to": Value::Null, "kind": kind, "name": name, "hops": hops, "payload": payload});
+    let through_cloud = |to: Target| { let mut message = message.clone(); message["to"] = json!(to); cloud::send_raw(message) };
+    let (direct, rest) = state().route(&to);
+    let cloud = match rest {
+        None => false,
+        Some(rest) if through_cloud(rest.clone()) => true,
+        Some(_) if direct.is_empty() => return Err("no other bot is reachable: the cloud is not connected".into()),
+        Some(_) => { log::warn("bot2bot message not sent to the bots of the cloud: it is not connected"); false }
+    };
+    let answers = direct.into_iter().map(|peer| {
+        let (answer, receiver) = oneshot::channel();
+        // Queued here, not in the task: that keeps the order of the messages.
+        let outcome = NODE.send(&peer.lan_id, message.clone());
+        let message = message.clone();
+        runtime::spawn(async move { let _ = answer.send(finish_direct(peer, message, outcome).await); });
+        receiver
+    }).collect();
+    Ok(Sent { id, answers, cloud })
+}
+
+/// Waits for the answer of a paired bot; the cloud is the second way to reach it.
+async fn finish_direct(peer: LanPeer, mut message: Value, outcome: oneshot::Receiver<Outcome>) -> Value {
+    let LanPeer { id, name, .. } = peer;
+    let result = |via: &str, accepted: Value, error: Value| json!({"id": id, "name": name, "via": via, "accepted": accepted, "error": error});
+    match outcome.await.unwrap_or_else(|_| Outcome::Unreachable("not paired any more".into())) {
+        Outcome::Accepted => result("lan", json!(true), Value::Null),
+        Outcome::Refused(reason) => {
+            log::warn(&format!("bot2bot message refused by {name}: {reason}"));
+            result("lan", json!(false), json!(reason))
+        }
+        Outcome::Unreachable(reason) => {
+            message["to"] = json!([id]);
+            let listed = state().is_listed(&id);
+            if listed && cloud::send_raw(message) { return result("cloud", Value::Null, Value::Null); }
+            log::warn(&format!("bot2bot message not delivered, {name} {reason}"));
+            result("lan", json!(false), json!(reason))
+        }
+    }
 }
 
 /// One more than the message that started this run or that arrived just before, 0 without one.
@@ -273,7 +413,10 @@ pub fn forward_event(name: &str, variables: &Map<String, Value>) {
     if variables.contains_key(ORIGIN) || variables.get("simulation") == Some(&json!(true)) { return; }
     let to: Vec<String> = {
         let state = state();
-        state.online.iter().filter(|peer| peer.online && state.rules(&peer.id).forward_events.iter().any(|event| event == name)).map(|peer| peer.id.clone()).collect()
+        let mut online: Vec<&String> = state.online.iter().filter(|peer| peer.online).map(|peer| &peer.id).chain(state.lan.iter().filter(|lan| lan.online).map(|lan| &lan.id)).collect();
+        online.sort();
+        online.dedup();
+        online.into_iter().filter(|id| state.rules(id).forward_events.iter().any(|event| event == name)).cloned().collect()
     };
     if to.is_empty() { return; }
     if let Err(error) = send("event", name, event_payload(name, variables.clone()), Some(to), next_hops(None)) { log::warn(&format!("event {name} not sent to other bots: {error}")); }
@@ -286,8 +429,7 @@ async fn save_peer(data: &Value) -> Result<Value, String> {
     let mut rules = Rules::from_value(data);
     rules.name = {
         let state = state();
-        let listed = state.online.iter().find(|peer| peer.id == id).map(|peer| peer.name.clone());
-        listed.or_else(|| state.rules.iter().find(|(peer, _)| *peer == id).map(|(_, rules)| rules.name.clone())).ok_or("unknown bot")?
+        state.name(&id).or_else(|| state.rules.iter().find(|(peer, _)| *peer == id).map(|(_, rules)| rules.name.clone())).ok_or("unknown bot")?
     };
     store(|peers| { peers.insert(id, rules.to_value()); }).await
 }
@@ -301,10 +443,34 @@ async fn store(edit: impl FnOnce(&mut Map<String, Value>)) -> Result<Value, Stri
     Ok(state.view())
 }
 
-fn send_from_api(data: &Value) -> Result<Value, String> {
+/// `answers` has what each bot of the local network did with it, `cloud` whether others get it from the cloud.
+async fn send_from_api(data: &Value) -> Result<Value, String> {
     let kind = data["kind"].as_str().unwrap_or_default();
     let (name, payload) = build(kind, data)?;
-    Ok(json!({"id": send(kind, &name, payload, target(&data["to"])?, 0)?}))
+    let sent = send(kind, &name, payload, target(&data["to"])?, 0)?;
+    let answers: Vec<Value> = futures_util::future::join_all(sent.answers).await.into_iter().flatten().collect();
+    Ok(json!({"id": sent.id, "answers": answers, "cloud": sent.cloud}))
+}
+
+async fn show_code() -> Result<Value, String> {
+    let addresses = crate::yolobox::network::interfaces().into_iter().map(|(address, _)| address).collect();
+    let code = NODE.show_code(addresses).await.map_err(|error| format!("{error:#}"))?;
+    Ok(json!({"code": code, "expires_in": lan::CODE_VALID.as_secs()}))
+}
+
+async fn join(data: &Value) -> Result<Value, String> {
+    let code = data["code"].as_str().filter(|code| !code.trim().is_empty()).ok_or("code is required")?;
+    let name = NODE.join(code).await.map_err(|error| format!("{error:#}"))?;
+    Ok(json!({"name": name}))
+}
+
+/// Ends a pairing. The rules stay when the cloud still lists the bot.
+async fn unpair(data: &Value) -> Result<Value, String> {
+    let id = data["id"].as_str().filter(|id| !id.is_empty()).ok_or("id is required")?;
+    if !NODE.unpair(id).await.map_err(|error| format!("{error:#}"))? { return Err("this bot is not paired".into()); }
+    let listed = state().is_listed(id);
+    if listed { return Ok(state().view()); }
+    store(|peers| { peers.remove(id); }).await
 }
 
 pub fn register_apis() -> Result<(), String> {
@@ -314,7 +480,10 @@ pub fn register_apis() -> Result<(), String> {
         let Some(id) = data["id"].as_str().map(str::to_owned) else { return api_error("id is required") };
         store(|peers| { peers.remove(&id); }).await.unwrap_or_else(api_error)
     }))?;
-    register(FnApi::post("bot2bot/send", "bot2bot_send", |data| async move { send_from_api(&data).unwrap_or_else(api_error) }))
+    register(FnApi::post("bot2bot/send", "bot2bot_send", |data| async move { send_from_api(&data).await.unwrap_or_else(api_error) }))?;
+    register(FnApi::post("bot2bot/lan/code", "bot2bot_lan_code", |_| async { show_code().await.unwrap_or_else(api_error) }))?;
+    register(FnApi::post("bot2bot/lan/join", "bot2bot_lan_join", |data| async move { join(&data).await.unwrap_or_else(api_error) }))?;
+    register(FnApi::post("bot2bot/lan/unpair", "bot2bot_lan_unpair", |data| async move { unpair(&data).await.unwrap_or_else(api_error) }))
 }
 
 /// The state is global: the tests that use it run one after the other.

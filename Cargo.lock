@@ -2681,6 +2681,7 @@ dependencies = [
  "deadpool-postgres",
  "futures-util",
  "grass",
+ "hmac",
  "libc",
  "libloading",
  "notify",

@@ -121,13 +121,22 @@ The first start compiles the models and can take minutes; the whole picture stay
 
 ## Bot2Bot
 
-Bots that are registered in the cloud under the same streamer can send each other alerts, macro triggers and events. The page "Bot2Bot" of the admin panel lists them.
+Bots on the same network, or registered in the cloud under the same streamer, can send each other alerts, macro triggers and events. The page "Bot2Bot" of the admin panel lists them.
 
-1. Link both bots to the cloud under the same account.
+1. Connect the bots: on the same network with a pairing code ("Connect a bot on your network": create it on one bot, enter it on the other), or link both to the cloud under the same account.
 2. In the admin panel of the bot that should react, allow what the other one may do ("Allow everything" selects all of it) and save.
 3. In the admin panel of the other bot, send a message, a macro or an event. What was sent lately can be repeated with one click.
 
-The panel only knows that something was sent. When the other bot refuses it, the reason is in the log of that bot.
+On the local network the panel shows whether the other bot accepted it, or why not. Through the cloud it only knows that something was sent; the reason for a refusal is in the log of the other bot.
+
+Local network:
+
+- Bots talk directly over the REST port (`POST /bot2bot/lan`, 8105 by default), which has to be reachable in both directions. Only IPv4 addresses of private networks and VPNs such as Tailscale (100.64.0.0/10) are accepted.
+- A pairing code works for one bot and 10 minutes. It holds the addresses of the bot and a random key, so whoever has it can pair: do not show it on stream.
+- Every request and reply is signed (HMAC-SHA256) and cannot be repeated by others, but not encrypted: others on the network could read the messages.
+- The bots check every 10 seconds whether the other one is there. When one gets a new address, it tells the other. When both change at the same time, pair them again.
+- A bot that is paired and in the cloud is listed once. Messages go over the local network first and through the cloud when that fails; one that arrives twice runs once.
+- The pairings with their keys are in `integrations.json` (`bot2bot.lan`).
 
 Nothing is accepted or forwarded until it is set, per bot:
 
@@ -152,8 +161,8 @@ Macros send with the channel `bot2bot`. `to` is `all`, a bot (id or name) or a l
 - Chat messages, announcements, new chatters, currency rewards, Ko-fi (the cloud sends it to every bot itself) and system events are never forwarded, and neither are simulated events or an event another bot sent.
 - Bots that trigger each other stop after 3 messages. What a bot sends within 5 seconds after a message counts as an answer to it, so in a busy exchange an independent message can be dropped too (it is logged). A loop with longer pauses, for example over a timer, is not detected.
 - A message-only alert is shown for 1 to 300 seconds. Shield Mode stops events of other bots, but not their macros and alerts.
-- The cloud allows 60 messages per 10 seconds and bot, 32 KiB each. Messages to a bot that is offline or still starting are lost.
-- APIs: `bot2bot_get`, `bot2bot_peer_save` (`id` and the settings above), `bot2bot_peer_remove` (`id`), `bot2bot_send` (`kind` and the `data` of the macro task). None of them is available through the cloud. The rules are stored in `integrations.json`.
+- 60 messages per 10 seconds and bot are allowed, 32 KiB each. Messages to a bot that is offline or still starting are lost.
+- APIs: `bot2bot_get`, `bot2bot_peer_save` (`id` and the settings above), `bot2bot_peer_remove` (`id`), `bot2bot_send` (`kind` and the `data` of the macro task), `bot2bot_lan_code`, `bot2bot_lan_join` (`code`), `bot2bot_lan_unpair` (`id`). None of them is available through the cloud. The rules are stored in `integrations.json`.
 
 ## Interaction log
 

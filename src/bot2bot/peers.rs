@@ -16,6 +16,18 @@ pub fn is_forwardable(event: &str) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peer { pub id: String, pub name: String, pub online: bool }
 
+/// A bot paired on the local network.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanPeer {
+    pub lan_id: String,
+    /// The id of its rules: the one of the cloud when it is registered there too.
+    pub id: String,
+    pub name: String,
+    pub online: bool,
+    /// Why it is not online.
+    pub problem: String,
+}
+
 /// Nothing is allowed or forwarded until it is configured.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rules {
@@ -80,9 +92,10 @@ pub fn parse_all(section: &Value) -> AllRules {
 pub async fn change(edit: impl FnOnce(&mut Map<String, Value>)) -> anyhow::Result<AllRules> {
     let document = integrations::update(|document| {
         let section = document.entry("bot2bot").or_insert_with(|| json!({}));
+        if !section.is_object() { *section = json!({}); }
         let mut peers = section["peers"].as_object().cloned().unwrap_or_default();
         edit(&mut peers);
-        *section = json!({"peers": peers});
+        section["peers"] = json!(peers);
         true
     }).await?;
     Ok(parse_all(&document["bot2bot"]))

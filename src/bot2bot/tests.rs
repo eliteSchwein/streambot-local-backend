@@ -17,6 +17,7 @@ fn setup(rules: Value) {
     macros::register_task(RecordTask);
     RUNS.lock().unwrap().clear();
     state().received.clear();
+    state().ids.clear();
     set_peers(&json!([{"instance_id": "id-b", "name": "Bot B", "online": true}, {"instance_id": "id-c", "name": "Bot C", "online": false}, {"name": "no id"}]));
     state().rules = vec![("id-b".into(), Rules::from_value(&rules))];
 }
@@ -26,6 +27,8 @@ fn cleanup() {
     let mut state = state();
     state.rules.clear();
     state.received.clear();
+    state.ids.clear();
+    state.lan.clear();
 }
 
 fn add_macro(name: &str, extra: Value) {
@@ -34,7 +37,7 @@ fn add_macro(name: &str, extra: Value) {
     macros::store::insert(name.into(), config);
 }
 
-fn message(kind: &str, payload: Value) -> Value { json!({"type": "bot2bot_message", "id": "1", "from": {"instance_id": "id-b", "name": "Bot B"}, "kind": kind, "hops": 0, "payload": payload}) }
+fn message(kind: &str, payload: Value) -> Value { json!({"type": "bot2bot_message", "id": uuid::Uuid::new_v4().to_string(), "from": {"instance_id": "id-b", "name": "Bot B"}, "kind": kind, "hops": 0, "payload": payload}) }
 
 async fn runs(count: usize) -> Vec<Value> {
     for _ in 0..100 {
@@ -183,6 +186,70 @@ async fn rules_are_saved_and_outlive_the_cloud_connection() {
 
     let view = store(|peers| { peers.remove("id-b"); }).await.unwrap();
     assert_eq!(view["peers"], json!([]));
+    *TEST_PATH.lock().unwrap() = None;
+    std::fs::remove_file(&path).unwrap();
+    cleanup();
+}
+
+fn lan_peer(lan_id: &str, id: &str, online: bool) -> LanPeer { LanPeer { lan_id: lan_id.into(), id: id.into(), name: format!("Lan {lan_id}"), online, problem: String::new() } }
+
+#[test]
+fn the_local_network_comes_first_and_the_cloud_gets_the_rest() {
+    let _serial = TEST_SERIAL.blocking_lock();
+    setup(json!({}));
+    let ways = |to: Target| { let (direct, cloud) = state().route(&to); (direct.into_iter().map(|peer| peer.lan_id).collect::<Vec<_>>(), cloud) };
+    assert_eq!(ways(None), (vec![], Some(None)));
+
+    // id-b is paired as well, l2 is not in the cloud, l3 is offline.
+    state().lan = vec![lan_peer("l1", "id-b", true), lan_peer("l2", "l2", true), lan_peer("l3", "l3", false)];
+    assert_eq!(ways(None), (vec!["l1".into(), "l2".into()], None));
+    assert_eq!(ways(Some(vec!["id-b".into(), "id-c".into(), "l3".into()])), (vec!["l1".into(), "l3".into()], Some(Some(vec!["id-c".into()]))));
+    // Paired but offline there: the cloud knows it.
+    state().lan[0].online = false;
+    assert_eq!(ways(Some(vec!["id-b".into()])), (vec![], Some(Some(vec!["id-b".into()]))));
+    assert_eq!(ways(None), (vec!["l2".into()], Some(Some(vec!["id-b".into()]))));
+    for (bot, id) in [("l1", "id-b"), ("Lan l2", "l2"), ("Bot B", "id-b")] { assert_eq!(target(&json!(bot)), Ok(Some(vec![id.into()])), "{bot}"); }
+
+    let view = state().view();
+    let listed: Vec<Value> = view["peers"].as_array().unwrap().iter().map(|peer| json!([peer["id"], peer["online"], peer["known"], peer["cloud"], peer["lan"]["online"]])).collect();
+    assert_eq!(json!(listed), json!([["id-b", true, true, true, false], ["id-c", false, true, true, null], ["l2", true, true, false, true], ["l3", false, true, false, false]]));
+    cleanup();
+}
+
+#[tokio::test]
+async fn a_message_that_arrives_twice_runs_once() {
+    let _serial = TEST_SERIAL.lock().await;
+    setup(json!({"allowed_macros": ["b2b_twice"]}));
+    add_macro("b2b_twice", json!({}));
+    let first = message("macro", json!({"macro": "b2b_twice"}));
+    receive(&first).await.unwrap();
+    assert!(receive(&first).await.unwrap_err().contains("already"));
+    receive(&message("macro", json!({"macro": "b2b_twice"}))).await.unwrap();
+    runs(2).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(RUNS.lock().unwrap().len(), 2);
+    cleanup();
+}
+
+#[tokio::test]
+async fn the_rules_follow_a_bot_into_the_cloud_and_keep_the_pairings() {
+    let _serial = TEST_SERIAL.lock().await;
+    let _integrations = INTEGRATIONS_SERIAL.lock().await;
+    let path = std::env::temp_dir().join(format!("streambot-bot2bot-{}.json", uuid::Uuid::new_v4()));
+    std::fs::write(&path, json!({"bot2bot": {"lan": {"id": "me", "bots": []}}}).to_string()).unwrap();
+    *TEST_PATH.lock().unwrap() = Some(path.clone());
+    setup(json!({}));
+    set_lan(vec![lan_peer("l1", "l1", true)]);
+    save_peer(&json!({"id": "l1", "allow_alerts": true})).await.unwrap();
+    set_lan(vec![lan_peer("l1", "cloud-1", true)]);
+    for _ in 0..100 {
+        if state().rules("cloud-1").allow_alerts { break; }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(state().rules("cloud-1").allow_alerts && !state().rules("l1").allow_alerts);
+    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(stored["bot2bot"]["lan"]["id"], "me");
+    assert!(stored["bot2bot"]["peers"].get("l1").is_none());
     *TEST_PATH.lock().unwrap() = None;
     std::fs::remove_file(&path).unwrap();
     cleanup();

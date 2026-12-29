@@ -27,9 +27,8 @@ fn is_ignored(name: &str) -> bool {
     ["lo", "vmnet", "docker"].iter().any(|prefix| name.strip_prefix(prefix).is_some_and(|rest| rest.chars().all(|ch| ch.is_ascii_digit())))
 }
 
-/// The scan ranges of the up, non-internal IPv4 interfaces.
-#[cfg(not(test))]
-pub fn ranges() -> Vec<Range> {
+/// Address and netmask of the up, non-internal IPv4 interfaces.
+pub fn interfaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
     let mut found = Vec::new();
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs fills a linked list that is read only until freeifaddrs.
@@ -45,12 +44,16 @@ pub fn ranges() -> Vec<Range> {
             if i32::from((*interface.ifa_addr).sa_family) != libc::AF_INET { continue; }
             if is_ignored(&std::ffi::CStr::from_ptr(interface.ifa_name).to_string_lossy()) { continue; }
             let ipv4 = |address: *const libc::sockaddr| Ipv4Addr::from(u32::from_be((*(address as *const libc::sockaddr_in)).sin_addr.s_addr));
-            if let Some(range) = range(ipv4(interface.ifa_addr), ipv4(interface.ifa_netmask)) { found.push(range); }
+            found.push((ipv4(interface.ifa_addr), ipv4(interface.ifa_netmask)));
         }
         libc::freeifaddrs(list);
     }
     found
 }
+
+/// The scan ranges of the interfaces.
+#[cfg(not(test))]
+pub fn ranges() -> Vec<Range> { interfaces().into_iter().filter_map(|(address, netmask)| range(address, netmask)).collect() }
 
 /// The tests never sweep the real network: they only probe the hosts they hand in.
 #[cfg(test)]

@@ -194,12 +194,13 @@ pub async fn run(config: ServerConfig) -> std::io::Result<()> {
         .merge(crate::twitch::clip_media::routes())
         .merge(crate::media::routes())
         .merge(crate::music::api::routes())
+        .merge(crate::bot2bot::routes())
         .merge(static_router())
         .layer(cors);
     let addr = SocketAddr::from(([0,0,0,0], config.restport));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     log::success(&format!("REST/static server listening on http://{addr}"));
-    axum::serve(listener, app).await
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await
 }
 
 #[cfg(test)]
@@ -236,5 +237,22 @@ mod tests {
         assert_eq!(get("/pic.txt").await.unwrap().text().await.unwrap(), "asset");
         assert_eq!(get("/nothing").await.unwrap().status(), 404);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Needs the address of the sender, which only the real server hands over.
+    #[tokio::test]
+    async fn the_server_refuses_bots_that_are_not_paired() {
+        if crate::config::try_get().is_none() { crate::config::set_global(crate::config::Config::default()); }
+        let port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+        let server = tokio::spawn(run(ServerConfig { restport: port, wsport: 0, mcpport: 0 }));
+        let client = reqwest::Client::new();
+        let envelope = json!({"from": "stranger", "to": "me", "body": "{}", "mac": "AAAA"});
+        let mut status = None;
+        for _ in 0..200 {
+            if let Ok(response) = client.post(format!("http://127.0.0.1:{port}/bot2bot/lan")).json(&envelope).send().await { status = Some(response.status().as_u16()); break; }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(status, Some(401));
+        server.abort();
     }
 }

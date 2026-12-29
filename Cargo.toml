@@ -33,6 +33,7 @@ grass = "0.13"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 unicode-normalization = "0.1"
 sha2 = "0.11.3"
+hmac = "0.13"
 base64 = "0.23.1"
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-chrono-0_4"] }
 deadpool-postgres = "0.15"
