@@ -25,9 +25,15 @@ LIBEDGETPU_RELEASE_API="https://api.github.com/repos/feranick/libedgetpu/release
 # AMD's Ryzen AI runtime. Only its shared libraries are used, so the Python version does not matter.
 XDNA_VERSION="1.9.0"
 XDNA_WHEELS_URL="https://pypi.amd.com/acas/ryzenai/${XDNA_VERSION}/linux/simple"
-XDNA_ORT_WHEEL="onnxruntime-vitisai/onnxruntime_vitisai-1.30.0-py3-none-linux_x86_64.whl#sha256=e70d555e840d22cd1ccbc212a7d7aeffb7a8ac12d44a4d853b8699ab58e975d1"
-XDNA_VOE_WHEEL="voe/voe-1.9.0-py3-none-linux_x86_64.whl#sha256=916738e70d8c31eed2846f69432b7628261d6c1ddf125bedc05b5e941eb9cae7"
+XDNA_ORT_WHEEL="onnxruntime-vitisai/onnxruntime_vitisai-1.30.0-py3-none-linux_x86_64.whl"
+XDNA_ORT_SHA256="e70d555e840d22cd1ccbc212a7d7aeffb7a8ac12d44a4d853b8699ab58e975d1"
+XDNA_ORT_SIZE=274275685
+XDNA_VOE_WHEEL="voe/voe-1.9.0-py3-none-linux_x86_64.whl"
+XDNA_VOE_SHA256="916738e70d8c31eed2846f69432b7628261d6c1ddf125bedc05b5e941eb9cae7"
+XDNA_VOE_SIZE=2801068646
 XDNA_ARCHIVE_URL="https://download.amd.com/opendownload/RyzenAI/${XDNA_VERSION}/ryzen_ai-${XDNA_VERSION}.tgz"
+# The Phoenix binary is only in this 13 GB archive, about 1.49 GB from its start.
+XDNA_ARCHIVE_PART=1500000000
 XDNA_PHOENIX_SHA256="d3b5e845b05f91beb90555b6f50ca542e05f69379f3fd9ab15246ad344c469fe"
 XDNA_LICENSE_URL="https://ryzenai.docs.amd.com/en/latest/licenses.html"
 LIBRKNNRT_URL="https://github.com/airockchip/rknn-toolkit2/raw/master/rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so"
@@ -408,28 +414,65 @@ has_xrt_driver() {
     has_system_library libxrt_driver_xdna.so || compgen -G "/opt/xilinx/xrt/lib/libxrt_driver_xdna.so*" >/dev/null
 }
 
-# The Phoenix binary is only in AMD's 13 GB archive. It comes after about 1.5 GB, the download stops there.
-download_phoenix_xclbin() {
-    local target="${XDNA_DIR}/phoenix-4x4.xclbin"
-    [[ -s "${target}" ]] && return
-    echo "Downloading the XDNA1 binary (about 1.5 GB are read)..."
-    # curl fails with a write error once tar has the file, so only the checksum counts.
-    (
-        set +o pipefail
-        curl --fail --location --silent "${XDNA_ARCHIVE_URL}" \
-            | tar --occurrence=1 -xzO -f - "./voe-4.0-linux_x86_64.tar.gz" \
-            | tar -xzO -f - voe-4.0-linux_x86_64/xclbins/phoenix/4x4.xclbin > "${target}.part"
-    ) || true
-    if ! sha256sum --check --status <<<"${XDNA_PHOENIX_SHA256}  ${target}.part"; then
-        rm -f "${target}.part"
-        echo "The XDNA1 binary could not be downloaded." >&2
+# Bytes of the finished and of all NPU downloads.
+XDNA_DONE=0
+XDNA_TOTAL=0
+
+# Downloads with `Progress: <bytes> <all bytes>` lines, which the backend shows as a progress bar.
+# Further arguments go to curl.
+download_xdna() {
+    local url="$1" target="$2" size="$3" pid current
+    shift 3
+    curl --fail --location --retry 3 --silent --show-error --output "${target}" "$@" "${url}" &
+    pid=$!
+    while kill -0 "${pid}" 2>/dev/null; do
+        current="$(stat -c %s "${target}" 2>/dev/null || echo 0)"
+        echo "Progress: $((XDNA_DONE + current)) ${XDNA_TOTAL}"
+        sleep 1
+    done
+    wait "${pid}" || return 1
+    XDNA_DONE=$((XDNA_DONE + size))
+    echo "Progress: ${XDNA_DONE} ${XDNA_TOTAL}"
+}
+
+verify_xdna() {
+    if ! sha256sum --check --status <<<"$1  $2"; then
+        echo "The download of $(basename "$2") is damaged, try again." >&2
         return 1
     fi
-    mv "${target}.part" "${target}"
+}
+
+# Unpacks the runtime from the two wheels in $1.
+unpack_xdna_runtime() {
+    local downloads="$1"
+    rm -rf "${XDNA_DIR}/python" "${XDNA_DIR}/cache"
+    # /tmp is often too small for the wheels.
+    TMPDIR="${downloads}" "${VENV}/bin/pip" install --quiet --no-deps --no-cache-dir --target "${XDNA_DIR}/python" \
+        "${downloads}/${XDNA_ORT_WHEEL##*/}" "${downloads}/${XDNA_VOE_WHEEL##*/}" || return 1
+    # The system's XRT matches its driver plugin, the bundled copy may not.
+    rm -f "${XDNA_DIR}"/python/voe/lib/libxrt_coreutil.so*
+    # Arch and others only have the wide character build, which covers what AMD's library uses.
+    if ! has_system_library libncurses.so.6 && has_system_library libncursesw.so.6; then
+        ln -s "$(ldconfig -p | awk '$1 == "libncursesw.so.6" && !path { path = $NF } END { print path }')" \
+            "${XDNA_DIR}/python/voe/lib/libncurses.so.6" || return 1
+    fi
+    echo "${XDNA_VERSION}" > "${XDNA_DIR}/unpacked"
+}
+
+unpack_phoenix_xclbin() {
+    local archive="$1" part="${XDNA_DIR}/phoenix-4x4.xclbin.part"
+    # The archive is cut off, so tar may complain: only the checksum counts.
+    (
+        set +o pipefail
+        tar --occurrence=1 -xzO -f "${archive}" "./voe-4.0-linux_x86_64.tar.gz" 2>/dev/null \
+            | tar -xzO -f - voe-4.0-linux_x86_64/xclbins/phoenix/4x4.xclbin > "${part}"
+    ) || true
+    verify_xdna "${XDNA_PHOENIX_SHA256}" "${part}" || return 1
+    mv "${part}" "${XDNA_DIR}/phoenix-4x4.xclbin"
 }
 
 setup_xdna() {
-    local generation="$1" free_gb
+    local generation="$1" downloads="${XDNA_DIR}/download" runtime="" phoenix="" free_gb
     if ! has_xrt_driver; then
         if command -v pacman >/dev/null 2>&1; then
             system_install xrt xrt-plugin-amdxdna || return 1
@@ -439,31 +482,44 @@ setup_xdna() {
         fi
     fi
 
-    if [[ "$(cat "${XDNA_RUNTIME_FILE}" 2>/dev/null || true)" != "${XDNA_VERSION}" ]]; then
+    if [[ "$(cat "${XDNA_DIR}/unpacked" 2>/dev/null || true)" != "${XDNA_VERSION}" ]]; then
+        runtime=yes
+        XDNA_TOTAL=$((XDNA_TOTAL + XDNA_ORT_SIZE + XDNA_VOE_SIZE))
+    fi
+    if [[ "${generation}" == "1" && ! -s "${XDNA_DIR}/phoenix-4x4.xclbin" ]]; then
+        phoenix=yes
+        XDNA_TOTAL=$((XDNA_TOTAL + XDNA_ARCHIVE_PART))
+    fi
+
+    if [[ -n "${runtime}${phoenix}" ]]; then
         free_gb="$(df --output=avail -BG "${DATA_DIR}" | tail -n 1 | tr -dc '0-9')"
         if (( free_gb < 15 )); then
             echo "The AMD NPU runtime needs 15 GB of free space for the installation, ${free_gb} GB are left." >&2
             return 1
         fi
-        # Compiled models belong to one runtime version.
-        rm -rf "${XDNA_DIR}"
-        mkdir -p "${XDNA_DIR}/tmp"
-        echo "Downloading the AMD NPU runtime (about 3 GB)..."
-        # /tmp is often too small for the wheels.
-        TMPDIR="${XDNA_DIR}/tmp" "${VENV}/bin/pip" install --quiet --no-deps --no-cache-dir --target "${XDNA_DIR}/python" \
-            "${XDNA_WHEELS_URL}/${XDNA_ORT_WHEEL}" "${XDNA_WHEELS_URL}/${XDNA_VOE_WHEEL}" || return 1
-        rm -rf "${XDNA_DIR}/tmp"
-        # The system's XRT matches its driver plugin, the bundled copy may not.
-        rm -f "${XDNA_DIR}"/python/voe/lib/libxrt_coreutil.so*
-        # Arch and others only have the wide character build, which covers what AMD's library uses.
-        if ! has_system_library libncurses.so.6 && has_system_library libncursesw.so.6; then
-            ln -s "$(ldconfig -p | awk '$1 == "libncursesw.so.6" && !path { path = $NF } END { print path }')" \
-                "${XDNA_DIR}/python/voe/lib/libncurses.so.6"
-        fi
+        rm -rf "${downloads}"
+        mkdir -p "${downloads}"
+        echo "Step: downloading amd npu runtime"
     fi
-    if [[ "${generation}" == "1" ]]; then
-        download_phoenix_xclbin || return 1
+    if [[ -n "${runtime}" ]]; then
+        download_xdna "${XDNA_WHEELS_URL}/${XDNA_ORT_WHEEL}" "${downloads}/${XDNA_ORT_WHEEL##*/}" "${XDNA_ORT_SIZE}" || return 1
+        download_xdna "${XDNA_WHEELS_URL}/${XDNA_VOE_WHEEL}" "${downloads}/${XDNA_VOE_WHEEL##*/}" "${XDNA_VOE_SIZE}" || return 1
     fi
+    if [[ -n "${phoenix}" ]]; then
+        download_xdna "${XDNA_ARCHIVE_URL}" "${downloads}/ryzen_ai.tgz" "${XDNA_ARCHIVE_PART}" --range "0-$((XDNA_ARCHIVE_PART - 1))" || return 1
+    fi
+    if [[ -n "${runtime}${phoenix}" ]]; then
+        echo "Step: unpacking amd npu runtime"
+    fi
+    if [[ -n "${runtime}" ]]; then
+        verify_xdna "${XDNA_ORT_SHA256}" "${downloads}/${XDNA_ORT_WHEEL##*/}" || return 1
+        verify_xdna "${XDNA_VOE_SHA256}" "${downloads}/${XDNA_VOE_WHEEL##*/}" || return 1
+        unpack_xdna_runtime "${downloads}" || return 1
+    fi
+    if [[ -n "${phoenix}" ]]; then
+        unpack_phoenix_xclbin "${downloads}/ryzen_ai.tgz" || return 1
+    fi
+    rm -rf "${downloads}"
 
     install -m 0644 "${SCRIPT_DIR}/../meta/webcam/face_yunet_xdna.onnx" "${SCRIPT_DIR}/../meta/webcam/plate_640_xdna.onnx" "${MODELS}/" || return 1
     echo "${XDNA_VERSION}" > "${XDNA_RUNTIME_FILE}"
@@ -481,6 +537,7 @@ if [[ -n "${XDNA_GENERATION}" && "$(uname -m)" == "x86_64" ]]; then
         rm -f "${XDNA_ERROR_FILE}"
         if (( xdna_status != 0 )); then
             rm -f "${XDNA_RUNTIME_FILE}"
+            rm -rf "${XDNA_DIR}/download"
             tail -n 4 "${XDNA_ERROR_FILE}.log" > "${XDNA_ERROR_FILE}"
             [[ -s "${XDNA_ERROR_FILE}" ]] || echo "unknown error" > "${XDNA_ERROR_FILE}"
             echo "AMD NPU setup failed, it is not used for the detection." >&2

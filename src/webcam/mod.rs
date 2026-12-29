@@ -201,6 +201,8 @@ pub(crate) struct Runtime {
     pub encoders_probed: bool,
     pub accelerators: Accelerators,
     pub blur_install: Option<String>,
+    /// Downloaded and all bytes while the running step reports them.
+    pub blur_progress: Option<(u64, u64)>,
     pub blur_install_error: String,
     pub streams: HashMap<String, Stream>,
 }
@@ -357,7 +359,7 @@ pub async fn webcam_update() -> Value {
         "accelerators": state.accelerators,
         "blur_installed": blur_installed,
         "blur_update_available": update_available,
-        "blur_install": state.blur_install.as_ref().map_or(Value::Null, |stage| json!({"stage": stage})),
+        "blur_install": state.blur_install.as_ref().map_or(Value::Null, |stage| json!({"stage": stage, "progress": state.blur_progress.map(|(done, total)| json!({"done": done, "total": total}))})),
         "blur_install_error": state.blur_install_error,
         // One-time root command when a Coral is connected but not accessible.
         "coral_udev_command": coral_udev_command,
@@ -497,6 +499,13 @@ fn install_step(line: &str) -> Option<String> {
     (!rest.is_empty()).then(|| rest.to_owned())
 }
 
+/// `Progress: <bytes> <all bytes>` lines of the installer script.
+fn install_progress(line: &str) -> Option<(u64, u64)> {
+    let (done, total) = line.strip_prefix("Progress:")?.trim().split_once(' ')?;
+    let (done, total) = (done.parse::<u64>().ok()?, total.parse::<u64>().ok()?);
+    (total > 0).then(|| (done.min(total), total))
+}
+
 /// The environment of the installer. The AMD NPU runtime is only installed when the user accepted AMD's license.
 fn install_environment<'a>(root: &'a str, options: &Value) -> Vec<(&'a str, &'a str)> {
     let mut environment = vec![("WEBCAM_BLUR_ROOT", root)];
@@ -519,12 +528,19 @@ pub async fn install_blur(options: Value) -> Result<Value, String> {
     {
         let mut state = runtime_state();
         state.blur_install = Some("preparing".into());
+        state.blur_progress = None;
         state.blur_install_error.clear();
     }
     emit_update();
     runtime::spawn(async move {
         let on_line: crate::update::runner::LineCallback = Arc::new(|line, _| {
-            if let Some(step) = install_step(line) { runtime_state().blur_install = Some(step); emit_update(); } else { log::regular(&format!("webcam blur install: {line}")); }
+            if let Some(step) = install_step(line) {
+                { let mut state = runtime_state(); state.blur_install = Some(step); state.blur_progress = None; }
+                emit_update();
+            } else if let Some(progress) = install_progress(line) {
+                runtime_state().blur_progress = Some(progress);
+                emit_update();
+            } else { log::regular(&format!("webcam blur install: {line}")); }
         });
         let root = blur_root().to_string_lossy().into_owned();
         let result = crate::update::runner::run_streaming("bash", &[&script.to_string_lossy()], None,
@@ -545,7 +561,7 @@ pub async fn install_blur(options: Value) -> Result<Value, String> {
             }
         }
         INSTALLING.store(false, SeqCst);
-        runtime_state().blur_install = None;
+        { let mut state = runtime_state(); state.blur_install = None; state.blur_progress = None; }
         emit_update();
         crate::system::storage::emit_update();
     });
@@ -615,6 +631,13 @@ mod tests {
 
     fn camera(id: &str) -> Camera { Camera { enabled: true, blur_faces: true, ..Camera::defaults(id.into(), id.into(), format!("/dev/{id}")) } }
     fn corals(ids: &[&str]) -> Accelerators { Accelerators { corals: ids.iter().map(|id| Coral { id: (*id).into(), kind: "usb", node: String::new(), accessible: true }).collect(), ..Accelerators::default() } }
+
+    #[test]
+    fn download_progress_is_read_from_the_installer_output() {
+        assert_eq!(install_progress("Progress: 512 2048"), Some((512, 2048)));
+        assert_eq!(install_progress("Progress: 4096 2048"), Some((2048, 2048)), "a file can be larger than expected");
+        for line in ["Progress: 5", "Progress: 0 0", "Progress: a 10", "Step: models"] { assert_eq!(install_progress(line), None, "{line}"); }
+    }
 
     #[test]
     fn the_npu_runtime_is_only_installed_with_an_accepted_license() {
