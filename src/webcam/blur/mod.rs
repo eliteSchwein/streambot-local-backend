@@ -43,6 +43,8 @@ struct Config {
     encode_args: Vec<String>,
 }
 
+pub(super) use xdna::REPORT_FILE as XDNA_REPORT_FILE;
+
 /// Where AMD's own XRT packages install to; distribution packages use the system library path.
 pub(super) const XRT_DIR: &str = "/opt/xilinx/xrt";
 

@@ -247,7 +247,7 @@ impl Onnx {
         Self::from_session(session, kind, name, device)
     }
 
-    fn xdna(model: &Path, root: &Path, kind: Kind, accelerator: &str) -> Result<Self> {
+    fn xdna(model: &xdna::Model, root: &Path, kind: Kind, accelerator: &str) -> Result<Self> {
         let generation = xdna::Generation::parse(accelerator)
             .context("no supported NPU found or its runtime is not installed")?;
         let session = xdna::session(&init_ort(root)?, model, root, generation)?;
@@ -403,6 +403,31 @@ impl Detector for Rknn {
     }
 }
 
+/// The NPU models in the order they are tried.
+fn xdna_models(kind: Kind, accelerator: &str) -> &'static [xdna::Model] {
+    const FACES: [xdna::Model; 2] = [
+        xdna::Model {
+            file: "face_yunet_xdna.onnx",
+            convolutions: 53,
+        },
+        // Finds a few faint faces less, but XDNA1 may only run this format.
+        xdna::Model {
+            file: "face_yunet_xdna_xint8.onnx",
+            convolutions: 53,
+        },
+    ];
+    // No XINT8 variant: it misses a fifth of the plates.
+    const PLATES: [xdna::Model; 1] = [xdna::Model {
+        file: "plate_640_xdna.onnx",
+        convolutions: 186,
+    }];
+    match kind {
+        Kind::Face if accelerator == "xdna1" => &FACES,
+        Kind::Face => &FACES[..1],
+        Kind::Plate => &PLATES,
+    }
+}
+
 pub(super) fn load(
     kind: Kind,
     accelerator: &str,
@@ -411,16 +436,26 @@ pub(super) fn load(
     let root = models.parent().unwrap_or(models);
     let mut warnings = Vec::new();
     if xdna::is_requested(accelerator) {
-        let (file, filter) = match kind {
-            Kind::Face => ("face_yunet_xdna.onnx", "faces"),
-            Kind::Plate => ("plate_640_xdna.onnx", "plates"),
+        let filter = match kind {
+            Kind::Face => "faces",
+            Kind::Plate => "plates",
         };
-        match Onnx::xdna(&models.join(file), root, kind, accelerator) {
-            Ok(detector) => return Ok((Box::new(detector), warnings)),
-            Err(error) => {
-                warnings.push(format!("xdna: {error:#}; {filter} are detected on the CPU"))
+        let mut reasons = Vec::new();
+        for model in xdna_models(kind, accelerator) {
+            match Onnx::xdna(model, root, kind, accelerator) {
+                Ok(detector) => return Ok((Box::new(detector), warnings)),
+                Err(error) => {
+                    let reason = format!("{error:#}");
+                    if !reasons.contains(&reason) {
+                        reasons.push(reason);
+                    }
+                }
             }
         }
+        warnings.push(format!(
+            "xdna: {}; {filter} are detected on the CPU",
+            reasons.join("; ")
+        ));
     }
     if kind == Kind::Plate {
         let model = [models.join("plate_640.onnx"), models.join("plate.onnx")]

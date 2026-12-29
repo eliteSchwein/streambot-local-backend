@@ -2,7 +2,7 @@
 """Creates meta/webcam/*_xdna.onnx: the blur models with 16-bit activations and 8-bit weights for AMD NPUs.
 
 Needs Python 3.12 with amd-quark, torch (CPU), onnx, onnxruntime and opencv-python-headless.
-Usage: quantize-xdna-models.py face|plate <fp32 model> <folder with calibration JPEGs> <output>
+Usage: quantize-xdna-models.py face|plate <fp32 model> <folder with calibration JPEGs> <output> [XINT8]
 
 The committed models were calibrated with 24 COCO val2017 images each (people, vehicles). Plates need A16W8:
 A8W8 finds only a third of the plates of the original model, XINT8 about 80 %.
@@ -51,11 +51,11 @@ class Images(CalibrationDataReader):
 
 
 def main() -> None:
-    if len(sys.argv) != 5 or sys.argv[1] not in ("face", "plate"):
+    if len(sys.argv) not in (5, 6) or sys.argv[1] not in ("face", "plate"):
         sys.exit(__doc__)
-    kind, source, folder, output = sys.argv[1:]
+    kind, source, folder, output = sys.argv[1:5]
     graph = onnx.load(source).graph
-    config = get_default_config("A16W8")
+    config = get_default_config(sys.argv[5] if len(sys.argv) == 6 else "A16W8")
     if kind == "plate":
         nodes = [node.name for node in graph.node]
         config.nodes_to_exclude = nodes[nodes.index(PLATE_POSTPROCESSING):]

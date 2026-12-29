@@ -521,7 +521,6 @@ setup_xdna() {
     fi
     rm -rf "${downloads}"
 
-    install -m 0644 "${SCRIPT_DIR}/../meta/webcam/face_yunet_xdna.onnx" "${SCRIPT_DIR}/../meta/webcam/plate_640_xdna.onnx" "${MODELS}/" || return 1
     echo "${XDNA_VERSION}" > "${XDNA_RUNTIME_FILE}"
 }
 

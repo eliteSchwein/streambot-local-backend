@@ -95,7 +95,7 @@ The webcam blur can detect faces and license plates on the NPU of AMD Ryzen AI p
 | XDNA2 | Strix, Strix Halo, Krackan | Supported by AMD on Ubuntu 24.04 only; `auto` uses it when there is no GPU runtime |
 | XDNA1 | Phoenix, Hawk Point (Ryzen 7040/8040) | Experimental: AMD does not support it on Linux. Only used when selected |
 
-Neither has been tested on real hardware yet.
+On a Ryzen 5 7640U (XDNA1, Arch) the runtime and the face model load; whether the NPU does the main work is not confirmed yet. XDNA2 has not been tested on real hardware. The log line `XDNA1 test run of ...` shows how many convolutions stayed on the CPU: with half of them or more there, the backend does not use the NPU.
 
 1. Install XRT with the `amdxdna` plugin. Arch: `sudo pacman -S xrt xrt-plugin-amdxdna`. Ubuntu: [AMD's packages](https://ryzenai.docs.amd.com/en/latest/linux.html).
 2. Your user must be able to open `/dev/accel/accel0` (group `render` on most systems).

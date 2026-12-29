@@ -7,7 +7,10 @@ use ort::{
     value::Tensor,
 };
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 /// Locked memory the driver needs for its buffers; the usual default of 8 MiB is not enough.
 const WANTED_MEMLOCK: libc::rlim_t = 512 << 20;
@@ -81,24 +84,81 @@ pub(super) fn raise_memlock() -> Option<String> {
     })
 }
 
-/// Nodes the provider took and all executed nodes, from an ONNX Runtime profile.
-fn offloaded_nodes(profile: &Value) -> (usize, usize) {
-    let providers: Vec<&str> = profile
+/// File name of AMD's own report about the operator assignment (`XLNX_ONNX_EP_REPORT_FILE`).
+pub(in crate::webcam) const REPORT_FILE: &str = "vitisai_ep_report.json";
+
+/// A model for the NPU and how many convolutions it has.
+pub(super) struct Model {
+    pub(super) file: &'static str,
+    pub(super) convolutions: usize,
+}
+
+/// Where the nodes of a test run were executed.
+#[derive(Debug, Default, PartialEq)]
+struct Placement {
+    /// `provider: operator count, ...`
+    summary: String,
+    /// Convolutions that ran as single nodes. The NPU gets them compiled into larger nodes, so these are on the CPU,
+    /// even if the provider lists them as its own: it also has CPU kernels.
+    single_convolutions: usize,
+}
+
+fn placement(profile: &Value) -> Placement {
+    let mut counts: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
+    for args in profile
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|event| event["args"]["provider"].as_str())
-        .collect();
-    let offloaded = providers
+        .map(|event| &event["args"])
+    {
+        if let (Some(provider), Some(operator)) =
+            (args["provider"].as_str(), args["op_name"].as_str())
+        {
+            *counts
+                .entry(provider)
+                .or_default()
+                .entry(operator)
+                .or_default() += 1;
+        }
+    }
+    let single_convolutions = counts
+        .values()
+        .flatten()
+        .filter(|(operator, _)| matches!(**operator, "Conv" | "FusedConv" | "QLinearConv"))
+        .map(|(_, count)| count)
+        .sum();
+    let summary = counts
         .iter()
-        .filter(|provider| **provider == "VitisAIExecutionProvider")
-        .count();
-    (offloaded, providers.len())
+        .map(|(provider, operators)| {
+            let operators: Vec<String> = operators
+                .iter()
+                .map(|(operator, count)| format!("{operator} {count}"))
+                .collect();
+            format!("{provider}: {}", operators.join(", "))
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Placement {
+        summary,
+        single_convolutions,
+    }
+}
+
+/// Nodes on the NPU according to AMD's report.
+fn reported_npu_nodes(report: &Value) -> Option<u64> {
+    let devices = report["deviceStat"].as_array()?;
+    Some(
+        devices
+            .iter()
+            .filter(|device| device["name"] == "NPU")
+            .filter_map(|device| device["nodeNum"].as_u64())
+            .sum(),
+    )
 }
 
 pub(super) fn session(
     environment: &Environment,
-    model: &Path,
+    model: &Model,
     root: &Path,
     generation: Generation,
 ) -> Result<Session> {
@@ -106,12 +166,11 @@ pub(super) fn session(
         ep::Vitis::is_available().unwrap_or(false),
         "the loaded ONNX Runtime has no Vitis AI provider"
     );
-    ensure!(
-        model.is_file(),
-        "{} is missing, install the webcam blur again",
-        model.display()
-    );
+    let path = crate::update::bundled("meta/webcam", model.file)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     let cache = root.join("xdna/cache").join(generation.label());
+    // The size tells a changed model apart after an update.
+    let key = format!("{}-{}", model.file, std::fs::metadata(&path)?.len());
     std::fs::create_dir_all(&cache)?;
     // The first start compiles the model into the cache: one worker at a time, the others reuse the result.
     let lock = std::fs::File::create(cache.join(".lock"))?;
@@ -119,6 +178,7 @@ pub(super) fn session(
 
     let mut provider = ep::Vitis::default()
         .with_cache_dir(cache.display())
+        .with_cache_key(&key)
         .with_cache_in_memory(false);
     if generation == Generation::Xdna1 {
         let xclbin = root.join("xdna/phoenix-4x4.xclbin");
@@ -133,9 +193,9 @@ pub(super) fn session(
         .map_err(|error| anyhow::anyhow!("{error}"))?
         .with_profiling(&profile)
         .map_err(|error| anyhow::anyhow!("{error}"))?
-        .commit_from_file(model)?;
+        .commit_from_file(&path)?;
 
-    // The provider silently leaves models it cannot run to the CPU, so one run proves where the nodes are.
+    // The provider silently leaves models it cannot run to the CPU, so one run proves where the work is done.
     let shape = session
         .inputs()
         .first()
@@ -154,16 +214,26 @@ pub(super) fn session(
     // A leftover profile only wastes a little space.
     let _ = std::fs::remove_file(&written);
     run?;
-    let (offloaded, total) = offloaded_nodes(&serde_json::from_slice(&events?)?);
-    ensure!(
-        offloaded > 0,
-        "the NPU took none of the {total} nodes of {}",
-        model.display()
-    );
+    let placement = placement(&serde_json::from_slice(&events?)?);
+    // Optional: not every version writes it.
+    let reported = std::fs::read(cache.join(&key).join(REPORT_FILE))
+        .ok()
+        .and_then(|report| reported_npu_nodes(&serde_json::from_slice(&report).ok()?));
     eprintln!(
-        "blur worker: {} runs {offloaded} of {total} nodes of {}",
+        "blur worker: {} test run of {}: {} of {} convolutions on the CPU, AMD reports {} NPU nodes [{}]",
         generation.label(),
-        model.display()
+        model.file,
+        placement.single_convolutions,
+        model.convolutions,
+        reported.map_or("no".to_owned(), |nodes| nodes.to_string()),
+        placement.summary
+    );
+    ensure!(
+        placement.single_convolutions * 2 < model.convolutions && reported != Some(0),
+        "the NPU does not run {} ({} of {} convolutions are on the CPU)",
+        model.file,
+        placement.single_convolutions,
+        model.convolutions
     );
     Ok(session)
 }
@@ -182,20 +252,38 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_shows_whether_the_npu_took_anything() {
-        let node = |provider: &str| json!({"cat": "Node", "args": {"provider": provider}});
+    fn a_profile_shows_where_the_convolutions_ran() {
+        let node = |provider: &str, operator: &str| json!({"cat": "Node", "args": {"provider": provider, "op_name": operator}});
         let session = json!({"cat": "Session", "args": {}});
-        let mixed = json!([
+        let (npu, cpu) = ("VitisAIExecutionProvider", "CPUExecutionProvider");
+        // The provider took nodes, but only for its CPU kernels.
+        let helpers = json!([
             session,
-            node("VitisAIExecutionProvider"),
-            node("CPUExecutionProvider")
+            node(npu, "QuantizeLinear"),
+            node(npu, "Conv"),
+            node(cpu, "FusedConv")
         ]);
-        assert_eq!(offloaded_nodes(&mixed), (1, 2));
         assert_eq!(
-            offloaded_nodes(&json!([session, node("CPUExecutionProvider")])),
-            (0, 1)
+            placement(&helpers),
+            Placement {
+                summary: "CPUExecutionProvider: FusedConv 1; VitisAIExecutionProvider: Conv 1, QuantizeLinear 1".into(),
+                single_convolutions: 2
+            }
         );
-        assert_eq!(offloaded_nodes(&json!({})), (0, 0));
+        let compiled = json!([node(npu, "compiled_0"), node(cpu, "Transpose")]);
+        assert_eq!(placement(&compiled).single_convolutions, 0);
+        assert_eq!(placement(&json!({})), Placement::default());
+    }
+
+    #[test]
+    fn amds_report_names_the_npu_nodes() {
+        let report = json!({"deviceStat": [{"name": "all", "nodeNum": 400}, {"name": "CPU", "nodeNum": 2}, {"name": "NPU", "nodeNum": 398}]});
+        assert_eq!(reported_npu_nodes(&report), Some(398));
+        assert_eq!(
+            reported_npu_nodes(&json!({"deviceStat": [{"name": "CPU", "nodeNum": 2}]})),
+            Some(0)
+        );
+        assert_eq!(reported_npu_nodes(&json!({})), None);
     }
 
     #[test]

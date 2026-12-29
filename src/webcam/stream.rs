@@ -384,6 +384,7 @@ fn command_for(camera: &Camera, options: &pipeline::Options, accelerator: &Effec
     let root = blur_root();
     let xdna = accelerator.face.starts_with("xdna") || accelerator.plate.starts_with("xdna");
     let library = super::blur::library_search_path(&root, xdna).map_err(|error| error.to_string())?;
+    if xdna { env.push(("XLNX_ONNX_EP_REPORT_FILE".into(), super::blur::XDNA_REPORT_FILE.into())); }
     if xdna && std::env::var_os("XILINX_XRT").is_none() && std::path::Path::new(super::blur::XRT_DIR).is_dir() {
         env.push(("XILINX_XRT".into(), super::blur::XRT_DIR.into()));
     }
@@ -508,6 +509,18 @@ fn signal_group(pid: Option<u32>, signal: &str) {
     let _ = std::process::Command::new("kill").args([&format!("-{signal}"), "--", &format!("-{pid}")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
+/// Waits until no process of the group is left: the ffmpeg that holds the camera can outlive the blur worker.
+/// Stragglers are killed after `patience`.
+async fn group_gone(pid: Option<u32>, patience: Duration) {
+    let Some(group) = pid.and_then(|pid| i32::try_from(pid).ok()) else { return };
+    // SAFETY: signal 0 only checks whether the group exists.
+    let alive = || unsafe { libc::kill(-group, 0) } == 0;
+    let wait = async { while alive() { tokio::time::sleep(Duration::from_millis(20)).await; } };
+    if tokio::time::timeout(patience, wait).await.is_ok() { return; }
+    signal_group(pid, "KILL");
+    let _ = tokio::time::timeout(Duration::from_secs(1), async { while alive() { tokio::time::sleep(Duration::from_millis(20)).await; } }).await;
+}
+
 /// Owns the process: waits for it, stops it on request (SIGTERM, SIGKILL after five seconds), and handles its end.
 async fn supervise(id: String, generation: u64, mut child: Child, pid: Option<u32>, stop: Arc<Notify>, exited: watch::Sender<bool>, announce_streaming: bool) {
     use std::os::unix::process::ExitStatusExt;
@@ -531,6 +544,7 @@ async fn supervise(id: String, generation: u64, mut child: Child, pid: Option<u3
             }
         }
     };
+    group_gone(pid, KILL_AFTER).await;
     let _ = exited.send(true);
     let description = match status {
         Ok(status) => format!("stream stopped (code {}{})", status.code().map_or("none".to_owned(), |code| code.to_string()), status.signal().map_or(String::new(), |signal| format!(", {}", signal_name(signal)))),
@@ -633,6 +647,25 @@ mod tests {
     fn camera(id: &str, enabled: bool) -> Camera { Camera { enabled, ..Camera::defaults(id.into(), id.into(), "/dev/v4l/by-id/cam".into()) } }
     fn runtime_with(devices: &[&str], cloud_open: bool) -> Runtime { Runtime { encoders_probed: true, devices: devices.iter().map(|path| device(path)).collect(), cloud_open, ..Runtime::default() } }
     fn credentials() -> Credentials { Credentials { publish_url: "srt://cloud?streamid=publish:secret".into(), viewer_url: "https://view".into(), rtsp_url: String::new(), publish_rtsp_url: String::new() } }
+
+    #[tokio::test]
+    async fn the_camera_is_free_only_when_the_whole_group_is_gone() {
+        let spawn = |script: &str| tokio::process::Command::new("sh").args(["-c", script]).process_group(0).stdout(Stdio::null()).spawn().unwrap();
+        // The leader exits at once, its child goes on for a moment.
+        let mut leader = spawn("sleep 0.4 & exit 0");
+        let pid = leader.id();
+        leader.wait().await.unwrap();
+        let started = Instant::now();
+        group_gone(pid, Duration::from_secs(5)).await;
+        assert!((Duration::from_millis(200)..Duration::from_secs(3)).contains(&started.elapsed()), "{:?}", started.elapsed());
+
+        let mut leader = spawn("sleep 30 & exit 0");
+        let pid = leader.id();
+        leader.wait().await.unwrap();
+        let started = Instant::now();
+        group_gone(pid, Duration::from_millis(100)).await;
+        assert!(started.elapsed() < Duration::from_secs(3), "stragglers are killed");
+    }
 
     #[test]
     fn cameras_follow_enabled_device_and_blur_availability() {
