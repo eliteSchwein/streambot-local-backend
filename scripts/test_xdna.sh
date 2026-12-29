@@ -85,13 +85,14 @@ attempt() {
   local code=$?
   result="$(grep '^RESULT' "${log}")"
   report "exit code ${code}, ${result:-no result}"
+  report "$(grep '^CHECK' "${log}" || echo 'no comparison with the CPU')"
   # The model has 53 convolutions; those the NPU takes disappear from the count.
   if [[ "${result}" =~ ^RESULT\ ([0-9]+) ]] && ((BASH_REMATCH[1] < 27)) && [[ "${result}" != *"reports 0 NPU"* ]]; then
     best="${best:+${best}, }${name}"
   fi
   {
     grep -iE 'error|fail|unsupport|not support|fallback|fall back|fingerprint|xclbin|overlay|subgraph|exception|NPU' "${log}" \
-      | grep -vE '^RESULT|^_R|\[Verbose\]|anchor point|It will be overwritten|CACHE VERSION|EXEC VERSION' | cut -c1-300 | sort -u | head -n 40
+      | grep -vE '^RESULT|^CHECK|try fuse|^_R|\[Verbose\]|anchor point|It will be overwritten|CACHE VERSION|EXEC VERSION' | cut -c1-300 | sort -u | head -n 40
     [[ -n "${result}" ]] || tail -n 10 "${log}" | cut -c1-300
     echo "files: $(cd "${folder}/cache" && find . -type f -printf '%f(%s) ' | head -c 1500)"
   } >> "${REPORT}"
@@ -101,9 +102,8 @@ xint8=face_yunet_xdna_xint8.onnx
 a16w8=face_yunet_xdna.onnx
 if [[ "${generation}" == xdna1 ]]; then
   # AMD's documented X1 mode leaves everything to the CPU on XDNA1; these two older ones compile for the NPU.
+  attempt backend xdna1 "${xint8}"
   attempt old-qdq xdna1 "${xint8}" -- target=X1-Benchmark
-  attempt vision xdna1 "${xint8}" -- target=RyzenAI_vision_config_2 \
-    enable_txn_elf=0 is_preemptible=0 dd_use_elf_flow=0 enable_preemption=0
 else
   attempt backend xdna2 "${a16w8}"
   attempt x1 xdna2 "${xint8}" -- target=X1

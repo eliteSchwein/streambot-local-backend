@@ -156,6 +156,9 @@ fn reported_npu_nodes(report: &Value) -> Option<u64> {
     )
 }
 
+/// The preset in AMD's `vaip_config.json` that compiles for XDNA1.
+const XDNA1_TARGET: &str = "RyzenAI_vision_config_2";
+
 /// The options of the generation; the caller adds the cache.
 fn provider(root: &Path, generation: Generation) -> Result<ep::Vitis> {
     let provider = ep::Vitis::default();
@@ -164,9 +167,20 @@ fn provider(root: &Path, generation: Generation) -> Result<ep::Vitis> {
     }
     let xclbin = root.join("xdna/phoenix-4x4.xclbin");
     ensure!(xclbin.is_file(), "{} is missing", xclbin.display());
-    Ok(provider
-        .with_target(ep::vitis::Target::X1)
-        .with_xclbin(xclbin.display()))
+    // Not the documented target X1: it leaves everything to the CPU on XDNA1. The other options switch off what only
+    // XDNA2 can do.
+    Ok([
+        ("target", XDNA1_TARGET),
+        ("enable_txn_elf", "0"),
+        ("is_preemptible", "0"),
+        ("dd_use_elf_flow", "0"),
+        ("enable_preemption", "0"),
+    ]
+    .into_iter()
+    .fold(
+        provider.with_xclbin(xclbin.display()),
+        |provider, (name, value)| provider.with_arbitrary_config(name, value),
+    ))
 }
 
 /// Compiles the model into `cache/key` and runs it once. The provider silently leaves models it cannot run to the CPU,
@@ -229,8 +243,16 @@ pub(super) fn session(
     let path = crate::update::bundled("meta/webcam", model.file)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let cache = root.join("xdna/cache").join(generation.label());
-    // The size tells a changed model apart after an update.
-    let key = format!("{}-{}", model.file, std::fs::metadata(&path)?.len());
+    // The size tells a changed model apart after an update, the target a result compiled with other options.
+    let target = match generation {
+        Generation::Xdna1 => XDNA1_TARGET,
+        Generation::Xdna2 => "X2",
+    };
+    let key = format!(
+        "{}-{}-{target}",
+        model.file,
+        std::fs::metadata(&path)?.len()
+    );
     std::fs::create_dir_all(&cache)?;
     // The first start compiles the model into the cache: one worker at a time, the others reuse the result.
     let lock = std::fs::File::create(cache.join(".lock"))?;
@@ -258,7 +280,8 @@ pub(super) fn session(
 }
 
 /// One attempt of `scripts/test_xdna.sh`: `xdna1|xdna2 <model> <empty cache folder> [provider option=value ...]`.
-/// Prints everything the runtime logs, and the result as the last line.
+/// The model is a face model. Prints everything the runtime logs, the placement (`RESULT`) and the comparison with the
+/// CPU (`CHECK`).
 pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
     let [generation, model, cache, options @ ..] = args else {
         anyhow::bail!("usage: xdna1|xdna2 <model> <cache folder> [option=value ...]");
@@ -280,7 +303,7 @@ pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
             eprintln!("[{level:?}] {category}: {message}")
         }))
         .build()?;
-    let (_session, placement, reported) = compile(
+    let (session, placement, reported) = compile(
         &environment,
         Path::new(model),
         provider,
@@ -293,6 +316,8 @@ pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
         reported.map_or("no".to_owned(), |nodes| nodes.to_string()),
         placement.summary
     );
+    let cpu = Session::builder(&environment)?.commit_from_file(model)?;
+    println!("CHECK {}", super::detectors::compare_faces(session, cpu)?);
     Ok(())
 }
 

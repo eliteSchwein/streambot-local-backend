@@ -251,7 +251,16 @@ impl Onnx {
         let generation = xdna::Generation::parse(accelerator)
             .context("no supported NPU found or its runtime is not installed")?;
         let session = xdna::session(&init_ort(root)?, model, root, generation)?;
-        Self::from_session(session, kind, "xdna", generation.label())
+        let mut detector = Self::from_session(session, kind, "xdna", generation.label())?;
+        // An NPU that computes nonsense would leave faces visible without any error.
+        if kind == Kind::Face {
+            let confidence = detector.find_drawn_face()?;
+            eprintln!(
+                "blur worker: {} finds the test face ({confidence:.2})",
+                generation.label()
+            );
+        }
+        Ok(detector)
     }
 
     fn from_session(
@@ -288,6 +297,25 @@ impl Onnx {
         })
     }
 
+    /// The confidence of the face in `drawn_face`; an error when it is not found where it is.
+    fn find_drawn_face(&mut self) -> Result<f32> {
+        self.detect(&drawn_face()?)?
+            .iter()
+            .filter(|found| found.bounds.iou(DRAWN_FACE) > 0.4)
+            .filter_map(|found| found.confidence)
+            .max_by(f32::total_cmp)
+            .context("the NPU does not find the test face")
+    }
+
+    fn raw_outputs(&mut self, frame: &Mat) -> Result<Vec<Vec<f32>>> {
+        let outputs = self
+            .session
+            .run(ort::inputs![tensor(frame, self.size, false)?])?;
+        (0..outputs.len())
+            .map(|index| Ok(outputs[index].try_extract_tensor::<f32>()?.1.to_vec()))
+            .collect()
+    }
+
     fn tile(&mut self, frame: &Mat, tile: Rect) -> Result<Vec<Detection>> {
         let plate = self.kind == Kind::Plate;
         let (canvas, ratio, x, y) = resized_tile(frame, tile, self.size, plate)?;
@@ -321,6 +349,93 @@ impl Onnx {
         map_to_frame(&mut detections, tile, ratio);
         Ok(detections)
     }
+}
+
+/// Where the detector puts the box in `drawn_face`.
+const DRAWN_FACE: Box2 = Box2 {
+    x1: 212.0,
+    y1: 200.0,
+    x2: 426.0,
+    y2: 460.0,
+};
+
+/// A simple drawing (640x640) that YuNet takes for a face: a test image without a real person.
+fn drawn_face() -> Result<Mat> {
+    let mut image = Mat::new_rows_cols_with_default(
+        640,
+        640,
+        core::CV_8UC3,
+        Scalar::new(110.0, 120.0, 90.0, 0.0),
+    )?;
+    // Center, half axes and BGR color: hair, face, eyes with pupils and brows, nose, mouth.
+    let shapes = [
+        ((320, 269), (128, 166), (40, 50, 70)),
+        ((320, 320), (109, 147), (140, 170, 215)),
+        ((275, 294), (20, 10), (240, 240, 240)),
+        ((365, 294), (20, 10), (240, 240, 240)),
+        ((275, 294), (9, 10), (40, 40, 50)),
+        ((365, 294), (9, 10), (40, 40, 50)),
+        ((275, 269), (26, 5), (40, 50, 70)),
+        ((365, 269), (26, 5), (40, 50, 70)),
+        ((320, 346), (12, 22), (115, 145, 190)),
+        ((320, 397), (38, 10), (90, 80, 170)),
+    ];
+    for (center, axes, (blue, green, red)) in shapes {
+        imgproc::ellipse(
+            &mut image,
+            center.into(),
+            axes.into(),
+            0.0,
+            0.0,
+            360.0,
+            Scalar::new(f64::from(blue), f64::from(green), f64::from(red), 0.0),
+            imgproc::FILLED,
+            imgproc::LINE_8,
+            0,
+        )?;
+    }
+    Ok(image)
+}
+
+/// Compares a face model on the NPU with the same model on the CPU, for `scripts/test_xdna.sh`.
+pub(super) fn compare_faces(npu: Session, cpu: Session) -> Result<String> {
+    let image = drawn_face()?;
+    let measure = |session, name| -> Result<_> {
+        let mut detector = Onnx::from_session(session, Kind::Face, name, "")?;
+        let raw = detector.raw_outputs(&image)?;
+        let face = detector
+            .find_drawn_face()
+            .map_or("not found".to_owned(), |confidence| {
+                format!("{confidence:.2}")
+            });
+        let mut times = Vec::new();
+        for _ in 0..40 {
+            let started = std::time::Instant::now();
+            detector.detect(&image)?;
+            times.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(f64::total_cmp);
+        Ok((raw, face, times[times.len() / 2]))
+    };
+    let (npu, npu_face, npu_ms) = measure(npu, "xdna")?;
+    let (cpu, cpu_face, cpu_ms) = measure(cpu, "cpu")?;
+    // Average deviation of each output, relative to its largest value.
+    let deviations: Vec<String> = npu
+        .iter()
+        .zip(&cpu)
+        .map(|(npu, cpu)| {
+            let squares: f32 = npu.iter().zip(cpu).map(|(a, b)| (a - b).powi(2)).sum();
+            let largest = cpu.iter().fold(0.1_f32, |max, value| max.max(value.abs()));
+            format!(
+                "{:.3}",
+                (squares / cpu.len().max(1) as f32).sqrt() / largest
+            )
+        })
+        .collect();
+    Ok(format!(
+        "test face: NPU {npu_face}, CPU {cpu_face}; one detection: NPU {npu_ms:.1} ms, CPU {cpu_ms:.1} ms; deviation {}",
+        deviations.join(" ")
+    ))
 }
 
 fn map_to_frame(detections: &mut [Detection], tile: Rect, ratio: f32) {
@@ -405,25 +520,24 @@ impl Detector for Rknn {
 
 /// The NPU models in the order they are tried.
 fn xdna_models(kind: Kind, accelerator: &str) -> &'static [xdna::Model] {
-    const FACES: [xdna::Model; 2] = [
-        xdna::Model {
-            file: "face_yunet_xdna.onnx",
-            convolutions: 53,
-        },
-        // Finds a few faint faces less, but XDNA1 may only run this format.
-        xdna::Model {
-            file: "face_yunet_xdna_xint8.onnx",
-            convolutions: 53,
-        },
-    ];
-    // No XINT8 variant: it misses a fifth of the plates.
+    const FACES: [xdna::Model; 1] = [xdna::Model {
+        file: "face_yunet_xdna.onnx",
+        convolutions: 53,
+    }];
+    // Finds a few faint faces less, but XDNA1 only runs this format.
+    const FACES_XDNA1: [xdna::Model; 1] = [xdna::Model {
+        file: "face_yunet_xdna_xint8.onnx",
+        convolutions: 53,
+    }];
     const PLATES: [xdna::Model; 1] = [xdna::Model {
         file: "plate_640_xdna.onnx",
         convolutions: 186,
     }];
     match kind {
-        Kind::Face if accelerator == "xdna1" => &FACES,
-        Kind::Face => &FACES[..1],
+        Kind::Face if accelerator == "xdna1" => &FACES_XDNA1,
+        Kind::Face => &FACES,
+        // In the format of XDNA1 the model misses a fifth of the plates.
+        Kind::Plate if accelerator == "xdna1" => &[],
         Kind::Plate => &PLATES,
     }
 }
@@ -440,8 +554,12 @@ pub(super) fn load(
             Kind::Face => "faces",
             Kind::Plate => "plates",
         };
+        let models_to_try = xdna_models(kind, accelerator);
         let mut reasons = Vec::new();
-        for model in xdna_models(kind, accelerator) {
+        if models_to_try.is_empty() {
+            reasons.push(format!("XDNA1 cannot detect {filter} yet"));
+        }
+        for model in models_to_try {
             match Onnx::xdna(model, root, kind, accelerator) {
                 Ok(detector) => return Ok((Box::new(detector), warnings)),
                 Err(error) => {
@@ -496,4 +614,39 @@ pub(super) fn load(
         warnings.push("gpu: no usable GPU runtime, faces are detected on the CPU".into());
     }
     Ok((Box::new(detector), warnings))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xdna1_only_gets_models_it_can_run() {
+        let files = |kind, accelerator| -> Vec<&str> {
+            xdna_models(kind, accelerator)
+                .iter()
+                .map(|model| model.file)
+                .collect()
+        };
+        assert_eq!(files(Kind::Face, "xdna1"), ["face_yunet_xdna_xint8.onnx"]);
+        assert_eq!(files(Kind::Face, "xdna2"), ["face_yunet_xdna.onnx"]);
+        assert!(files(Kind::Plate, "xdna1").is_empty());
+        assert_eq!(files(Kind::Plate, "xdna2"), ["plate_640_xdna.onnx"]);
+    }
+
+    #[test]
+    #[ignore = "needs ONNX Runtime (ORT_DYLIB_PATH)"]
+    fn the_npu_models_find_the_drawn_face() {
+        for file in ["face_yunet_xdna.onnx", "face_yunet_xdna_xint8.onnx"] {
+            let model = Path::new("meta/webcam").join(file);
+            let mut detector =
+                Onnx::new(&model, Path::new("/nonexistent"), Kind::Face, false).unwrap();
+            assert!(detector.find_drawn_face().unwrap() > 0.8);
+
+            let session = || session(&model, Path::new("/nonexistent"), false).unwrap().0;
+            let comparison = compare_faces(session(), session()).unwrap();
+            println!("{comparison}");
+            assert!(comparison.ends_with(&["0.000"; 12].join(" ")));
+        }
+    }
 }

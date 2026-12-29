@@ -23,11 +23,12 @@ Behaviour and setup: README, section "AMD NPU for the webcam blur". Code: `src/w
 
 ## Decisions
 - XDNA1 is experimental and never chosen by `auto`; AMD only supports XDNA2 on Linux
-- One set of A16W8 models for both generations. A8W8 and XINT8 lose too many plates (`packaging/quantize-xdna-models.py`)
+- XDNA2 uses A16W8 models, XDNA1 only runs XINT8 (faces). A8W8 and XINT8 lose too many plates (`packaging/quantize-xdna-models.py`)
 - The runtime needs AMD's license, so the installer only fetches it with `WEBCAM_XDNA_ACCEPT_EULA=yes` (panel: `webcam_install_blur` with `accept_xdna_eula: true`)
 
 ## Open
-- XDNA1 on a Ryzen 5 7640U with Arch: AMD's documented target `X1` leaves all convolutions on the CPU. `X1-Benchmark` and `RyzenAI_vision_config_2` compile the XINT8 face model for the NPU, but it has not run there yet (`scripts/test_xdna.sh`). The backend still uses `X1`
+- XDNA1 on a Ryzen 5 7640U with Arch: the XINT8 face model runs completely on the NPU with AMD's preset `RyzenAI_vision_config_2` (`X1-Benchmark` works too, the documented `X1` leaves everything to the CPU). Speed and accuracy on the NPU are not measured yet (`scripts/test_xdna.sh`)
+- XDNA1 has no plate model: XINT8 misses a fifth of the plates, A16W8 does not compile for it
 - Arch: `xrt` 2.25 does not load `xrt-plugin-amdxdna` 2.21.75 (undefined symbol, no device; https://github.com/amd/xdna-driver/issues/1806). `xrt` 1:2.21.75-14 from the Arch archive fits
 - XDNA2 is not tested on a real NPU
 - Without passwordless sudo the installer cannot install XRT; the panel then shows the command

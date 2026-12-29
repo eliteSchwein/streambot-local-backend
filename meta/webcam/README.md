@@ -1,6 +1,6 @@
 # Webcam blur models for AMD NPUs
 
-`packaging/quantize-xdna-models.py` creates these from the models the blur installer downloads (A16W8: 16-bit activations, 8-bit weights; `_xint8`: 8 bits with power-of-two scales, the second try on XDNA1). The blur worker reads them from here.
+`packaging/quantize-xdna-models.py` creates these from the models the blur installer downloads (A16W8: 16-bit activations, 8-bit weights; `_xint8`: 8 bits with power-of-two scales, for XDNA1). The blur worker reads them from here.
 
 | File | Source | License |
 | --- | --- | --- |

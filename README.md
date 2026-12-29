@@ -93,13 +93,19 @@ The webcam blur can detect faces and license plates on the NPU of AMD Ryzen AI p
 | NPU | Processors | Status |
 | --- | --- | --- |
 | XDNA2 | Strix, Strix Halo, Krackan | Supported by AMD on Ubuntu 24.04 only; `auto` uses it when there is no GPU runtime |
-| XDNA1 | Phoenix, Hawk Point (Ryzen 7040/8040) | Experimental: AMD does not support it on Linux. Only used when selected |
+| XDNA1 | Phoenix, Hawk Point (Ryzen 7040/8040) | Experimental, faces only: AMD does not support it on Linux. Only used when selected |
 
-On a Ryzen 5 7640U (XDNA1, Arch) the runtime loads, but AMD's software leaves all the work to the CPU so far. XDNA2 has not been tested on real hardware. The log line `XDNA1 test run of ...` shows how many convolutions stayed on the CPU: with half of them or more there, the backend does not use the NPU.
+On a Ryzen 5 7640U (XDNA1, Arch) the whole face model runs on the NPU; license plates stay on the CPU, because their model loses too many plates in the format XDNA1 needs. XDNA2 has not been tested on real hardware. At every start the backend checks that the NPU does the work (log line `XDNA1 test run of ...`) and that it finds a drawn test face; otherwise the detection runs on the CPU.
 
-`bash scripts/test_xdna.sh` (after `cargo build`, with the runtime installed) tries several settings of AMD's runtime and writes a report. It changes nothing in the installation.
+`bash scripts/test_xdna.sh` (after `cargo build`, with the runtime installed) runs the face model on the NPU, compares results and speed with the CPU and writes a report. It changes nothing in the installation.
 
 1. Install XRT with the `amdxdna` plugin. Arch: `sudo pacman -S xrt xrt-plugin-amdxdna`. Ubuntu: [AMD's packages](https://ryzenai.docs.amd.com/en/latest/linux.html).
+
+   Arch, December 2026: `xrt` 2.25 cannot load the plugin 2.21.75 ("0 devices found", [bug report](https://github.com/amd/xdna-driver/issues/1806)). Until the plugin is updated, install the matching version and add `IgnorePkg = xrt` to `/etc/pacman.conf`:
+
+   ```sh
+   sudo pacman -U 'https://archive.archlinux.org/packages/x/xrt/xrt-1%3A2.21.75-14-x86_64.pkg.tar.zst'
+   ```
 2. Your user must be able to open `/dev/accel/accel0` (group `render` on most systems).
 3. Allow the backend to lock memory: `LimitMEMLOCK=infinity` in `streambotbackend.service` (new installs have it).
 4. Install the runtime (3 GB download, XDNA1 reads another 1.5 GB; 15 GB of free space): "Install AMD NPU support" on the webcam card of the admin panel, once a camera uses the blur and the blur is installed. It asks you to accept [AMD's license](https://ryzenai.docs.amd.com/en/latest/licenses.html). Or on the command line:
