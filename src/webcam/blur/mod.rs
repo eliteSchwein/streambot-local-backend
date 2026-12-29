@@ -3,6 +3,7 @@ mod coral;
 mod detectors;
 mod rknn;
 mod tracking;
+mod xdna;
 
 use anyhow::{Context, Result, bail, ensure};
 use opencv::{
@@ -42,8 +43,19 @@ struct Config {
     encode_args: Vec<String>,
 }
 
-pub(super) fn library_search_path(root: &Path) -> Result<std::ffi::OsString> {
+/// Where AMD's own XRT packages install to; distribution packages use the system library path.
+pub(super) const XRT_DIR: &str = "/opt/xilinx/xrt";
+
+pub(super) fn library_search_path(root: &Path, xdna: bool) -> Result<std::ffi::OsString> {
     let mut paths = vec![root.join("lib")];
+    if xdna {
+        let python = xdna::python_dir(root);
+        paths.extend([
+            Path::new(XRT_DIR).join("lib"),
+            python.join("onnxruntime/capi"),
+            python.join("voe/lib"),
+        ]);
+    }
     for site in detectors::wheel_capi(root) {
         paths.push(site.join("onnxruntime/capi"));
         paths.extend(
@@ -268,7 +280,18 @@ pub(crate) fn run(path: &OsStr) -> Result<()> {
     let size = Size::new(config.width, config.height);
     let mut frame =
         Mat::new_rows_cols_with_default(size.height, size.width, core::CV_8UC3, Scalar::all(0.0))?;
-    let reports = Arc::new(Mutex::new(Status::default()));
+    let mut initial = Status::default();
+    let wants_xdna = |enabled: bool, accelerator: &str| enabled && xdna::is_requested(accelerator);
+    if wants_xdna(config.faces, &config.face_accelerator)
+        || wants_xdna(config.plates, &config.plate_accelerator)
+    {
+        initial.warnings.extend(xdna::raise_memlock());
+        let root = config.models_dir.parent().unwrap_or(&config.models_dir);
+        if let Err(error) = detectors::use_xdna_runtime(root) {
+            initial.warnings.push(format!("xdna: {error:#}"));
+        }
+    }
+    let reports = Arc::new(Mutex::new(initial));
     let mut workers = Vec::new();
     if config.faces {
         workers.push(Worker::start(

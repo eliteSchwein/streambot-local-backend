@@ -1,6 +1,7 @@
 use super::{
     rknn::Rknn,
     tracking::{Box2, Detection, Kind, nms},
+    xdna,
 };
 use anyhow::{Context, Result, ensure};
 use opencv::{
@@ -29,6 +30,15 @@ pub(super) fn wheel_capi(root: &Path) -> impl Iterator<Item = PathBuf> {
         .flatten()
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("python"))
         .map(|entry| entry.path().join("site-packages"))
+}
+
+/// Loads AMD's ONNX Runtime for this process. The detectors share one runtime, so this comes before the first
+/// one is loaded. Without it they get the normal runtime, and the XDNA sessions report the missing provider.
+pub(super) fn use_xdna_runtime(root: &Path) -> Result<()> {
+    let library = xdna::runtime_library(root).context("AMD's ONNX Runtime is not installed")?;
+    ort::init_from(&library)
+        .map(drop)
+        .with_context(|| format!("load ONNX Runtime ({})", library.display()))
 }
 
 fn init_ort(root: &Path) -> Result<Environment> {
@@ -226,12 +236,30 @@ struct Onnx {
     session: Session,
     size: usize,
     kind: Kind,
+    name: &'static str,
     device: &'static str,
 }
 
 impl Onnx {
     fn new(model: &Path, root: &Path, kind: Kind, gpu: bool) -> Result<Self> {
         let (session, device) = session(model, root, gpu)?;
+        let name = if device.is_empty() { "cpu" } else { "gpu" };
+        Self::from_session(session, kind, name, device)
+    }
+
+    fn xdna(model: &Path, root: &Path, kind: Kind, accelerator: &str) -> Result<Self> {
+        let generation = xdna::Generation::parse(accelerator)
+            .context("no supported NPU found or its runtime is not installed")?;
+        let session = xdna::session(&init_ort(root)?, model, root, generation)?;
+        Self::from_session(session, kind, "xdna", generation.label())
+    }
+
+    fn from_session(
+        session: Session,
+        kind: Kind,
+        name: &'static str,
+        device: &'static str,
+    ) -> Result<Self> {
         let shape = session
             .inputs()
             .first()
@@ -255,6 +283,7 @@ impl Onnx {
             session,
             size,
             kind,
+            name,
             device,
         })
     }
@@ -309,7 +338,7 @@ fn map_to_frame(detections: &mut [Detection], tile: Rect, ratio: f32) {
 
 impl Detector for Onnx {
     fn name(&self) -> &'static str {
-        if self.device.is_empty() { "cpu" } else { "gpu" }
+        self.name
     }
     fn device(&self) -> &str {
         self.device
@@ -380,21 +409,31 @@ pub(super) fn load(
     models: &Path,
 ) -> Result<(Box<dyn Detector>, Vec<String>)> {
     let root = models.parent().unwrap_or(models);
+    let mut warnings = Vec::new();
+    if xdna::is_requested(accelerator) {
+        let (file, filter) = match kind {
+            Kind::Face => ("face_yunet_xdna.onnx", "faces"),
+            Kind::Plate => ("plate_640_xdna.onnx", "plates"),
+        };
+        match Onnx::xdna(&models.join(file), root, kind, accelerator) {
+            Ok(detector) => return Ok((Box::new(detector), warnings)),
+            Err(error) => {
+                warnings.push(format!("xdna: {error:#}; {filter} are detected on the CPU"))
+            }
+        }
+    }
     if kind == Kind::Plate {
         let model = [models.join("plate_640.onnx"), models.join("plate.onnx")]
             .into_iter()
             .find(|model| model.is_file())
             .context("no license plate model installed")?;
         let detector = Onnx::new(&model, root, kind, accelerator == "gpu")?;
-        let warnings = if accelerator == "gpu" && detector.device().is_empty() {
-            vec!["gpu: no usable GPU runtime, plates are detected on the CPU".into()]
-        } else {
-            Vec::new()
-        };
+        if accelerator == "gpu" && detector.device().is_empty() {
+            warnings.push("gpu: no usable GPU runtime, plates are detected on the CPU".into());
+        }
         return Ok((Box::new(detector), warnings));
     }
 
-    let mut warnings = Vec::new();
     if let Some(device) = accelerator.strip_prefix("coral:").or_else(|| {
         (accelerator == "coral"
             || (accelerator == "auto" && models.join("face_coral_edgetpu.tflite").is_file()))

@@ -1,0 +1,3749 @@
+
+quark.onnx0.14.1:¹€	
+~
+420_quantized
+	420_scale
+420_zero_point420_DequantizeLinear_Output420_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+421_quantized
+421_quantized_scale
+421_quantized_zero_point421421_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+423_quantized
+	423_scale
+423_zero_point423_DequantizeLinear_Output423_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+424_quantized
+424_quantized_scale
+424_quantized_zero_point424424_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+426_quantized
+	426_scale
+426_zero_point426_DequantizeLinear_Output426_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+427_quantized
+427_quantized_scale
+427_quantized_zero_point427427_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+429_quantized
+	429_scale
+429_zero_point429_DequantizeLinear_Output429_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+430_quantized
+430_quantized_scale
+430_quantized_zero_point430430_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+432_quantized
+	432_scale
+432_zero_point432_DequantizeLinear_Output432_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+433_quantized
+433_quantized_scale
+433_quantized_zero_point433433_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+435_quantized
+	435_scale
+435_zero_point435_DequantizeLinear_Output435_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+436_quantized
+436_quantized_scale
+436_quantized_zero_point436436_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+438_quantized
+	438_scale
+438_zero_point438_DequantizeLinear_Output438_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+439_quantized
+439_quantized_scale
+439_quantized_zero_point439439_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+441_quantized
+	441_scale
+441_zero_point441_DequantizeLinear_Output441_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+442_quantized
+442_quantized_scale
+442_quantized_zero_point442442_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+444_quantized
+	444_scale
+444_zero_point444_DequantizeLinear_Output444_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+445_quantized
+445_quantized_scale
+445_quantized_zero_point445445_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+447_quantized
+	447_scale
+447_zero_point447_DequantizeLinear_Output447_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+448_quantized
+448_quantized_scale
+448_quantized_zero_point448448_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+450_quantized
+	450_scale
+450_zero_point450_DequantizeLinear_Output450_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+451_quantized
+451_quantized_scale
+451_quantized_zero_point451451_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+453_quantized
+	453_scale
+453_zero_point453_DequantizeLinear_Output453_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+454_quantized
+454_quantized_scale
+454_quantized_zero_point454454_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+456_quantized
+	456_scale
+456_zero_point456_DequantizeLinear_Output456_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+457_quantized
+457_quantized_scale
+457_quantized_zero_point457457_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+459_quantized
+	459_scale
+459_zero_point459_DequantizeLinear_Output459_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+460_quantized
+460_quantized_scale
+460_quantized_zero_point460460_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+462_quantized
+	462_scale
+462_zero_point462_DequantizeLinear_Output462_DequantizeLinear"DequantizeLinear:com.microsoft
+z
+463_quantized
+463_quantized_scale
+463_quantized_zero_point463463_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model0.conv2.conv1.bias_quantized
+0backbone.model0.conv2.conv1.bias_quantized_scale
+5backbone.model0.conv2.conv1.bias_quantized_zero_point backbone.model0.conv2.conv1.bias1backbone.model0.conv2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model0.conv2.conv1.weight_quantized
+(backbone.model0.conv2.conv1.weight_scale
+-backbone.model0.conv2.conv1.weight_zero_point:backbone.model0.conv2.conv1.weight_DequantizeLinear_Output3backbone.model0.conv2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model1.conv1.conv1.bias_quantized
+0backbone.model1.conv1.conv1.bias_quantized_scale
+5backbone.model1.conv1.conv1.bias_quantized_zero_point backbone.model1.conv1.conv1.bias1backbone.model1.conv1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model1.conv1.conv1.weight_quantized
+(backbone.model1.conv1.conv1.weight_scale
+-backbone.model1.conv1.conv1.weight_zero_point:backbone.model1.conv1.conv1.weight_DequantizeLinear_Output3backbone.model1.conv1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model1.conv2.conv1.bias_quantized
+0backbone.model1.conv2.conv1.bias_quantized_scale
+5backbone.model1.conv2.conv1.bias_quantized_zero_point backbone.model1.conv2.conv1.bias1backbone.model1.conv2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model1.conv2.conv1.weight_quantized
+(backbone.model1.conv2.conv1.weight_scale
+-backbone.model1.conv2.conv1.weight_zero_point:backbone.model1.conv2.conv1.weight_DequantizeLinear_Output3backbone.model1.conv2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model2.conv1.conv1.bias_quantized
+0backbone.model2.conv1.conv1.bias_quantized_scale
+5backbone.model2.conv1.conv1.bias_quantized_zero_point backbone.model2.conv1.conv1.bias1backbone.model2.conv1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model2.conv1.conv1.weight_quantized
+(backbone.model2.conv1.conv1.weight_scale
+-backbone.model2.conv1.conv1.weight_zero_point:backbone.model2.conv1.conv1.weight_DequantizeLinear_Output3backbone.model2.conv1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model2.conv2.conv1.bias_quantized
+0backbone.model2.conv2.conv1.bias_quantized_scale
+5backbone.model2.conv2.conv1.bias_quantized_zero_point backbone.model2.conv2.conv1.bias1backbone.model2.conv2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model2.conv2.conv1.weight_quantized
+(backbone.model2.conv2.conv1.weight_scale
+-backbone.model2.conv2.conv1.weight_zero_point:backbone.model2.conv2.conv1.weight_DequantizeLinear_Output3backbone.model2.conv2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model3.conv1.conv1.bias_quantized
+0backbone.model3.conv1.conv1.bias_quantized_scale
+5backbone.model3.conv1.conv1.bias_quantized_zero_point backbone.model3.conv1.conv1.bias1backbone.model3.conv1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model3.conv1.conv1.weight_quantized
+(backbone.model3.conv1.conv1.weight_scale
+-backbone.model3.conv1.conv1.weight_zero_point:backbone.model3.conv1.conv1.weight_DequantizeLinear_Output3backbone.model3.conv1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model3.conv2.conv1.bias_quantized
+0backbone.model3.conv2.conv1.bias_quantized_scale
+5backbone.model3.conv2.conv1.bias_quantized_zero_point backbone.model3.conv2.conv1.bias1backbone.model3.conv2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model3.conv2.conv1.weight_quantized
+(backbone.model3.conv2.conv1.weight_scale
+-backbone.model3.conv2.conv1.weight_zero_point:backbone.model3.conv2.conv1.weight_DequantizeLinear_Output3backbone.model3.conv2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model4.conv1.conv1.bias_quantized
+0backbone.model4.conv1.conv1.bias_quantized_scale
+5backbone.model4.conv1.conv1.bias_quantized_zero_point backbone.model4.conv1.conv1.bias1backbone.model4.conv1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model4.conv1.conv1.weight_quantized
+(backbone.model4.conv1.conv1.weight_scale
+-backbone.model4.conv1.conv1.weight_zero_point:backbone.model4.conv1.conv1.weight_DequantizeLinear_Output3backbone.model4.conv1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model4.conv2.conv1.bias_quantized
+0backbone.model4.conv2.conv1.bias_quantized_scale
+5backbone.model4.conv2.conv1.bias_quantized_zero_point backbone.model4.conv2.conv1.bias1backbone.model4.conv2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model4.conv2.conv1.weight_quantized
+(backbone.model4.conv2.conv1.weight_scale
+-backbone.model4.conv2.conv1.weight_zero_point:backbone.model4.conv2.conv1.weight_DequantizeLinear_Output3backbone.model4.conv2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model5.conv1.conv1.bias_quantized
+0backbone.model5.conv1.conv1.bias_quantized_scale
+5backbone.model5.conv1.conv1.bias_quantized_zero_point backbone.model5.conv1.conv1.bias1backbone.model5.conv1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model5.conv1.conv1.weight_quantized
+(backbone.model5.conv1.conv1.weight_scale
+-backbone.model5.conv1.conv1.weight_zero_point:backbone.model5.conv1.conv1.weight_DequantizeLinear_Output3backbone.model5.conv1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+‹
+*backbone.model5.conv2.conv1.bias_quantized
+0backbone.model5.conv2.conv1.bias_quantized_scale
+5backbone.model5.conv2.conv1.bias_quantized_zero_point backbone.model5.conv2.conv1.bias1backbone.model5.conv2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+™
+,backbone.model5.conv2.conv1.weight_quantized
+(backbone.model5.conv2.conv1.weight_scale
+-backbone.model5.conv2.conv1.weight_zero_point:backbone.model5.conv2.conv1.weight_DequantizeLinear_Output3backbone.model5.conv2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+®
+1bbox_head.multi_level_bbox.0.conv1.bias_quantized
+7bbox_head.multi_level_bbox.0.conv1.bias_quantized_scale
+<bbox_head.multi_level_bbox.0.conv1.bias_quantized_zero_point'bbox_head.multi_level_bbox.0.conv1.bias8bbox_head.multi_level_bbox.0.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+¼
+3bbox_head.multi_level_bbox.0.conv1.weight_quantized
+/bbox_head.multi_level_bbox.0.conv1.weight_scale
+4bbox_head.multi_level_bbox.0.conv1.weight_zero_pointAbbox_head.multi_level_bbox.0.conv1.weight_DequantizeLinear_Output:bbox_head.multi_level_bbox.0.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+®
+1bbox_head.multi_level_bbox.0.conv2.bias_quantized
+7bbox_head.multi_level_bbox.0.conv2.bias_quantized_scale
+<bbox_head.multi_level_bbox.0.conv2.bias_quantized_zero_point'bbox_head.multi_level_bbox.0.conv2.bias8bbox_head.multi_level_bbox.0.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+¼
+3bbox_head.multi_level_bbox.0.conv2.weight_quantized
+/bbox_head.multi_level_bbox.0.conv2.weight_scale
+4bbox_head.multi_level_bbox.0.conv2.weight_zero_pointAbbox_head.multi_level_bbox.0.conv2.weight_DequantizeLinear_Output:bbox_head.multi_level_bbox.0.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+®
+1bbox_head.multi_level_bbox.1.conv1.bias_quantized
+7bbox_head.multi_level_bbox.1.conv1.bias_quantized_scale
+<bbox_head.multi_level_bbox.1.conv1.bias_quantized_zero_point'bbox_head.multi_level_bbox.1.conv1.bias8bbox_head.multi_level_bbox.1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+¼
+3bbox_head.multi_level_bbox.1.conv1.weight_quantized
+/bbox_head.multi_level_bbox.1.conv1.weight_scale
+4bbox_head.multi_level_bbox.1.conv1.weight_zero_pointAbbox_head.multi_level_bbox.1.conv1.weight_DequantizeLinear_Output:bbox_head.multi_level_bbox.1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+®
+1bbox_head.multi_level_bbox.1.conv2.bias_quantized
+7bbox_head.multi_level_bbox.1.conv2.bias_quantized_scale
+<bbox_head.multi_level_bbox.1.conv2.bias_quantized_zero_point'bbox_head.multi_level_bbox.1.conv2.bias8bbox_head.multi_level_bbox.1.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+¼
+3bbox_head.multi_level_bbox.1.conv2.weight_quantized
+/bbox_head.multi_level_bbox.1.conv2.weight_scale
+4bbox_head.multi_level_bbox.1.conv2.weight_zero_pointAbbox_head.multi_level_bbox.1.conv2.weight_DequantizeLinear_Output:bbox_head.multi_level_bbox.1.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+®
+1bbox_head.multi_level_bbox.2.conv1.bias_quantized
+7bbox_head.multi_level_bbox.2.conv1.bias_quantized_scale
+<bbox_head.multi_level_bbox.2.conv1.bias_quantized_zero_point'bbox_head.multi_level_bbox.2.conv1.bias8bbox_head.multi_level_bbox.2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+¼
+3bbox_head.multi_level_bbox.2.conv1.weight_quantized
+/bbox_head.multi_level_bbox.2.conv1.weight_scale
+4bbox_head.multi_level_bbox.2.conv1.weight_zero_pointAbbox_head.multi_level_bbox.2.conv1.weight_DequantizeLinear_Output:bbox_head.multi_level_bbox.2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+®
+1bbox_head.multi_level_bbox.2.conv2.bias_quantized
+7bbox_head.multi_level_bbox.2.conv2.bias_quantized_scale
+<bbox_head.multi_level_bbox.2.conv2.bias_quantized_zero_point'bbox_head.multi_level_bbox.2.conv2.bias8bbox_head.multi_level_bbox.2.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+¼
+3bbox_head.multi_level_bbox.2.conv2.weight_quantized
+/bbox_head.multi_level_bbox.2.conv2.weight_scale
+4bbox_head.multi_level_bbox.2.conv2.weight_zero_pointAbbox_head.multi_level_bbox.2.conv2.weight_DequantizeLinear_Output:bbox_head.multi_level_bbox.2.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_cls.0.conv1.bias_quantized
+6bbox_head.multi_level_cls.0.conv1.bias_quantized_scale
+;bbox_head.multi_level_cls.0.conv1.bias_quantized_zero_point&bbox_head.multi_level_cls.0.conv1.bias7bbox_head.multi_level_cls.0.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_cls.0.conv1.weight_quantized
+.bbox_head.multi_level_cls.0.conv1.weight_scale
+3bbox_head.multi_level_cls.0.conv1.weight_zero_point@bbox_head.multi_level_cls.0.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_cls.0.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_cls.0.conv2.bias_quantized
+6bbox_head.multi_level_cls.0.conv2.bias_quantized_scale
+;bbox_head.multi_level_cls.0.conv2.bias_quantized_zero_point&bbox_head.multi_level_cls.0.conv2.bias7bbox_head.multi_level_cls.0.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_cls.0.conv2.weight_quantized
+.bbox_head.multi_level_cls.0.conv2.weight_scale
+3bbox_head.multi_level_cls.0.conv2.weight_zero_point@bbox_head.multi_level_cls.0.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_cls.0.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_cls.1.conv1.bias_quantized
+6bbox_head.multi_level_cls.1.conv1.bias_quantized_scale
+;bbox_head.multi_level_cls.1.conv1.bias_quantized_zero_point&bbox_head.multi_level_cls.1.conv1.bias7bbox_head.multi_level_cls.1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_cls.1.conv1.weight_quantized
+.bbox_head.multi_level_cls.1.conv1.weight_scale
+3bbox_head.multi_level_cls.1.conv1.weight_zero_point@bbox_head.multi_level_cls.1.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_cls.1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_cls.1.conv2.bias_quantized
+6bbox_head.multi_level_cls.1.conv2.bias_quantized_scale
+;bbox_head.multi_level_cls.1.conv2.bias_quantized_zero_point&bbox_head.multi_level_cls.1.conv2.bias7bbox_head.multi_level_cls.1.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_cls.1.conv2.weight_quantized
+.bbox_head.multi_level_cls.1.conv2.weight_scale
+3bbox_head.multi_level_cls.1.conv2.weight_zero_point@bbox_head.multi_level_cls.1.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_cls.1.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_cls.2.conv1.bias_quantized
+6bbox_head.multi_level_cls.2.conv1.bias_quantized_scale
+;bbox_head.multi_level_cls.2.conv1.bias_quantized_zero_point&bbox_head.multi_level_cls.2.conv1.bias7bbox_head.multi_level_cls.2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_cls.2.conv1.weight_quantized
+.bbox_head.multi_level_cls.2.conv1.weight_scale
+3bbox_head.multi_level_cls.2.conv1.weight_zero_point@bbox_head.multi_level_cls.2.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_cls.2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_cls.2.conv2.bias_quantized
+6bbox_head.multi_level_cls.2.conv2.bias_quantized_scale
+;bbox_head.multi_level_cls.2.conv2.bias_quantized_zero_point&bbox_head.multi_level_cls.2.conv2.bias7bbox_head.multi_level_cls.2.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_cls.2.conv2.weight_quantized
+.bbox_head.multi_level_cls.2.conv2.weight_scale
+3bbox_head.multi_level_cls.2.conv2.weight_zero_point@bbox_head.multi_level_cls.2.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_cls.2.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_kps.0.conv1.bias_quantized
+6bbox_head.multi_level_kps.0.conv1.bias_quantized_scale
+;bbox_head.multi_level_kps.0.conv1.bias_quantized_zero_point&bbox_head.multi_level_kps.0.conv1.bias7bbox_head.multi_level_kps.0.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_kps.0.conv1.weight_quantized
+.bbox_head.multi_level_kps.0.conv1.weight_scale
+3bbox_head.multi_level_kps.0.conv1.weight_zero_point@bbox_head.multi_level_kps.0.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_kps.0.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_kps.0.conv2.bias_quantized
+6bbox_head.multi_level_kps.0.conv2.bias_quantized_scale
+;bbox_head.multi_level_kps.0.conv2.bias_quantized_zero_point&bbox_head.multi_level_kps.0.conv2.bias7bbox_head.multi_level_kps.0.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_kps.0.conv2.weight_quantized
+.bbox_head.multi_level_kps.0.conv2.weight_scale
+3bbox_head.multi_level_kps.0.conv2.weight_zero_point@bbox_head.multi_level_kps.0.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_kps.0.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_kps.1.conv1.bias_quantized
+6bbox_head.multi_level_kps.1.conv1.bias_quantized_scale
+;bbox_head.multi_level_kps.1.conv1.bias_quantized_zero_point&bbox_head.multi_level_kps.1.conv1.bias7bbox_head.multi_level_kps.1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_kps.1.conv1.weight_quantized
+.bbox_head.multi_level_kps.1.conv1.weight_scale
+3bbox_head.multi_level_kps.1.conv1.weight_zero_point@bbox_head.multi_level_kps.1.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_kps.1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_kps.1.conv2.bias_quantized
+6bbox_head.multi_level_kps.1.conv2.bias_quantized_scale
+;bbox_head.multi_level_kps.1.conv2.bias_quantized_zero_point&bbox_head.multi_level_kps.1.conv2.bias7bbox_head.multi_level_kps.1.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_kps.1.conv2.weight_quantized
+.bbox_head.multi_level_kps.1.conv2.weight_scale
+3bbox_head.multi_level_kps.1.conv2.weight_zero_point@bbox_head.multi_level_kps.1.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_kps.1.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_kps.2.conv1.bias_quantized
+6bbox_head.multi_level_kps.2.conv1.bias_quantized_scale
+;bbox_head.multi_level_kps.2.conv1.bias_quantized_zero_point&bbox_head.multi_level_kps.2.conv1.bias7bbox_head.multi_level_kps.2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_kps.2.conv1.weight_quantized
+.bbox_head.multi_level_kps.2.conv1.weight_scale
+3bbox_head.multi_level_kps.2.conv1.weight_zero_point@bbox_head.multi_level_kps.2.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_kps.2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_kps.2.conv2.bias_quantized
+6bbox_head.multi_level_kps.2.conv2.bias_quantized_scale
+;bbox_head.multi_level_kps.2.conv2.bias_quantized_zero_point&bbox_head.multi_level_kps.2.conv2.bias7bbox_head.multi_level_kps.2.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_kps.2.conv2.weight_quantized
+.bbox_head.multi_level_kps.2.conv2.weight_scale
+3bbox_head.multi_level_kps.2.conv2.weight_zero_point@bbox_head.multi_level_kps.2.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_kps.2.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_obj.0.conv1.bias_quantized
+6bbox_head.multi_level_obj.0.conv1.bias_quantized_scale
+;bbox_head.multi_level_obj.0.conv1.bias_quantized_zero_point&bbox_head.multi_level_obj.0.conv1.bias7bbox_head.multi_level_obj.0.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_obj.0.conv1.weight_quantized
+.bbox_head.multi_level_obj.0.conv1.weight_scale
+3bbox_head.multi_level_obj.0.conv1.weight_zero_point@bbox_head.multi_level_obj.0.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_obj.0.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_obj.0.conv2.bias_quantized
+6bbox_head.multi_level_obj.0.conv2.bias_quantized_scale
+;bbox_head.multi_level_obj.0.conv2.bias_quantized_zero_point&bbox_head.multi_level_obj.0.conv2.bias7bbox_head.multi_level_obj.0.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_obj.0.conv2.weight_quantized
+.bbox_head.multi_level_obj.0.conv2.weight_scale
+3bbox_head.multi_level_obj.0.conv2.weight_zero_point@bbox_head.multi_level_obj.0.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_obj.0.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_obj.1.conv1.bias_quantized
+6bbox_head.multi_level_obj.1.conv1.bias_quantized_scale
+;bbox_head.multi_level_obj.1.conv1.bias_quantized_zero_point&bbox_head.multi_level_obj.1.conv1.bias7bbox_head.multi_level_obj.1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_obj.1.conv1.weight_quantized
+.bbox_head.multi_level_obj.1.conv1.weight_scale
+3bbox_head.multi_level_obj.1.conv1.weight_zero_point@bbox_head.multi_level_obj.1.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_obj.1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_obj.1.conv2.bias_quantized
+6bbox_head.multi_level_obj.1.conv2.bias_quantized_scale
+;bbox_head.multi_level_obj.1.conv2.bias_quantized_zero_point&bbox_head.multi_level_obj.1.conv2.bias7bbox_head.multi_level_obj.1.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_obj.1.conv2.weight_quantized
+.bbox_head.multi_level_obj.1.conv2.weight_scale
+3bbox_head.multi_level_obj.1.conv2.weight_zero_point@bbox_head.multi_level_obj.1.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_obj.1.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_obj.2.conv1.bias_quantized
+6bbox_head.multi_level_obj.2.conv1.bias_quantized_scale
+;bbox_head.multi_level_obj.2.conv1.bias_quantized_zero_point&bbox_head.multi_level_obj.2.conv1.bias7bbox_head.multi_level_obj.2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_obj.2.conv1.weight_quantized
+.bbox_head.multi_level_obj.2.conv1.weight_scale
+3bbox_head.multi_level_obj.2.conv1.weight_zero_point@bbox_head.multi_level_obj.2.conv1.weight_DequantizeLinear_Output9bbox_head.multi_level_obj.2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+©
+0bbox_head.multi_level_obj.2.conv2.bias_quantized
+6bbox_head.multi_level_obj.2.conv2.bias_quantized_scale
+;bbox_head.multi_level_obj.2.conv2.bias_quantized_zero_point&bbox_head.multi_level_obj.2.conv2.bias7bbox_head.multi_level_obj.2.conv2.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+2bbox_head.multi_level_obj.2.conv2.weight_quantized
+.bbox_head.multi_level_obj.2.conv2.weight_scale
+3bbox_head.multi_level_obj.2.conv2.weight_zero_point@bbox_head.multi_level_obj.2.conv2.weight_DequantizeLinear_Output9bbox_head.multi_level_obj.2.conv2.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+x
+input
+input_scale
+input_zero_pointinput_QuantizeLinear_Outputinput_QuantizeLinear"QuantizeLinear:com.microsoft
+†
+)neck.lateral_convs.0.conv1.bias_quantized
+/neck.lateral_convs.0.conv1.bias_quantized_scale
+4neck.lateral_convs.0.conv1.bias_quantized_zero_pointneck.lateral_convs.0.conv1.bias0neck.lateral_convs.0.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+”
++neck.lateral_convs.0.conv1.weight_quantized
+'neck.lateral_convs.0.conv1.weight_scale
+,neck.lateral_convs.0.conv1.weight_zero_point9neck.lateral_convs.0.conv1.weight_DequantizeLinear_Output2neck.lateral_convs.0.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+†
+)neck.lateral_convs.1.conv1.bias_quantized
+/neck.lateral_convs.1.conv1.bias_quantized_scale
+4neck.lateral_convs.1.conv1.bias_quantized_zero_pointneck.lateral_convs.1.conv1.bias0neck.lateral_convs.1.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+”
++neck.lateral_convs.1.conv1.weight_quantized
+'neck.lateral_convs.1.conv1.weight_scale
+,neck.lateral_convs.1.conv1.weight_zero_point9neck.lateral_convs.1.conv1.weight_DequantizeLinear_Output2neck.lateral_convs.1.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+†
+)neck.lateral_convs.2.conv1.bias_quantized
+/neck.lateral_convs.2.conv1.bias_quantized_scale
+4neck.lateral_convs.2.conv1.bias_quantized_zero_pointneck.lateral_convs.2.conv1.bias0neck.lateral_convs.2.conv1.bias_DequantizeLinear"DequantizeLinear:com.microsoft
+”
++neck.lateral_convs.2.conv1.weight_quantized
+'neck.lateral_convs.2.conv1.weight_scale
+,neck.lateral_convs.2.conv1.weight_zero_point9neck.lateral_convs.2.conv1.weight_DequantizeLinear_Output2neck.lateral_convs.2.conv1.weight_DequantizeLinear"DequantizeLinear:com.microsoft
+”
+input_QuantizeLinear_Output
+input_scale
+input_zero_pointinput_DequantizeLinear_Outputinput_DequantizeLinear"DequantizeLinear:com.microsoft
+²
+input_DequantizeLinear_Output
+420_DequantizeLinear_Output
+421419Conv_0"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+419184Relu_1"Relu
+n
+184
+	184_scale
+184_zero_point184_QuantizeLinear_Output184_QuantizeLinear"QuantizeLinear:com.microsoft
+
+184_QuantizeLinear_Output
+	184_scale
+184_zero_point184_DequantizeLinear_Output184_DequantizeLinear"DequantizeLinear:com.microsoft
+ל
+184_DequantizeLinear_Output
+:backbone.model0.conv2.conv1.weight_DequantizeLinear_Output
+ backbone.model0.conv2.conv1.bias185Conv_2"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+185
+	185_scale
+185_zero_point185_QuantizeLinear_Output185_QuantizeLinear"QuantizeLinear:com.microsoft
+
+185_QuantizeLinear_Output
+	185_scale
+185_zero_point185_DequantizeLinear_Output185_DequantizeLinear"DequantizeLinear:com.microsoft
+°
+185_DequantizeLinear_Output
+423_DequantizeLinear_Output
+424422Conv_3"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+422188Relu_4"Relu
+n
+188
+	188_scale
+188_zero_point188_QuantizeLinear_Output188_QuantizeLinear"QuantizeLinear:com.microsoft
+
+188_QuantizeLinear_Output
+	188_scale
+188_zero_point188_DequantizeLinear_Output188_DequantizeLinear"DequantizeLinear:com.microsoft
+„
+188_DequantizeLinear_Output189	MaxPool_5"MaxPool*
+	ceil_mode  *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+189
+	189_scale
+189_zero_point189_QuantizeLinear_Output189_QuantizeLinear"QuantizeLinear:com.microsoft
+
+189_QuantizeLinear_Output
+	189_scale
+189_zero_point189_DequantizeLinear_Output189_DequantizeLinear"DequantizeLinear:com.microsoft
+ל
+189_DequantizeLinear_Output
+:backbone.model1.conv1.conv1.weight_DequantizeLinear_Output
+ backbone.model1.conv1.conv1.bias190Conv_6"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+190
+	190_scale
+190_zero_point190_QuantizeLinear_Output190_QuantizeLinear"QuantizeLinear:com.microsoft
+
+190_QuantizeLinear_Output
+	190_scale
+190_zero_point190_DequantizeLinear_Output190_DequantizeLinear"DequantizeLinear:com.microsoft
+°
+190_DequantizeLinear_Output
+426_DequantizeLinear_Output
+427425Conv_7"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+425193Relu_8"Relu
+n
+193
+	193_scale
+193_zero_point193_QuantizeLinear_Output193_QuantizeLinear"QuantizeLinear:com.microsoft
+
+193_QuantizeLinear_Output
+	193_scale
+193_zero_point193_DequantizeLinear_Output193_DequantizeLinear"DequantizeLinear:com.microsoft
+ל
+193_DequantizeLinear_Output
+:backbone.model1.conv2.conv1.weight_DequantizeLinear_Output
+ backbone.model1.conv2.conv1.bias194Conv_9"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+194
+	194_scale
+194_zero_point194_QuantizeLinear_Output194_QuantizeLinear"QuantizeLinear:com.microsoft
+
+194_QuantizeLinear_Output
+	194_scale
+194_zero_point194_DequantizeLinear_Output194_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+194_DequantizeLinear_Output
+429_DequantizeLinear_Output
+430428Conv_10"Conv*
+	dilations@@ *
+group  *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+428197Relu_11"Relu
+n
+197
+	197_scale
+197_zero_point197_QuantizeLinear_Output197_QuantizeLinear"QuantizeLinear:com.microsoft
+
+197_QuantizeLinear_Output
+	197_scale
+197_zero_point197_DequantizeLinear_Output197_DequantizeLinear"DequantizeLinear:com.microsoft
+ם
+197_DequantizeLinear_Output
+:backbone.model2.conv1.conv1.weight_DequantizeLinear_Output
+ backbone.model2.conv1.conv1.bias198Conv_12"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+198
+	198_scale
+198_zero_point198_QuantizeLinear_Output198_QuantizeLinear"QuantizeLinear:com.microsoft
+
+198_QuantizeLinear_Output
+	198_scale
+198_zero_point198_DequantizeLinear_Output198_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+198_DequantizeLinear_Output
+432_DequantizeLinear_Output
+433431Conv_13"Conv*
+	dilations@@ *
+group  *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+431201Relu_14"Relu
+n
+201
+	201_scale
+201_zero_point201_QuantizeLinear_Output201_QuantizeLinear"QuantizeLinear:com.microsoft
+
+201_QuantizeLinear_Output
+	201_scale
+201_zero_point201_DequantizeLinear_Output201_DequantizeLinear"DequantizeLinear:com.microsoft
+ם
+201_DequantizeLinear_Output
+:backbone.model2.conv2.conv1.weight_DequantizeLinear_Output
+ backbone.model2.conv2.conv1.bias202Conv_15"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+202
+	202_scale
+202_zero_point202_QuantizeLinear_Output202_QuantizeLinear"QuantizeLinear:com.microsoft
+
+202_QuantizeLinear_Output
+	202_scale
+202_zero_point202_DequantizeLinear_Output202_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+202_DequantizeLinear_Output
+435_DequantizeLinear_Output
+436434Conv_16"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+434205Relu_17"Relu
+n
+205
+	205_scale
+205_zero_point205_QuantizeLinear_Output205_QuantizeLinear"QuantizeLinear:com.microsoft
+
+205_QuantizeLinear_Output
+	205_scale
+205_zero_point205_DequantizeLinear_Output205_DequantizeLinear"DequantizeLinear:com.microsoft
+…
+205_DequantizeLinear_Output206
+MaxPool_18"MaxPool*
+	ceil_mode  *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+206
+	206_scale
+206_zero_point206_QuantizeLinear_Output206_QuantizeLinear"QuantizeLinear:com.microsoft
+
+206_QuantizeLinear_Output
+	206_scale
+206_zero_point206_DequantizeLinear_Output206_DequantizeLinear"DequantizeLinear:com.microsoft
+ם
+206_DequantizeLinear_Output
+:backbone.model3.conv1.conv1.weight_DequantizeLinear_Output
+ backbone.model3.conv1.conv1.bias207Conv_19"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+207
+	207_scale
+207_zero_point207_QuantizeLinear_Output207_QuantizeLinear"QuantizeLinear:com.microsoft
+
+207_QuantizeLinear_Output
+	207_scale
+207_zero_point207_DequantizeLinear_Output207_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+207_DequantizeLinear_Output
+438_DequantizeLinear_Output
+439437Conv_20"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+437210Relu_21"Relu
+n
+210
+	210_scale
+210_zero_point210_QuantizeLinear_Output210_QuantizeLinear"QuantizeLinear:com.microsoft
+
+210_QuantizeLinear_Output
+	210_scale
+210_zero_point210_DequantizeLinear_Output210_DequantizeLinear"DequantizeLinear:com.microsoft
+ם
+210_DequantizeLinear_Output
+:backbone.model3.conv2.conv1.weight_DequantizeLinear_Output
+ backbone.model3.conv2.conv1.bias211Conv_22"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+211
+	211_scale
+211_zero_point211_QuantizeLinear_Output211_QuantizeLinear"QuantizeLinear:com.microsoft
+
+211_QuantizeLinear_Output
+	211_scale
+211_zero_point211_DequantizeLinear_Output211_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+211_DequantizeLinear_Output
+441_DequantizeLinear_Output
+442440Conv_23"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+440214Relu_24"Relu
+n
+214
+	214_scale
+214_zero_point214_QuantizeLinear_Output214_QuantizeLinear"QuantizeLinear:com.microsoft
+
+214_QuantizeLinear_Output
+	214_scale
+214_zero_point214_DequantizeLinear_Output214_DequantizeLinear"DequantizeLinear:com.microsoft
+…
+214_DequantizeLinear_Output215
+MaxPool_25"MaxPool*
+	ceil_mode  *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+215
+	215_scale
+215_zero_point215_QuantizeLinear_Output215_QuantizeLinear"QuantizeLinear:com.microsoft
+
+215_QuantizeLinear_Output
+	215_scale
+215_zero_point215_DequantizeLinear_Output215_DequantizeLinear"DequantizeLinear:com.microsoft
+ם
+215_DequantizeLinear_Output
+:backbone.model4.conv1.conv1.weight_DequantizeLinear_Output
+ backbone.model4.conv1.conv1.bias216Conv_26"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+216
+	216_scale
+216_zero_point216_QuantizeLinear_Output216_QuantizeLinear"QuantizeLinear:com.microsoft
+
+216_QuantizeLinear_Output
+	216_scale
+216_zero_point216_DequantizeLinear_Output216_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+216_DequantizeLinear_Output
+444_DequantizeLinear_Output
+445443Conv_27"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+443219Relu_28"Relu
+n
+219
+	219_scale
+219_zero_point219_QuantizeLinear_Output219_QuantizeLinear"QuantizeLinear:com.microsoft
+
+219_QuantizeLinear_Output
+	219_scale
+219_zero_point219_DequantizeLinear_Output219_DequantizeLinear"DequantizeLinear:com.microsoft
+ם
+219_DequantizeLinear_Output
+:backbone.model4.conv2.conv1.weight_DequantizeLinear_Output
+ backbone.model4.conv2.conv1.bias220Conv_29"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+220
+	220_scale
+220_zero_point220_QuantizeLinear_Output220_QuantizeLinear"QuantizeLinear:com.microsoft
+
+220_QuantizeLinear_Output
+	220_scale
+220_zero_point220_DequantizeLinear_Output220_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+220_DequantizeLinear_Output
+447_DequantizeLinear_Output
+448446Conv_30"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+446223Relu_31"Relu
+n
+223
+	223_scale
+223_zero_point223_QuantizeLinear_Output223_QuantizeLinear"QuantizeLinear:com.microsoft
+
+223_QuantizeLinear_Output
+	223_scale
+223_zero_point223_DequantizeLinear_Output223_DequantizeLinear"DequantizeLinear:com.microsoft
+…
+223_DequantizeLinear_Output224
+MaxPool_32"MaxPool*
+	ceil_mode  *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+224
+	224_scale
+224_zero_point224_QuantizeLinear_Output224_QuantizeLinear"QuantizeLinear:com.microsoft
+
+224_QuantizeLinear_Output
+	224_scale
+224_zero_point224_DequantizeLinear_Output224_DequantizeLinear"DequantizeLinear:com.microsoft
+ם
+224_DequantizeLinear_Output
+:backbone.model5.conv1.conv1.weight_DequantizeLinear_Output
+ backbone.model5.conv1.conv1.bias225Conv_33"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+225
+	225_scale
+225_zero_point225_QuantizeLinear_Output225_QuantizeLinear"QuantizeLinear:com.microsoft
+
+225_QuantizeLinear_Output
+	225_scale
+225_zero_point225_DequantizeLinear_Output225_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+225_DequantizeLinear_Output
+450_DequantizeLinear_Output
+451449Conv_34"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+449228Relu_35"Relu
+n
+228
+	228_scale
+228_zero_point228_QuantizeLinear_Output228_QuantizeLinear"QuantizeLinear:com.microsoft
+
+228_QuantizeLinear_Output
+	228_scale
+228_zero_point228_DequantizeLinear_Output228_DequantizeLinear"DequantizeLinear:com.microsoft
+ם
+228_DequantizeLinear_Output
+:backbone.model5.conv2.conv1.weight_DequantizeLinear_Output
+ backbone.model5.conv2.conv1.bias229Conv_36"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+229
+	229_scale
+229_zero_point229_QuantizeLinear_Output229_QuantizeLinear"QuantizeLinear:com.microsoft
+
+229_QuantizeLinear_Output
+	229_scale
+229_zero_point229_DequantizeLinear_Output229_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+229_DequantizeLinear_Output
+453_DequantizeLinear_Output
+454452Conv_37"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+452232Relu_38"Relu
+n
+232
+	232_scale
+232_zero_point232_QuantizeLinear_Output232_QuantizeLinear"QuantizeLinear:com.microsoft
+
+232_QuantizeLinear_Output
+	232_scale
+232_zero_point232_DequantizeLinear_Output232_DequantizeLinear"DequantizeLinear:com.microsoft
+כ
+232_DequantizeLinear_Output
+9neck.lateral_convs.2.conv1.weight_DequantizeLinear_Output
+neck.lateral_convs.2.conv1.bias233Conv_39"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+233
+	233_scale
+233_zero_point233_QuantizeLinear_Output233_QuantizeLinear"QuantizeLinear:com.microsoft
+
+233_QuantizeLinear_Output
+	233_scale
+233_zero_point233_DequantizeLinear_Output233_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+233_DequantizeLinear_Output
+456_DequantizeLinear_Output
+457455Conv_40"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+
+455236Relu_41"Relu
+n
+236
+	236_scale
+236_zero_point236_QuantizeLinear_Output236_QuantizeLinear"QuantizeLinear:com.microsoft
+
+236_QuantizeLinear_Output
+	236_scale
+236_zero_point236_DequantizeLinear_Output236_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+236_DequantizeLinear_Output
+240
+464241	Resize_43"Resize*/
+coordinate_transformation_mode"
+asymmetric *
+cubic_coeff_a  @¿ *
+mode"nearest *
+nearest_mode"floor 
+ש
+236_DequantizeLinear_Output
+@bbox_head.multi_level_cls.2.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_cls.2.conv1.bias261Conv_58"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+û
+236_DequantizeLinear_Output
+Abbox_head.multi_level_bbox.2.conv1.weight_DequantizeLinear_Output
+'bbox_head.multi_level_bbox.2.conv1.bias267Conv_64"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+ש
+236_DequantizeLinear_Output
+@bbox_head.multi_level_obj.2.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_obj.2.conv1.bias273Conv_70"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+ש
+236_DequantizeLinear_Output
+@bbox_head.multi_level_kps.2.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_kps.2.conv1.bias279Conv_76"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+241
+	241_scale
+241_zero_point241_QuantizeLinear_Output241_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+261
+	261_scale
+261_zero_point261_QuantizeLinear_Output261_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+267
+	267_scale
+267_zero_point267_QuantizeLinear_Output267_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+273
+	273_scale
+273_zero_point273_QuantizeLinear_Output273_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+279
+	279_scale
+279_zero_point279_QuantizeLinear_Output279_QuantizeLinear"QuantizeLinear:com.microsoft
+
+241_QuantizeLinear_Output
+	241_scale
+241_zero_point241_DequantizeLinear_Output241_DequantizeLinear"DequantizeLinear:com.microsoft
+
+261_QuantizeLinear_Output
+	261_scale
+261_zero_point261_DequantizeLinear_Output261_DequantizeLinear"DequantizeLinear:com.microsoft
+
+267_QuantizeLinear_Output
+	267_scale
+267_zero_point267_DequantizeLinear_Output267_DequantizeLinear"DequantizeLinear:com.microsoft
+
+273_QuantizeLinear_Output
+	273_scale
+273_zero_point273_DequantizeLinear_Output273_DequantizeLinear"DequantizeLinear:com.microsoft
+
+279_QuantizeLinear_Output
+	279_scale
+279_zero_point279_DequantizeLinear_Output279_DequantizeLinear"DequantizeLinear:com.microsoft
+L
+223_DequantizeLinear_Output
+241_DequantizeLinear_Output242Add_44"Add
+ש
+261_DequantizeLinear_Output
+@bbox_head.multi_level_cls.2.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_cls.2.conv2.bias262Conv_59"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+û
+267_DequantizeLinear_Output
+Abbox_head.multi_level_bbox.2.conv2.weight_DequantizeLinear_Output
+'bbox_head.multi_level_bbox.2.conv2.bias268Conv_65"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+ש
+273_DequantizeLinear_Output
+@bbox_head.multi_level_obj.2.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_obj.2.conv2.bias274Conv_71"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+ש
+279_DequantizeLinear_Output
+@bbox_head.multi_level_kps.2.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_kps.2.conv2.bias280Conv_77"Conv*
+	dilations@@ *
+group
+ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+n
+242
+	242_scale
+242_zero_point242_QuantizeLinear_Output242_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+262
+	262_scale
+262_zero_point262_QuantizeLinear_Output262_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+268
+	268_scale
+268_zero_point268_QuantizeLinear_Output268_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+274
+	274_scale
+274_zero_point274_QuantizeLinear_Output274_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+280
+	280_scale
+280_zero_point280_QuantizeLinear_Output280_QuantizeLinear"QuantizeLinear:com.microsoft
+
+242_QuantizeLinear_Output
+	242_scale
+242_zero_point242_DequantizeLinear_Output242_DequantizeLinear"DequantizeLinear:com.microsoft
+
+262_QuantizeLinear_Output
+	262_scale
+262_zero_point262_DequantizeLinear_Output262_DequantizeLinear"DequantizeLinear:com.microsoft
+
+268_QuantizeLinear_Output
+	268_scale
+268_zero_point268_DequantizeLinear_Output268_DequantizeLinear"DequantizeLinear:com.microsoft
+
+274_QuantizeLinear_Output
+	274_scale
+274_zero_point274_DequantizeLinear_Output274_DequantizeLinear"DequantizeLinear:com.microsoft
+
+280_QuantizeLinear_Output
+	280_scale
+280_zero_point280_DequantizeLinear_Output280_DequantizeLinear"DequantizeLinear:com.microsoft
+כ
+242_DequantizeLinear_Output
+9neck.lateral_convs.1.conv1.weight_DequantizeLinear_Output
+neck.lateral_convs.1.conv1.bias243Conv_45"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+5
+262_DequantizeLinear_Output
+290315305"Reshape
+O
+268_DequantizeLinear_Output375Transpose_140"	Transpose*
+perm@ @@@ 
+5
+274_DequantizeLinear_Output
+290351341"Reshape
+O
+280_DequantizeLinear_Output408Transpose_161"	Transpose*
+perm@ @@@ 
+n
+243
+	243_scale
+243_zero_point243_QuantizeLinear_Output243_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+315
+	262_scale
+262_zero_point315_QuantizeLinear_Output315_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+375
+	268_scale
+268_zero_point375_QuantizeLinear_Output375_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+351
+	274_scale
+274_zero_point351_QuantizeLinear_Output351_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+408
+	280_scale
+280_zero_point408_QuantizeLinear_Output408_QuantizeLinear"QuantizeLinear:com.microsoft
+
+243_QuantizeLinear_Output
+	243_scale
+243_zero_point243_DequantizeLinear_Output243_DequantizeLinear"DequantizeLinear:com.microsoft
+
+315_QuantizeLinear_Output
+	262_scale
+262_zero_point315_DequantizeLinear_Output315_DequantizeLinear"DequantizeLinear:com.microsoft
+
+375_QuantizeLinear_Output
+	268_scale
+268_zero_point375_DequantizeLinear_Output375_DequantizeLinear"DequantizeLinear:com.microsoft
+
+351_QuantizeLinear_Output
+	274_scale
+274_zero_point351_DequantizeLinear_Output351_DequantizeLinear"DequantizeLinear:com.microsoft
+
+408_QuantizeLinear_Output
+	280_scale
+280_zero_point408_DequantizeLinear_Output408_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+243_DequantizeLinear_Output
+459_DequantizeLinear_Output
+460458Conv_46"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+P
+315_DequantizeLinear_Outputcls_32_QuantizeLinear_InputSigmoid_101"Sigmoid
+V
+375_DequantizeLinear_Output
+362bbox_32_QuantizeLinear_InputReshape_146"Reshape
+P
+351_DequantizeLinear_Outputobj_32_QuantizeLinear_InputSigmoid_125"Sigmoid
+U
+408_DequantizeLinear_Output
+395kps_32_QuantizeLinear_InputReshape_167"Reshape
+
+458246Relu_47"Relu
+’
+cls_32_QuantizeLinear_Input
+cls_32_scale
+cls_32_zero_pointcls_32_QuantizeLinear_Outputcls_32_QuantizeLinear"QuantizeLinear:com.microsoft
+
+bbox_32_QuantizeLinear_Input
+	268_scale
+268_zero_pointbbox_32_QuantizeLinear_Outputbbox_32_QuantizeLinear"QuantizeLinear:com.microsoft
+’
+obj_32_QuantizeLinear_Input
+obj_32_scale
+obj_32_zero_pointobj_32_QuantizeLinear_Outputobj_32_QuantizeLinear"QuantizeLinear:com.microsoft
+
+kps_32_QuantizeLinear_Input
+	280_scale
+280_zero_pointkps_32_QuantizeLinear_Outputkps_32_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+246
+	246_scale
+246_zero_point246_QuantizeLinear_Output246_QuantizeLinear"QuantizeLinear:com.microsoft
+
+cls_32_QuantizeLinear_Output
+cls_32_scale
+cls_32_zero_pointcls_32cls_32_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+bbox_32_QuantizeLinear_Output
+	268_scale
+268_zero_pointbbox_32bbox_32_DequantizeLinear"DequantizeLinear:com.microsoft
+
+obj_32_QuantizeLinear_Output
+obj_32_scale
+obj_32_zero_pointobj_32obj_32_DequantizeLinear"DequantizeLinear:com.microsoft
+{
+kps_32_QuantizeLinear_Output
+	280_scale
+280_zero_pointkps_32kps_32_DequantizeLinear"DequantizeLinear:com.microsoft
+
+246_QuantizeLinear_Output
+	246_scale
+246_zero_point246_DequantizeLinear_Output246_DequantizeLinear"DequantizeLinear:com.microsoft
+·
+246_DequantizeLinear_Output
+240
+464251	Resize_49"Resize*/
+coordinate_transformation_mode"
+asymmetric *
+cubic_coeff_a  @¿ *
+mode"nearest *
+nearest_mode"floor 
+ש
+246_DequantizeLinear_Output
+@bbox_head.multi_level_cls.1.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_cls.1.conv1.bias259Conv_56"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+û
+246_DequantizeLinear_Output
+Abbox_head.multi_level_bbox.1.conv1.weight_DequantizeLinear_Output
+'bbox_head.multi_level_bbox.1.conv1.bias265Conv_62"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+ש
+246_DequantizeLinear_Output
+@bbox_head.multi_level_obj.1.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_obj.1.conv1.bias271Conv_68"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+ש
+246_DequantizeLinear_Output
+@bbox_head.multi_level_kps.1.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_kps.1.conv1.bias277Conv_74"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+251
+	251_scale
+251_zero_point251_QuantizeLinear_Output251_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+259
+	259_scale
+259_zero_point259_QuantizeLinear_Output259_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+265
+	265_scale
+265_zero_point265_QuantizeLinear_Output265_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+271
+	271_scale
+271_zero_point271_QuantizeLinear_Output271_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+277
+	277_scale
+277_zero_point277_QuantizeLinear_Output277_QuantizeLinear"QuantizeLinear:com.microsoft
+
+251_QuantizeLinear_Output
+	251_scale
+251_zero_point251_DequantizeLinear_Output251_DequantizeLinear"DequantizeLinear:com.microsoft
+
+259_QuantizeLinear_Output
+	259_scale
+259_zero_point259_DequantizeLinear_Output259_DequantizeLinear"DequantizeLinear:com.microsoft
+
+265_QuantizeLinear_Output
+	265_scale
+265_zero_point265_DequantizeLinear_Output265_DequantizeLinear"DequantizeLinear:com.microsoft
+
+271_QuantizeLinear_Output
+	271_scale
+271_zero_point271_DequantizeLinear_Output271_DequantizeLinear"DequantizeLinear:com.microsoft
+
+277_QuantizeLinear_Output
+	277_scale
+277_zero_point277_DequantizeLinear_Output277_DequantizeLinear"DequantizeLinear:com.microsoft
+L
+214_DequantizeLinear_Output
+251_DequantizeLinear_Output252Add_50"Add
+ש
+259_DequantizeLinear_Output
+@bbox_head.multi_level_cls.1.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_cls.1.conv2.bias260Conv_57"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+û
+265_DequantizeLinear_Output
+Abbox_head.multi_level_bbox.1.conv2.weight_DequantizeLinear_Output
+'bbox_head.multi_level_bbox.1.conv2.bias266Conv_63"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+ש
+271_DequantizeLinear_Output
+@bbox_head.multi_level_obj.1.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_obj.1.conv2.bias272Conv_69"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+ש
+277_DequantizeLinear_Output
+@bbox_head.multi_level_kps.1.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_kps.1.conv2.bias278Conv_75"Conv*
+	dilations@@ *
+group
+ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+n
+252
+	252_scale
+252_zero_point252_QuantizeLinear_Output252_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+260
+	260_scale
+260_zero_point260_QuantizeLinear_Output260_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+266
+	266_scale
+266_zero_point266_QuantizeLinear_Output266_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+272
+	272_scale
+272_zero_point272_QuantizeLinear_Output272_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+278
+	278_scale
+278_zero_point278_QuantizeLinear_Output278_QuantizeLinear"QuantizeLinear:com.microsoft
+
+252_QuantizeLinear_Output
+	252_scale
+252_zero_point252_DequantizeLinear_Output252_DequantizeLinear"DequantizeLinear:com.microsoft
+
+260_QuantizeLinear_Output
+	260_scale
+260_zero_point260_DequantizeLinear_Output260_DequantizeLinear"DequantizeLinear:com.microsoft
+
+266_QuantizeLinear_Output
+	266_scale
+266_zero_point266_DequantizeLinear_Output266_DequantizeLinear"DequantizeLinear:com.microsoft
+
+272_QuantizeLinear_Output
+	272_scale
+272_zero_point272_DequantizeLinear_Output272_DequantizeLinear"DequantizeLinear:com.microsoft
+
+278_QuantizeLinear_Output
+	278_scale
+278_zero_point278_DequantizeLinear_Output278_DequantizeLinear"DequantizeLinear:com.microsoft
+כ
+252_DequantizeLinear_Output
+9neck.lateral_convs.0.conv1.weight_DequantizeLinear_Output
+neck.lateral_convs.0.conv1.bias253Conv_51"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+5
+260_DequantizeLinear_Output
+290303293"Reshape
+O
+266_DequantizeLinear_Output364Transpose_133"	Transpose*
+perm@ @@@ 
+5
+272_DequantizeLinear_Output
+290339329"Reshape
+O
+278_DequantizeLinear_Output397Transpose_154"	Transpose*
+perm@ @@@ 
+n
+253
+	253_scale
+253_zero_point253_QuantizeLinear_Output253_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+303
+	260_scale
+260_zero_point303_QuantizeLinear_Output303_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+364
+	266_scale
+266_zero_point364_QuantizeLinear_Output364_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+339
+	272_scale
+272_zero_point339_QuantizeLinear_Output339_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+397
+	278_scale
+278_zero_point397_QuantizeLinear_Output397_QuantizeLinear"QuantizeLinear:com.microsoft
+
+253_QuantizeLinear_Output
+	253_scale
+253_zero_point253_DequantizeLinear_Output253_DequantizeLinear"DequantizeLinear:com.microsoft
+
+303_QuantizeLinear_Output
+	260_scale
+260_zero_point303_DequantizeLinear_Output303_DequantizeLinear"DequantizeLinear:com.microsoft
+
+364_QuantizeLinear_Output
+	266_scale
+266_zero_point364_DequantizeLinear_Output364_DequantizeLinear"DequantizeLinear:com.microsoft
+
+339_QuantizeLinear_Output
+	272_scale
+272_zero_point339_DequantizeLinear_Output339_DequantizeLinear"DequantizeLinear:com.microsoft
+
+397_QuantizeLinear_Output
+	278_scale
+278_zero_point397_DequantizeLinear_Output397_DequantizeLinear"DequantizeLinear:com.microsoft
+±
+253_DequantizeLinear_Output
+462_DequantizeLinear_Output
+463461Conv_52"Conv*
+	dilations@@ *
+group@ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+O
+303_DequantizeLinear_Outputcls_16_QuantizeLinear_Input
+Sigmoid_93"Sigmoid
+V
+364_DequantizeLinear_Output
+362bbox_16_QuantizeLinear_InputReshape_139"Reshape
+P
+339_DequantizeLinear_Outputobj_16_QuantizeLinear_InputSigmoid_117"Sigmoid
+U
+397_DequantizeLinear_Output
+395kps_16_QuantizeLinear_InputReshape_160"Reshape
+
+461256Relu_53"Relu
+’
+cls_16_QuantizeLinear_Input
+cls_16_scale
+cls_16_zero_pointcls_16_QuantizeLinear_Outputcls_16_QuantizeLinear"QuantizeLinear:com.microsoft
+
+bbox_16_QuantizeLinear_Input
+	266_scale
+266_zero_pointbbox_16_QuantizeLinear_Outputbbox_16_QuantizeLinear"QuantizeLinear:com.microsoft
+’
+obj_16_QuantizeLinear_Input
+obj_16_scale
+obj_16_zero_pointobj_16_QuantizeLinear_Outputobj_16_QuantizeLinear"QuantizeLinear:com.microsoft
+
+kps_16_QuantizeLinear_Input
+	278_scale
+278_zero_pointkps_16_QuantizeLinear_Outputkps_16_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+256
+	256_scale
+256_zero_point256_QuantizeLinear_Output256_QuantizeLinear"QuantizeLinear:com.microsoft
+
+cls_16_QuantizeLinear_Output
+cls_16_scale
+cls_16_zero_pointcls_16cls_16_DequantizeLinear"DequantizeLinear:com.microsoft
+~
+bbox_16_QuantizeLinear_Output
+	266_scale
+266_zero_pointbbox_16bbox_16_DequantizeLinear"DequantizeLinear:com.microsoft
+
+obj_16_QuantizeLinear_Output
+obj_16_scale
+obj_16_zero_pointobj_16obj_16_DequantizeLinear"DequantizeLinear:com.microsoft
+{
+kps_16_QuantizeLinear_Output
+	278_scale
+278_zero_pointkps_16kps_16_DequantizeLinear"DequantizeLinear:com.microsoft
+
+256_QuantizeLinear_Output
+	256_scale
+256_zero_point256_DequantizeLinear_Output256_DequantizeLinear"DequantizeLinear:com.microsoft
+ש
+256_DequantizeLinear_Output
+@bbox_head.multi_level_cls.0.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_cls.0.conv1.bias257Conv_54"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+û
+256_DequantizeLinear_Output
+Abbox_head.multi_level_bbox.0.conv1.weight_DequantizeLinear_Output
+'bbox_head.multi_level_bbox.0.conv1.bias263Conv_60"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+ש
+256_DequantizeLinear_Output
+@bbox_head.multi_level_obj.0.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_obj.0.conv1.bias269Conv_66"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+ש
+256_DequantizeLinear_Output
+@bbox_head.multi_level_kps.0.conv1.weight_DequantizeLinear_Output
+&bbox_head.multi_level_kps.0.conv1.bias275Conv_72"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@ @ @ @  *
+strides@@ 
+n
+257
+	257_scale
+257_zero_point257_QuantizeLinear_Output257_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+263
+	263_scale
+263_zero_point263_QuantizeLinear_Output263_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+269
+	269_scale
+269_zero_point269_QuantizeLinear_Output269_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+275
+	275_scale
+275_zero_point275_QuantizeLinear_Output275_QuantizeLinear"QuantizeLinear:com.microsoft
+
+257_QuantizeLinear_Output
+	257_scale
+257_zero_point257_DequantizeLinear_Output257_DequantizeLinear"DequantizeLinear:com.microsoft
+
+263_QuantizeLinear_Output
+	263_scale
+263_zero_point263_DequantizeLinear_Output263_DequantizeLinear"DequantizeLinear:com.microsoft
+
+269_QuantizeLinear_Output
+	269_scale
+269_zero_point269_DequantizeLinear_Output269_DequantizeLinear"DequantizeLinear:com.microsoft
+
+275_QuantizeLinear_Output
+	275_scale
+275_zero_point275_DequantizeLinear_Output275_DequantizeLinear"DequantizeLinear:com.microsoft
+ש
+257_DequantizeLinear_Output
+@bbox_head.multi_level_cls.0.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_cls.0.conv2.bias258Conv_55"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+û
+263_DequantizeLinear_Output
+Abbox_head.multi_level_bbox.0.conv2.weight_DequantizeLinear_Output
+'bbox_head.multi_level_bbox.0.conv2.bias264Conv_61"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+ש
+269_DequantizeLinear_Output
+@bbox_head.multi_level_obj.0.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_obj.0.conv2.bias270Conv_67"Conv*
+	dilations@@ *
+group *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+ש
+275_DequantizeLinear_Output
+@bbox_head.multi_level_kps.0.conv2.weight_DequantizeLinear_Output
+&bbox_head.multi_level_kps.0.conv2.bias276Conv_73"Conv*
+	dilations@@ *
+group
+ *
+kernel_shape@@ *
+pads@@@@ *
+strides@@ 
+n
+258
+	258_scale
+258_zero_point258_QuantizeLinear_Output258_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+264
+	264_scale
+264_zero_point264_QuantizeLinear_Output264_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+270
+	270_scale
+270_zero_point270_QuantizeLinear_Output270_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+276
+	276_scale
+276_zero_point276_QuantizeLinear_Output276_QuantizeLinear"QuantizeLinear:com.microsoft
+
+258_QuantizeLinear_Output
+	258_scale
+258_zero_point258_DequantizeLinear_Output258_DequantizeLinear"DequantizeLinear:com.microsoft
+
+264_QuantizeLinear_Output
+	264_scale
+264_zero_point264_DequantizeLinear_Output264_DequantizeLinear"DequantizeLinear:com.microsoft
+
+270_QuantizeLinear_Output
+	270_scale
+270_zero_point270_DequantizeLinear_Output270_DequantizeLinear"DequantizeLinear:com.microsoft
+
+276_QuantizeLinear_Output
+	276_scale
+276_zero_point276_DequantizeLinear_Output276_DequantizeLinear"DequantizeLinear:com.microsoft
+5
+258_DequantizeLinear_Output
+290291281"Reshape
+O
+264_DequantizeLinear_Output353Transpose_126"	Transpose*
+perm@ @@@ 
+5
+270_DequantizeLinear_Output
+290327317"Reshape
+O
+276_DequantizeLinear_Output386Transpose_147"	Transpose*
+perm@ @@@ 
+n
+291
+	258_scale
+258_zero_point291_QuantizeLinear_Output291_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+353
+	264_scale
+264_zero_point353_QuantizeLinear_Output353_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+327
+	270_scale
+270_zero_point327_QuantizeLinear_Output327_QuantizeLinear"QuantizeLinear:com.microsoft
+n
+386
+	276_scale
+276_zero_point386_QuantizeLinear_Output386_QuantizeLinear"QuantizeLinear:com.microsoft
+
+291_QuantizeLinear_Output
+	258_scale
+258_zero_point291_DequantizeLinear_Output291_DequantizeLinear"DequantizeLinear:com.microsoft
+
+353_QuantizeLinear_Output
+	264_scale
+264_zero_point353_DequantizeLinear_Output353_DequantizeLinear"DequantizeLinear:com.microsoft
+
+327_QuantizeLinear_Output
+	270_scale
+270_zero_point327_DequantizeLinear_Output327_DequantizeLinear"DequantizeLinear:com.microsoft
+
+386_QuantizeLinear_Output
+	276_scale
+276_zero_point386_DequantizeLinear_Output386_DequantizeLinear"DequantizeLinear:com.microsoft
+N
+291_DequantizeLinear_Outputcls_8_QuantizeLinear_Input
+Sigmoid_85"Sigmoid
+U
+353_DequantizeLinear_Output
+362bbox_8_QuantizeLinear_InputReshape_132"Reshape
+O
+327_DequantizeLinear_Outputobj_8_QuantizeLinear_InputSigmoid_109"Sigmoid
+T
+386_DequantizeLinear_Output
+395kps_8_QuantizeLinear_InputReshape_153"Reshape
+
+cls_8_QuantizeLinear_Input
+cls_8_scale
+cls_8_zero_pointcls_8_QuantizeLinear_Outputcls_8_QuantizeLinear"QuantizeLinear:com.microsoft
+
+bbox_8_QuantizeLinear_Input
+	264_scale
+264_zero_pointbbox_8_QuantizeLinear_Outputbbox_8_QuantizeLinear"QuantizeLinear:com.microsoft
+
+obj_8_QuantizeLinear_Input
+obj_8_scale
+obj_8_zero_pointobj_8_QuantizeLinear_Outputobj_8_QuantizeLinear"QuantizeLinear:com.microsoft
+‰
+kps_8_QuantizeLinear_Input
+	276_scale
+276_zero_pointkps_8_QuantizeLinear_Outputkps_8_QuantizeLinear"QuantizeLinear:com.microsoft
+|
+cls_8_QuantizeLinear_Output
+cls_8_scale
+cls_8_zero_pointcls_8cls_8_DequantizeLinear"DequantizeLinear:com.microsoft
+{
+bbox_8_QuantizeLinear_Output
+	264_scale
+264_zero_pointbbox_8bbox_8_DequantizeLinear"DequantizeLinear:com.microsoft
+|
+obj_8_QuantizeLinear_Output
+obj_8_scale
+obj_8_zero_pointobj_8obj_8_DequantizeLinear"DequantizeLinear:com.microsoft
+x
+kps_8_QuantizeLinear_Output
+	276_scale
+276_zero_pointkps_8kps_8_DequantizeLinear"DequantizeLinear:com.microsofttorch-jit-export* B240J *B464J  €?  €?   @   @*#B290J       ÿÿÿÿÿÿÿÿ       *#B362J       ÿÿÿÿÿÿÿÿ       *#B395J       ÿÿÿÿÿÿÿÿ
+       ** Binput_zero_point*"‏ÿ;Binput_scale*"~-Ú9B	420_scale** B420_zero_point*ּB420_quantizedJ°צמםאפ$,ף״4חֳמ(עÛ.חֻ ףןןצתםüנÞץשתüשפגק"‏
+	נפסנףןענמ פחפק‏  כÛ‎חûÿקל
+‎חכצÞÙױנ‎ן‏'3#‎
+ץסט6/ךיתיװט/LEמטüגָÞ%$עÛפײןמשצ
+‎	ÿ')),אדטטובטזבש	ץםמעזמשצשû ר!BֹÜÊְלִֹÿ¾:'G"ע@(ֹױנ ¢ֻ2ןז/½ֽ'ן0 ü‏üרתÿ‎ÿ	ÿ	ÿ	ת¦)מ?זֿבBדק¬/ Mץ ף‏Û‏3!פ‏עִח6û‎עֻח ‏üתףץÿןנ‏צףü‏ש שץ 	‏û‏רק	#ךש
+ÿû ‏ץקץצעתצנûעת‎תüûקÿש** B184_zero_point*"n¥:B	184_scale** B185_zero_point*"‘U(9B	185_scale*2"b2ÿ:B(backbone.model0.conv2.conv1.weight_scale*4* B-backbone.model0.conv2.conv1.weight_zero_point*»B,backbone.model0.conv2.conv1.weight_quantizedJ€ÿשיױ	ןÿ
+פתü´P–נפÿי
+ A!נ4ׂש!^	 Ûײשׁ׃C!	2תףüÿממ·¸צ· חA‏EצÿÞ
+«‏üבתüûתטü%üß@)פü9וû=)שC#דן%פֶצפ*!¼(ציסְץûץחץhÝÿûעף פwץqע\ ÿץֿש û ‏צת‎ְE³תֶ5דףק׳י±שתףüû4ץת/‏רֽ‎®וû6ׂ נהעב
+*ח0?ß.<ףגה-ßRנצ*"לlק;B	423_scale** B423_zero_point*¬B423_quantizedJ׃µ׳נפ'91ûÙשÊקמססBןEF&װÿÚֶיח‏Ú׃ÝCkXגֵֻ	™ּLs²Bÿ׃ÛֽאקסרןT+¹÷₪5H6M^ •ֻÜבנח‎)גc
+G+״Ù½Ùנפ	G%נש	÷hֵף(ץaֽוP סÞ›(?ב\פ** B188_zero_point*"ּ½‰9B	188_scale** B189_zero_point*"ּ½‰9B	189_scale** B190_zero_point*"E‡¯9B	190_scale*2"2ֲ<B(backbone.model1.conv1.conv1.weight_scale*4* B-backbone.model1.conv1.conv1.weight_zero_point*»B,backbone.model1.conv1.conv1.weight_quantizedJ€Zפ‏üֶ0ûפ‎$מכשֱ&ֹ´ק#&לץÞ ?לֶ
+¸ü׃ך׳Fורלם¸ףףקןֱװנÿק%  üÿÿחµ‎¯ֻ	ק
+?
+ü¬Eÿןא²"ג&$טָCֱY ת ‎ש‏‎ר©װשתה²תםףץ-םüûüI ‎ÿ‏¨ü ÿחלûףע
+:שײ
+ױ‎	‎'ף·ףירתנ½׃üÿש+	Pü
+\‏‎*סת´ ‎ׂg.	üü ‏ש*"2ֲ<B	426_scale** B426_zero_point*¬B426_quantizedJֵׂױש.סZ
+L‎שÿ‎> ¸û‎ף' הHתÙץרץשץ¯ֶû‎=
+¾Tנ°ÿמÿN‏ 
+כרYש%ףü ‏ץWשצעX»רסכIûG‎‏9‎	½ן
+‎ÿ°ü‏üûת\ס
+‏צgûסץ** B193_zero_point*"Û{F9B	193_scale** B194_zero_point*"‹	
+9B	194_scale*2"?]מ;B(backbone.model1.conv2.conv1.weight_scale*4* B-backbone.model1.conv2.conv1.weight_zero_point*» B,backbone.model1.conv2.conv1.weight_quantizedJ€ב¯זעLזסצ2זסס־ס`ץ8?גן	3&פפננ\9דר
+תרûû‏T‏	Hת"ûערÞןֲנג	©ü ח*»ְבÿ#Mßם	 ]ףHÝ!ף>נ‏.
+QסKן
+תח>‎ÿ<עכ¼םזשÞִ<שHׁן‏ש<צ ÿ‏ִ TתXׂÛס‏ָכלת-ים¼mמנ8ל!'®J-ü$‘*ßפקס¶ ָ4נ¶ֹיß1־מÙסא‎‏
+$‏V ü›סתי©ףץשחתZח
+קל)ןü6”­<קÊJװ -O3»רצÿ₪שÿכ?++מÛ‏ÿcןפc%ףץסOüאעüÿ&¦חפûTע‏= דk׀&װתפü‏‏ױ°פ‏ִJüüת‏ƒץû מנת%>»מרתל¹ז"# rקמתפ3צ	ק׳ן	?·)ÛJס‏ק¾*כדףû@ûךןר¬חשI‏
+Üÿתÿדפqֲעûצv‎:רג
+ק״	
+üקq‏¿ףüû¾ßׂ־ßß¾,Ùנ¹ז@*">]מ;B	429_scale** B429_zero_point*¼ B429_quantizedJ זֵÛץו.Q,ץ רנ	+`Þ
+\Aװ´ÙQיִJ.ֵעט‎שַטb!Rÿ$פי ‎ב£פש6נ.¯ֱז׀¼טµקצצחמת¸*אֱûאן¨ûצצץ“פ¼ּ® ֶ(פ
+ûפüצoÿקׁה¶. ¼ü	‎-eןנז¨¦־”צ i‎²÷־0י*\צכ סןסלÞ(ֽןkכּדכüװם"י°ק³»ָ׳צ<}4/רצכת·ֳלק1¸טב	ֻ׳‏ּ־
+Tעסoסדשß¯צחÛ׳Ev7מ¿q÷ר׀GכֻE׀ע פ** B197_zero_point*"+p‎8B	197_scale** B198_zero_point*"׳ִ²8B	198_scale*2"…ׂÚ;B(backbone.model2.conv1.conv1.weight_scale*4* B-backbone.model2.conv1.conv1.weight_zero_point*½  B,backbone.model2.conv1.conv1.weight_quantizedJ€ד'׳C)צףÛe  קZסכַ	׃ףüטûהְÊ	רך‎µְצ	חÿÜ® Ú&£¢מת!$)זפת תß& בלמסגךלÿברדשףסרמץa
+ץ׳צתV!ח,ד״מ6Ùיס"ע&ל³Þßק־₪'י%…ßֿÿ! תתֲ Êחף8וץ‏¥רץֹְםû.ױחהפץD2%LÛ¶ ׁ_דû#ףקרֿא $ת
+םÙ
+UטX('±	ש•!פ	Ú¾3&¦דף$שך"לץכûûךÞ סֽ	\םûצ״@נOשטשמ2׃,-סץת	לֶÿ(Ùû	MיÝשֻג זס×‏56ש,Þ כ&Sֶ ׃ג?ו"ף5ÿחכ׳7ץ½הַ ץץÚצ¾:הAûע´61 <*ײך¢ׂÛû
+צר29!“כ‎$ףÚ"°‏Dק£שבת¦¶ר‏(Þ‏ל1ֱתÙץ1תJק‎M הסקÝ²סÿץü
+8
+Ü׃	ָÙ‎וש\	¶ּ	ûיׁג Þק‏וור‎ זגא­ׁץׁ)שטÚXֹתמױÿ0;ה/צ&ץֿ)מ!Þֹֽנקָד×
+צי6Cןֽü‏ףסײ%W4O9ןֱ'5₪ÚנהÙ'ל£	B½ףרז93ÙRüֻ$ד"ׁ Iך׀פ‏2ׂJעaßףחֿ=ץGם.ף9ם ש/+גG0ך !ֹה°üן!‎
+¹
+Êװװ׳EמÝל7´יüL0צ<שûפ<	ית׀ס Ûן׃²&׀/־ם›	Ý׳2נשקּךופמר¦א>'נרשÊ¿ßןֶאÞÿ8"ףÿץ ÿב<Fהןךח
+פםמ5ףחי¾ףDן‎המשנB
+לÙeDמû‎גםKש*‏¶כ2שOלצXלש-«=ֿצ
+TÞורךÛH¨חU!ÝצCׂÛ'ןû8·$״ץÊפ)ץÞָח־ץֵֻÚץ½ג.û:%אתךÊל!Êק עÞכF־!ן%
+ &ûלאן‏₪סע38Fנכחp *"†ׂÚ;B	432_scale** B432_zero_point*¼ B432_quantizedJ 6E7ל›טהחׁOGןRß&וץת^&י	üרף#¦ערױû{ד נפZ;נ[חד־ש-תןך½קדצײץkN/%1ֿ₪¾D?±Mֽןן=üÝ=5×כ-bGנÿ‏נז,י^/m‎ß"סלמעח)תM  ÞI0₪	מו ®û6קB	¬¨,ץ@ךתNו
+ûF£%יבÝחזü	ÜÜÝ¶PֱF#ּ»=1´I אסא›ד¨ûüÞֵבא¦מ`Bß"סג׃׳ק	ע›	רװךש־ֵÙךXבJÿ״ה צ¨אךû·Þ׃פüמ״ָשי½לשףףִR׳₪5üל=** B201_zero_point*"‰–’8B	201_scale** B202_zero_point*".ְ8B	202_scale*2"/ץ;B(backbone.model2.conv2.conv1.weight_scale*4* B-backbone.model2.conv2.conv1.weight_zero_point*½@ B,backbone.model2.conv2.conv1.weight_quantizedJ€*ד'ךÛß ״'הזמÜת¾ךןױß
+יִץבֿחח!)ץ״ֽR/ûקפמ0פגװ³ üסקÿ"‏ךט!Ùü₪סכל8לחûÛvסםÝא
+שµםÿענü³ט‏
+÷דשÜֱןי* ¸שüÜּץףֱ‏ג"ßכ#תפשב‏$י
+BיÙ׃ָֻת±Pû‎עû׳üױ$û‎דÿׂם	ף	)2באצף¾פבב3ֵח¼ךר uֶגKק ¾Û/כ׳¹@לׂûץ$צסד 5 ךמי +ײןױכײףJןפÝZ$üֳÙ;יתץû0רןם2נ.ֽÞיףהױ>üֳ
+
+ûׁ)Hך‎ $Þדת?üבצֻ .8üת6גRֹױית0ףûבנ"ÜLתׁי3ֹUךלüױֶ‏׀‏û
+ÿ:$ל²Cץ‡צצ1DנּÝû¶Üÿ6W‏נףדטפ=ּםׂ.ֲףÛ Oע:יץדק­J Fםיׁשױ׀	/ ג%*ץזגüOתםַÿ%Úן ָחü/ך÷$Û®םֳ??ֿײßפ1üQעדטלשהמ ץ‏Jא ׂ:Ý*ז¾רT9ץ׳ׂ‎ת כנÜךס8ס‏םÙß‎Ýß& .ױ« Ýלס®&<גüÙ&Ú6 ס©רה+כ­Ú ױ¸2(CÜ–ר7ה¹סף#¹׳טְגפמֲֻקטנײי‎ÿ‏ü׳ּûןשß8‏4כ
+³‎ fֱלÚµֱֹנ "0׳, 
+ף Lן5יכÛÙ+
+ײ׳צײÿ42ßעלÜֲצ ז2:Ûßס3Þ\&üÛגױMטמ,ר?"ֶץ׳שױ־	û#בײ* ־םfZ×Ý—Êײײב©אם5	'יּ½ץCלַײpֽÙ*נטץן#U"±ל6.דת5Þ0"hÜצף!ך'Êעü¸
+ßÜװמ נן צÞ0‏¯Û-דףךןףEקטÜֶןקצחך‎ךמ<3ûרשצלLז¿Üüֲû Uײ4)
+
+Fßס#‎י*הש ז‎תםאצוינׂ¨ךֿ)שםןך
+םסטֱר3ÿ¼ס*ץ2װךקז°‎@ץ[!ֳ:ׁ.CcנKCל¯8G›ןהC5א׀Þ-	)ק<רכ3מ  ‎!װ‎אכ‎י*¹ה$3לֳÛo|ג2עָק.Ù‎+ÊÝס=ם%קק"צ‎דצ^>‎.‏סÿר1”רג‡ןװב³FמJ/אּׂײ D(Ú%5»5J5ֽ(בר0	û־-פְֶסׂ1ÿץט
+ûםנֻ'ןװטםוכ$¿סץאאנק‏ג4ÿûצÊÿ?¾ן>ל5"
+‏üז‏Ýספד< דף½ ²ֿ!bּיׂ.ְׂ ר,ץחלׂ פץױP˜¶םןקזDצזִ#	ÿצך‏פ&ü©
+ןֻ הhף&שתNץעֵב¿	"8<ץֶש ü:פ±	ûO.cתaTֿ’4W«מְ!?9כ­ז@ע!ײQשתףָÝױןרß)סמ*כ6־ױ@שXֶהוÊ׳.מע.M. $ַֻM טֻ׀*׀‎י4ת£aÜ+-ûי³¿«¥/=תcוb־נם[ִעÚאֹpוְüַר	£L
+ÝגסקÛ ז 4״ֻתךגםÜ[דף&	ר*ת‏ששיüש+ױז8µס77׃פףןהצ0ג¼׳ד!ÿ
+ÜֹWפגפD3‏Þ9Sח(ּמשק¾9תױדW´עÚ'ף2רלֱגתסןשנצתץ-־וב§לµעü"3י‎2לׁÞך ,ûÞתנT4נש'סûץתך(נ‎OבÊןװ­üÿ!ûֳ½ע¼Sױֳרײf>לקLר׀4 Ýûdÿ׃6)>ן2ף	üצסÿשÿüן/ץומ7רû	שC.Xהֱזמ³.וDא$ ',הט> Uקûוַ7רכש
+ץ׳ גׂף ©נ‎נם',	ßÿײß2$השתûניFÛÚ,	פßר"פÿס-ÙûMת$*ִ(ûGזססזרטתÿַׁ'ךקץÝבץצןנצ3	ûח+) ְץם!ÞüA Ü*Üץ‏ֽ׀#צטü+
+׳טצדנרCוֵ	³ל  בUAר'Ù׳ט©מֹ4הרפ¢£Þ,:ם=ףז¶צלפזüהמ#(ש÷Y׳נ90‏ט<Cp *"~/ץ;B	435_scale** B435_zero_point*Ü@B435_quantizedJְֵ>ֿBֻ:ׁנפו®ךÚמLJ>Û ₪ÊÜT>״v!¢ 76H5=@
+@ü°זְׂµגײזֹמֹ¾ײÚמu¾Ýצבזגװִ Q¦)»ִגÚ‎אֿÙß¸׳Êִמחסחרעüֶ®ׂף-4U7ü<¿ûלP‎yÝ&:J6S$Ù@±ף ֻ¼!*ֵַ®ֱ>4‎
+d7Ü%/-9םUןײֻ־Ê°©קÞֳכ5׳װUבjלH»-	³=‎´ת'גÞ®f'(ֱÞהיתֻײÙֲױ4‎½ס₪ףגג צץi¬
+‏QִÙB¯;ע¿»ַÜÛיטדח«ך.»û1¾Aֵ³¨ץ-;@ <=0»°ה¨›שקס*<<;$ :ִ*ס	ױּ¢½ַ½׳ןק‡יûצרלûּׁדײְההדכק‏-6A+-9!&4B=1 1קhוךנ4Wע 9B,מ?#Êא˜״#א’¡C0.XÙן׀קד‏³Ü¹ÚאֿלB,קdצו#ךß*6 ס½קֲװ+Ûֳ[4׃*Ü״Hְ־,µםֻ"¿Ú+צ©ָ:1	ר0ַ©וטLY¾ֲב¹מSL#2*'מÜֱ%ף$"#," 7'ה8׳÷מ‏¨׀ׁגף©ִ¯ט׀³ֶׁ³רַש‎790B/*6G¿ְָו׳בךÞך5M))ü ר
+מםב¢זײÙCûח§²û** B205_zero_point*"¥8B	205_scale** B206_zero_point*"¥8B	206_scale** B207_zero_point*"וBÿ8B	207_scale*2"ב¨;B(backbone.model3.conv1.conv1.weight_scale*4* B-backbone.model3.conv1.conv1.weight_zero_point*½ @@B,backbone.model3.conv1.conv1.weight_quantizedJ€ 	
+לÚßא
+
+ע‏ה !חהתר5‏^"0ת	ץף	יÿ©0נחצמüÊ¿Úה‎J¶ִיגףנ9)תצפ(ג־ע‎+לז‏!׀ק״בףףְ0ÿ׳ßרבן@Eפ	‏רז‎%רÝפמ²ו	ש‏ß2װ
+9טֿקסמ%Ü דÝÚרת¿כßףךער״Þױ4סרײֲ דÚת‏ֻ*כ	ם%Jהסײ)‏ נשdלנ7		ßס%תסזא-#יחסצף$ü‎ רך¿עשצזÚחז	#*ÿבמוׂר9)דÿםבX	Ê3ק/ױה&+ ח#פ2$קהüûםדÿûוÿü
+רשטןף# רמפ‎	ףתפTתטסרלץ
+ף	י‏טûÿׂג%Ù
+נקעכםףֽÜפ5סû&פûתח.ס1¼ץ.ב‎(ף(קתÿ״ÿחנר
+$אחקךû‏¿	ן ללץ	עֽ"‎‎	
+ךüה₪Üח־ך‏Ýüךü סךß(א	ןזת‎»חשדü@צ
+0ׁÙ*ֿ¿ד9 ‎©c תסüת
+.מ־ü‏"ע ן7קף,צ:׀7ÙÝ7$ָטÊֿ$ÿלû"ׂ‏#ק:יא*רü+ןפ-#זטA#	‏Sטפֽ$ûת ןםַÜתס
+ֳש%$ע	וסע<עס‏מ
+ ת‏הינעשתת"¦יןû)כבװ‏תרW13ז
+ûטל‏ÿגעז
+א
+)ט1ֻÜ רבצך.ם‎חBÞ‏רזײה*צ?״
+פקעכ-כםÝֽ ךףüגÙגקס2תזß דסצם/״ך.צז>;ףNזעדץ4Hפי	ךג‎ש,אןןר
+דנ נד ע5ש	!ß8ץקûףשû	הרחמסיÿ‎ףם
+c#עֹ‎קםםß$ßײש׃ל׳ל׳ת#ת¶סגה‎´תףװ,כזךֽ	»ע ׳׃כ+%םזִׂ?³,ß¾ֵÿ״״ך[תח&w׳4ûûאתG±ףֿץװֹÚhwן‎¿םןךC	ס ץ־ß‏ֻחן®י קֽ;ÞÛך׃ג‎DÙםצײזפ—טדÚדß‎חנבüûהר9קצ׀םץ$ü ףװץ$ 	תח!ק<זצ	ך‎5‎Cü3,ק !'6±)	+כר׳ק‎ע
+Ú×׀˜ף
+ע י	פפלױ׃סןכ<üב׀ְÙ(Ý
+בודüÝגרץעז1ÚלÊזף)‏ֲ	üוLCע״ּמ׃צתֽׂ	ûג  	תÚHצֲ6צגיתציכק	 כ­מ .אׁLכÿושט״ׂ×י‎רû!‏צמם$‏צ%דßץנעקטקß‎Ûשבקז׳üVֵÿס+;Dצמק+ױֶ‏ֿÿ1האEכ״û	פקFÿתחֽצ‎!ךהכמזÿף4üפתלײ)א%ü(ÊץMקאכג ש%
+ÿ-קלנאֽעÊ"	!ףרר*=קםüנ‏ץכשסרײָיאחקׁ+צת״וÝ<	קסא<זü!תÿױÿטÜ'יÙצדצךI‏. ףד‏וD	רר״¾Aִעח3/ß:ל8 גÙ&S״‏Oל2ץ7ו‎ÿסך‎$‎Wש‏ÿ×"׃טי‎ֿסךûןמ'התחךצ	רצד ‏û:הדןהקׁ	ם₪א
+ÿר%*Üנ+ף( םעדסעםחüצ	הקûüֻB0
+Ú#ז‏נ&
+טסûמפ וü$ן‏‏Üלקÿט׳טראûצְÞצףֵן׃םש‏&כך‏ עצ 'סÿ3שûמלו א־טצÿ#¹÷אג÷;Ü״*?ט(Gֶ"ֿBצףקEÿץקÿ%כ"ק%םû,ûÙÊ2¾ה
+'!&יז*געÝÛÛלוח"שB%װ!קÝן^wִה״בשÚûלקTחץףגµא=!מכÜצט!(ב	טׁD‎û\ûרßףױכץÛ	ÿ־!ער‏נ3
+ÿ
+ ûÜזׂסס‎ÿÛשכסתפ‎0ע	׀מÝ.‎ך	לפ3װםGע׀צב־‎חדעץÜאג-ל"װזמױÛC*אפף%£הֽדםûת‏ûß	ללפםיחכףפכֹעכשüצךûץ'	$2·
+‎'ü#'Þ#צüי‎תרשֿף%גן‎ßצ׳)ר׳!‎‎	ק
+נֿוט‎
+‎‎לטך‏ו&תיע ץ‏ךפGשף.ûק)מ!' ׳)םרץץÚג"ךח³&ץ"פ‏ץףßה<C,ײÞילÝןףִףל3ûÛG0װ&נ\ר)ְ׀&תüרצ$כֹ"ץL2צ זֻ‏Aרק30ט׃"!עאֹF¼‏מעח*"ןֽתּÛ/ך
+ֻב*צחפ0	. 	פ‏ףג;מ$ם¢6ק ה$ט#ן‎Z¨.ןצןױ נץûרצ׳גû"ם7שטÿה½!נ8CנYNו 
+׀‎ףּלMF״בכשךךßײםû)סשץר:Jכü!‏9?חÝ)(שֶב	ÛKמגÞ.נשûסׁם4;ÝנÝתר
+ׂÙקף‎Ýבש"סף
+צ׀גֽהÙÞ±Üכû‎סץ ׂסףפף*²Þ(ך‏ח׳ûס¥ה
+צ‎נתסüד׀׳רפAצלשJ׳כאÜXיÜ זףש1מסÞûץנû'ÿ.Ú‎ü
+‎ûמחפÝװ­קûי‏ס'ףׂצ‏	לדצנע״"ספעףנ‎ױ'ץף (‎ּב÷״Ùח%ץ	וי]-+‏ÿßAת״רּûכצüÚײ(ײדצמָרßÚ
+3רü ·$מûךם
+זײפסû
+קת54ןץג‏Þ‎ש¼ס üפבßםחשןל"‏ÿû¬קמ0‎־ץPפÞצסü­ג ‎קYו©ּס?Ý4ת%ץש=¬ 
+»נû"ץשח	I>0CÚל#a׳1ÿ&ֿתÙÛסרץÚß«»Þא־5ייכ+ûכדüZֶ0'	¾  üלך ûֱ *ײ°ת׀־כ+"ך  פר׃־ק‏¶ִ	ֲ‏שםפקנ4ֱשצ *5ÿ‏ 	פמ¹שֲטָא‏ׂסזלס תךעÿÿ6¾לקטצVקתוû»עקי
+ע
+שהÛ׃עמ*נ=ױפÿײבלהםמÜגסק·>
+ü>כ2ף״$ÚNצ
+ץ‎‎Ûימײß« ׃ֲֵֿךûר>/Cפׁחהאי%ßßש"ק'לק/9ÿ ./@%ףÜüתז
+JגוÞü@צb4>"קשטVק#*!ק‎¿קDֻׂ6ה	דנפ‏ם־ÝÝÿ‏פבהֶ¦%אקחו$אב םû/ןAףפ׃םזקײÞצ ‎צ¿Ü!שDף# ד‏װÿ1ְ2ÿ<#'- 9Ý"ךמ*²$& רזû%-מû¶דGֳֻת7א.םם
+יךעֵק)םßֽ#פץסײיßקן‎µױSÜQֲ>שֿֲזװ6ß‏¹ גפüÿכ%ÿ8!‏ת9‎ׂן	ח'ûױרÜס-נשֲוױ÷üÜÛצהזסû#םסקא'´עüÿסת‏Ûףזרץנןתוקתכה
+ -‎ר ׳3ײתחםת	קצ'"יףµן ּס*ק"3ִֿלע
+—-"	$ג×סשַ ‎שÞ®תHױכûףּֻ
+רגױף!תףÊ"	üûהצÿÿלל"מ*ֲפפÿפקזֳÜקיץÞצהןב=ע‏ןעPצ‏זךי צב#וןûצûי¶פערֳאÝלזֳָûץ1בחג א,‏Þכתרז.ל‏ןÞÞ°ז‎ףחחפßטף
+תץֿ"OצהÝ׳ס‎כרנץ ַ‏ת׳ײ"א‏צ²װךםתך,%קי2Þ#(
+´לׂץÛ‎צפÿüך רFזס"ת"ÿ
+וÿÚ ÷ל
+ײלאץנןֹ‏לûה1ÿע׃סûהךתתüקתûÿסÚשפר‎ך‎ףלזה"ןיצפבזםכûןז0פחן#הםÿ+׃
+ץPסתת]הןקחקגץף‏
+¡ת‏'Þףן‏
+טשֵ
+ûץץבֿצט
+ץלמכשמץÿעס‏Ûתײק‏	יFפ'םָ p *"ב¨;B	438_scale** B438_zero_point*Ü@B438_quantizedJְנכסננü
+¢ותJ#ד&עץÿײ(LOה½החdװס=‎ע¨ûאקץ=T!ûßֿ´ֻ‏ְַ״ׂז¼ÛחT\44#K	נcׁÊץ$S/ֲַץ· IZ1כW$ץN-(ֳÿש׃זׁÜר¸לץüאנcCwמתדûכ—üתN.ך5J"ײ4ֿ" ±"טH˜מ/, Ê0/נ4ס
+V7אָÙ<י?ÙװFצח-Ý¿M½<״ץשֿעׂג·ÙׂÞ©Êףוד°-$₪קף$."<B))G:5Ùְׂ ק¿(Gֶצ‏שאÿןֵV₪!;מ‎!וט¹¬ׁש]8%!וI"יטMן7‎9צנûדלף₪ןנט.ֿח÷גִף‏תש לפת³ד׃ֳ±1‎+B5נ¥עשף97.<¸+ט­9"ׁ ]*.ת?ֵטIװ״1ÜTÜרBפ'צûאB 
+Ü¦רû
+ 1?3(J86D"‏ÿß·)Vחשר«üÚ םßךל;נ b	9%0.Û¦ךתףםהטֲת­M‏ףוזנ¹ךר¼ $;‏# 'LAHם—ת־׳גל:סHFM'פPףִֵßÚµחב1נ+P3ֲÊ²קק4Iײִ÷ֶֿס­ֵיח]T׃=¡#+³** B210_zero_point*"4°8B	210_scale** B211_zero_point*"ÜC.9B	211_scale*2"q5<B(backbone.model3.conv2.conv1.weight_scale*4* B-backbone.model3.conv2.conv1.weight_zero_point*½ @@B,backbone.model3.conv2.conv1.weight_quantizedJ€ ‏פאÛ,עׂÿודÙ‎ÿן!%רעםחמרûנ‎רÝû#צם‎‏ךזקÿק‎ ם‏משצּûםץנ4û
+	שךרױ׳‎  יט ûשז‏ף
+ץ	זüשנ	ןֽס- רףוכ!הפּחצ׃ישלטץÙקדךüסטךל־מקßוףקבֻ‎׳סל ףן ÞץÿüתלגÙ	ל,וטףפ$מֵ״ל‏ׁזרÿל'יץßֻ ûמהÊÙÝ׳פÞ
+צס״	פÿס׀Ü
+םקÞׁשטזÚעבװÿיסÜ	יÞױאחיÛûןנ	הûתתצ#‎	ך ûצÜ	טÜרם.‎כÿל‏ûÞץת
+ÿמכûףשסûûשûאיצש םנקת0ןש-צ	 רןט05זץת
+üן
+ûשרך״üע״Þמÿטד1כ+ßפןװףÿדצזס	6 ÿ׳עÛשאÿ(Uײכיגקם	רלד׃רע?כ‏״ױ5-
+יßתצֵ‏ ¿םßÙב+פ>"Ý ן(ת@0 3ןפח? üףהץךזסכ.רנבמץ‎ םûחױKשף‎%תÜ
+כח=ÝלÚכû	ע‏ÿ עע	תÿ$‎Ýן	םףףנףסט!ûזü‎חמששףÚר0א˜¦Ê"<4@
+ח ׃4ÙBףן !:בÿ1ֳ״±:,0-¬‏Ü4ÿ1 /:$!ש"עסו$)Þ‎‎ףצÙמ"
+צקץפכÿףצׂ Ùשפף+	קך׃‏ֶß‎ûצׁעװ	ץ‎׃:׳ָ´רר'ף% ךָ¸ÿתע ,ץ%.-ח קַשנÊ-"ב'ףQ-B/ û¬²$׀ע*עûטב&üק	ûץ	כםױûבןץרÿ&ר#כÙזÙ
+יו'יר‏
+צכ‎ם טךכ‏פצףÿ‏ץ ט ףû
+&‏ÿכץעüצ‎חûױ‏üכאמüסס!
+‎ûÿ	‎@טהרÞ	תקצ"ÿח	ט!קצסכ‏ ֹמֻפûכךךץךוךYקק״ שVפףי
+ׁ0ז!ץטוûפטפצךׂ(.סשזGWףפס)Êüץ‏יםקכתם:;ל¹¹ה
+Püף«ü	 @ÿ"ףד$שÝß=סל)ק‎3'//”	½	)Ýû
+ץ מךץ
+םת)Þקװü' Ýסÿי	ם ף ןכÜשישסעüÿפתתרז¸!ÿY%צלÿ!»ן
+&7מ*$&װ'ןעי ,,ר‏׃ß#")ץקûפÙן3ׁו	ק	םלױש
+תßן‏עüגתןü‏
+דװש צץ8פü	ÿצחüÿך ץגקצענ‏Ûס‎-טעÿשע‎ך פקםפקפü‏סÿך‏צ ם‎ץ		נ$עÞטיû׃ פקתÝ‏ץ‎‏
+ןןץצצ  ÿÜר םטר-כצ‏ûףסÙץג‏ ץרûצקגספנ‏צ ןûץצ גץסûתץץױגÊסׁיÿךארשך‎פף	צץטפ	וÿש	üü2חשפעץװצםר%ד‎‎תץ
+	ÿ׃תך‏‏‎כקüךקדמחשקפ 
+ûן'רױ״םְ&מכרÛûûםלףית‎רהקרע
+לÿנס+üûףפץפÚÛÞû ף#עףקü!סךג,לץקü(ץדשןבהרקזזüףֻ3AAֻך*וךפ%ות׀ך?ת ײׁ=$üךבûן ט2  ָ	ה0.(ץנקץפגפפ"גן!נ‏תנגינHק׀/‏ ÿÿמüם
+	ץ#לם	ת1Ùעתנ	ûצף‏üפע
+ÿûüט
+‎	רין  ‎ר צכתע‏נ ‏ת-3כפהתצזûרסטü	ץי#ה+üתָÞ2פ  בפüק‏ן!ץ‏ס	 	 üמ‏Üר ‏‎‏ÿû‎ש		קצךרÿפÿüצ Ý׳ÿזף‏	‏טשתיפץ'Üץ‎צ	ל‏‏ם
+פֲ
+ ןטפסוהו	‎הקץןללß! 	ר»חûצרףדֹÛ ת צ	ס ûיÿ5ÿü‏ÿרס‎ךג ףû$ט‏üםüנ׳ץח	 סף‏ף
+üץג
+‎/& .ךמ פדßû‏כף‏ס	û"‏+
+ח.
+אׁיײִס ÿ*-ÿרÝ׃מפט־‏רÜ7ףשטßפÿן"פט‎#
+קץם%$0‎ÿ׃,ף2לטûםûײ/û"‎'דק[צכ	û
+ ע	ûף›ûנןüü קûױףתיר‏ץÿיüÞ%םדֻû ׂף׳‎ ץûס üüא	קר לû	ûיÿצ(0 צûע‎ןü'ק $)%%פאתת 
+צצר ר‎$ÿ.üמ	"נ1תגקצץטל			‏רכ9
+א#Ê$Úןןשצÿצû## יר.דרדנףûתֵ2û4‎ץֳנ‏ג÷›¬ק)ר !‏ עÙ	× װךפצ*ענ1+ױז‏ףתÊ#ס‏פÙׂ³נûזתםץûרןש%ûץüרשחûינתûסיצ
+‏תא
+ßת‎ÿû‏‏ûü
+‎ף ףÜֹמקכ	Ýסׂרש.דצץצפ&‎לםנפקüÚ4‎ת‎ü
+‏לûÿזי ßץזÿן׳ֿףתÿםתרףפן
+	ה‏ףכûנûסבקצס‏üûÙפÊÛױו¶פיû3׳כן סט!ם#גÞÿüם?אנBבבםֳעכף©‎&הֵÚתßץ ְנ!û¬‏שטזױק%עךכןû צ‏ת בקפץ‏סץדÛה‎ער
+קûמץדכיץûהופזנענ־ק	עםזרץ‏ןת‏"ÿךרױ׳Ù‎ךןצערûנְכך ס‎כט.״ּÿ#רÙש+ יש‎
+(לÞ%-‎ב%פ‎צ״םכûספÿהךי%א  Ùהם!"תךÿשפÿÿתם נלטלףװ$üüף
+
+׳‏ßנכ‎üקÿךת*ע!‎)עÛ#,‏* 
+לך$ְמרר	üמ!ֽשםזתחףײםכוüפלצצ	‏צנסכûע‏
+
+כ
+מÿ	צר
+ *ךש
+ ûûזי׃פפן&רזח"ב$ÿרß-רדֹז0פ־ Ûÿ‎‎שׁַ&!ÿ
+נףץןז	‎ק"ףז$ׁלס‏ צנü!$ף6סשךצÿ  ‎8םכ(¥ק(ט›D‎AÙרֽ
+שף	ף
+2נה#û,ב7ÞחÜֽטפÙ ס$סזװֳלÚרג>בװסÙ&ÿף)הפÿישױת
+ץ3,@üנ!ע+פ$שעצ וÿם‏ספצKûפרכ רץפ
+ש
+׃וÛק‎ך‏ט־כךÛשÞקÞ#צ‏Ü‎פקצÿ0פ
+קתעהטיûךעש$ס
+נ תנקשןשרםלÿןןפüלנק״Þ‎לָיתֹÿÝףüײׂ1תDאר‏הÙ	ס ‏ע םה'ÿטכץßגמ״
+תֽ‎זך״שßץטלÿßüלׂײא­פטקג&ל
+ֲרÿת זזתןסxש+ףגכIךצצהû"״לושם 6"״ס`במ‏‎י%‎ÿüßסעל
+‏רÿקÜ‎Úתסע ÿץפÿש	שÚü# ÿûז‎ערנüרך1‏ פ וײןז‎" נü
+ףתץך‏ק	ךּüצ כשררקץתהס!4-קü‎ÿצ
+ר
+ירמשעף₪וײüüü2עת'ף לקארעû‏ס‎םז
+p *"r5<B	441_scale** B441_zero_point*Ü@B441_quantizedJְויעׂÝצעי14! 4(פ4ניÿ;û#‏םû+16.*	#־ֻÙ‎‏װ‏ט;UשQ) סÛרקא¿תײÞ-6גK>ׂכֿואÚדכÞץןק
+טת˜ב:/
+‎û	¬ ׂ+יÜ)בג&+יןעװÞמְֿנדזÞ:Y"‏”#ûװאװםתחüטגÞ כÞזßק#!8 $*-
+(-Þמ/טעך-6גחÙי־פח@ֵח ,Úן,ץ יטûÛ¿״	רמרHם9יÙÝßאקÝלף'8ףÙÛק׳Ýצ‏ף*מעûֵ׳ֲ4)üה»רהץז/ש-טִע״גÚר רמחÜמ־חAק›ז׀Þראךß ״דןַÜûנמßÙמײ״צֳײÿץ Üÿ$›ל+,	#%#7 $ÿ1ÿ"-קWמוü		+%3@רת,נÜתסךû׃ת‏כÝÙשןװןßםְ‎סÿ
+*$יַד	Þּאו
+םÊ״ֹ› %י( יעּןכְHßµB"ֱG%0%D ÿל>Üx#û״ÜדןזיÞלשהÚ־הּץ ‏₪װ[ סB** B214_zero_point*"ָא89B	214_scale** B215_zero_point*"ָא89B	215_scale** B216_zero_point*"v½9B	216_scale*2" ÷;B(backbone.model4.conv1.conv1.weight_scale*4* B-backbone.model4.conv1.conv1.weight_zero_point*½ @@B,backbone.model4.conv1.conv1.weight_quantizedJ€ ם7£שןך
+שט בנפטץןס¸זץט‎מÚ‏Þ7ת.פÝאףיתםü‎×ץֵÞ+יֿüכעÿש׀ û ÿכעüDעûÛ	־ץױûםש(ץי6צPען׳ק %סן״ü¾Þע/	ן(ֲüפFטD	‎û‏י(ֿוד(
+ֳונ
+(ּמגפ):‎₪'
+הת=û‏הפדױ±זüüהצך*פןסצמ,Úוֲמֽב	םÚעPמ'ץ #פֶפפ Ýֿששכשûüוי0ױת^ץÿרש.צֵßשד»חָוכצרמװױ'
+ײ"עפךַ&
+לÝל?‎לû%גֲ& ûֳשב¿‎, תעüף)-Gû‎להגהכ-ױל#
+ סÙ/ûץמץ	&-נÚצרחחüןµב&קûךפ	םÛ‏
+ß8$ןßÿÝA
+ÿ#	״* 4Û3סד-םףCׁן<װפום1‎üקןûמֻÙץצצז‎üנ(<‎ÛÞצ	ז;ׂ־דדÜשנÙKßֽü@נ@קÿפתנפקÿומפ‎־כü‎ֶן׳ךûהגÿךַ¶Úל-Ù
+.דץ‏	üÚנבüßץומץ½שַנר
+&שױדפ8חצה«!ÛשD0נתמסמÛא$ד8Ýß ÿפעüףüGJש ‏־ר(ףדלזש‎פךÙםHזמֻ,כû״üשצצי
+ץÿמִ',üעןארסצ 	Düמײß& ü
+יך,ױß# כסÛ‎צּרזאקװµÙ&נ־üPפ&:םûÿ»ןעליץשצטך1ס*קר‎ז‏תקßשם ¶קה‏ûתÿז/
+ס קן דףי‎üרעןעױÙ חנוה ü!ûÝÿ ©¿מÿiסםפנ¿ÿûן
+ךם	ץךS
+
+ךמרל±ן00ש6 û¼ûÜה[üÝנ%צרֵEס0צף'לh'ÜבהטÞמױ&9ÊאPןÿ‏פüץֿ¦'ג
+יזסÚפןü-י üûזחׂװיÿ´‏׳ûןהבםÿשתקֻ
+Þ‏'ü+לÞציכקקקאנ״עףפּ·כתÿ 	שûÿEü(ףת‎כÿך‏ל  קüפ
+û ûױל תט)ײױÜÊ₪	עמץÜ‏ֶֿעÿ"=כ%	ü>ÿזככ%ןק*יגףר· u	כש‏ףןיע עüגצש(ÿ1#ֶÞפיÚשש 	פכü%üד‏קףכבש»	ֽ׳װÜüץבש% ÿײÿ1ףס¸ג·%&כר	)5#׃ÿרֿאףÞ +יוקÚ	מ1
+שַ
+ע	ף(ז
+זקזû/קקמ& ץÝע8
+7ףקמז.'ְסÿןנדצ"פס?ף
+/ןדײ#û
+ם‏נס	Ûםע
+¼װ
+פüD°ןךל#ß4״זקקרBו	ם-"ׁףSü	*ü #ע״
+ן*Þב	נס9Ù:דüײכׁחÜפ!הךנאחםפש#ױיMZ‏(ױÿÞץכש	³ש״"ל ‏üB¢*ף;ֿכןק"ֳ
+רE
+ץיוי<¯זסנ>־#קÛצג¸#UוךÛW
+ֶתר	ֽקץיװ¬û9קכ‏/ו2ÿתעּש׀ת$1$
+ץןûׂף א״ֹÚ$7ְקûûג·י"û
+	! נ ל½ּִ׃‎Aךמ:(ÿןף״ü÷ֻÛÿ3‏ל
+ׁסמְ%"‏ßמפ$ע#פת*Ù	ף0‏ס¸ר*ף‏תתזו§ץבמOü	קך3י"פÜ%טֱִÜ3װקֻאßן-ףOÞ.וחפֲÊטףמ7ךזײֻ
+פ	דüüֶ'ם'‎עûףלזüצךרל
+טךÿתגי û!מכÜע
+ÿס2דפßשקשטR	2/רףׂ9%‏ÿּ,ע#‎ עיÛ9ף‎רר¶ םC‎±רמ8ן‏ח	ûחז
+ןתיש
+¦ֵÜשÛ	ר0üצÛ	:םÝÝחת9םה‏פצ‎ף²
+$צ&$	ּ
+‎ 
+זeÜר‎Þüסע*$)צכ²דאןכוû‏‏Fצזע לפסךÛתûמ ü‏ûךׁ צײÿקת0%-¼‏Þש ׁלמÜ#ףמ>כ	ü,&!נ,צץמ״גןאüֿטüüלז!למ׀ןטגüסÙ
+ט¯Û¸ ÿ 
+Þק9ִ‏+פד$גפÜר ץׁGü4ךח
+‏ןת#ףדד־%9A=לנ'ר	קÛףצÿüכ‏ֽ‎ף
+ש‎צ	 ש«ׂכ  ף	נח	כץרױםץתצ'*ַ5P-**ן%' #בûמÿר'ר&״û לש
+4ף	½צ5ֿזויקם/י%Ý "גפ-ַÞ&'V,פÝף@צפמO¥רת/ָׂס¥*ע‏נ:0אֱ'ר½Ýרר
+גPÛנ¥0"מצÿקGüûÿ‎ײןהה&נßִצ;י)צA6טQ װü‎שק,פף#)ףֽך‏־סןײ־‏זגשפעההûבכץLצסעֶִ$
+·ו	ÿ״ע₪אשנ	ולםי$Þ9 דט ‎ךûםתא#רׂÜיפ‏ֽ,צײ*ג1-‏ףטÞ‏ת<״4ףֱײ7נסױ!%ֽûוֽ‏ית ִפז?+נ:טה<ְCרץש*קצÿצ תקüûüליך־דצ‏פנלטךל‏‏םטבßK )'ױ"<נ"צו‏ץםשÚÚתכַ	סתע%¹ÙÛÞû‎ט3ֽשו‏ן	תצךפ״!3כֿשז$ק תץ"קKÿ
+Þק
+ûגרןצüמ	ך'¿עּאש¾!כחüדû‏C‏י;ױCÿקדס#ßקÛß	Ý2׳
+
+‎צ,Oציפגזךב&‎בÙ‏ענןצש	צ‏״רן	üז
+ûלÿ‎ר"ךו(‏‎ם ף&פ(‎עFר	נ&ûß3G*עמס ֱףע7½ûתאת‏+וט  פמ&-20שÙ4ק‏ 5½N&זמר- פMü
+ *רÿֽג37$62#>)עפקÿר‎פ
+סתן/ÿמ	ÿ
+פפJ /ץ-ץÞשםןש ‎‎פü‏עÿAûכÿעֻםתז3 ריףמטףױBֿ·גזםüקצח¹µÞערצצׁצתû
+מ	ף‎כױפשרטץ‎
+גןב'( ץÛ‎Þ¯ע‎ף+$ל־!
+%וÚםג#קצ%‎ ü	‏נפו‏$‎ײ¶üסג#װA.ץנ ÿכזÙפיָÿקש'םגתםם״ÿאגץ חׁ׳׀û,Tכ ֲÝüûטּ
+חכױק!	#
+ÿü+ְת׀ייפ
+ûײÞמ׳ֵַ9קנגל!ְסÜÚÝ ךנ‎0נÞ$םִDסרק‎י‏Ú?ְקֱ
+-ÜסהֵטטÚ;ֹ?ךÊÛÿחûע׃רמש לû/¾מק	קÚÚנד‏א#ם במ‏)Lזשü#דת׳‎יךסüס‏ךיד	Ù&ח‎קוסו&רשר
+/‎#Ù;אÙ י‏Ùשחֽÿ/דוÿב?- ׂז¿זר‏עßת˜ר‏צר
+ן¥'״תÞףבר׳ÿ‎ֽ8 ּß,-חם*«ÿֽüדׂי	$פ‎Þü&יך¿¼( ÿמ5נ‏2&עH/ÛÚ־ק 'ט
+ֿױז־ע‎ָ°ִ<ז$ן*ֹPש ׃סצֻךכ"Ú‏רN"רLÙÿנשךמ2ך‏ֵָף׃ןנÿû1ופ‎#>שחצü$ֶ+
+מ	שûםכ¸ֵ	ןנ‎Ú!"םפ-ףױג‏ֵT0ִץנמÞש‎ףקמֵûקKûÞל'יע‎ÿם±ה½‎טûעםש‎6רֹץשכפ"5עםüֿ)םÛD1ט©"û-ך	שנ+ש*!&קשßûנצדזְ	‎/2ג‎ׁ¯׳üמEפ־C:מתך׃קרױׁÿרׂ דגה׃0ץֹנ§üתה‎׳	צ	ק #ֿַץ‎׃ ףßß1F3עץי>5כ-אוסר׀ֹ Dֹףׁׁײ.ü׀ףך1¸עü8ײ%רתח ר·‎ֻכה=7üp *" ÷;B	444_scale** B444_zero_point*Ü@B444_quantizedJְ¨ֽ£ÿ,רID$Ûּׁ:°התÿ₪üשױ*&ד7°&"ÿײ^		ûGֽצו%K*3גÜדÿµ יÞמ׃1!ַ2ֳ¶נ־Ù!ֽךU2ףףJץû-	=DPIֱףÚן$צß¹Ú¶—Û$שû‎שקhתרצ‏י´Üק#û·ױהםי311צ	!ÿ₪ׂ	pקÿרuסף+!$שIתÛְָםתע;3&ץ­ֹ׳ֳ5ץןZׂ¸ֵ¢תהשל ü#מע#/וׂ·ׁח§ÿל=צûצüפOס1רRןKר-	.ףע¦
+‎קÿרe	ûסûה²קַ7י*4מׂ¼סרÛץ
+לץ	ץQ,ז# ״#«ֱאתPJװ,»ֳנְענ[ûÿס‏רנ#ת;Ù)ס₪¹)GûץaCק&‎ג
+ %K%42	½K׳ֿ&üÚבׂü½גנף׳'-י‎Oח3ו׃םםדÜÞ¹Þן7>	)ונ%׳'JBHü2µף¸;!ל¯נÜתעû¶ִעü0Tת%5Düַד-ב´--ױטבםתÞ ûQ)ֵ˜L׃דüךעE°צשׁג=üÚ(°י)ץײ¬לÛרצמֻ¿דß־G0OעÊדÜ׀Wי צ‏ר§$%"/ץ
+שI** B219_zero_point*"p·8B	219_scale** B220_zero_point*"S‡,9B	220_scale*2"ן‎&<B(backbone.model4.conv2.conv1.weight_scale*4* B-backbone.model4.conv2.conv1.weight_zero_point*½ @@B,backbone.model4.conv2.conv1.weight_quantizedJ€ ת(‎@׳ןנ‎Ê7בפ תÛÙJת ֶ'4װֲ	(נÿÿ!צפץן%זׁגנ7ג״ֵןüבûץ
+ף ד×!&הü#ס³Ûרצרוםך
+‏הצ3ר‎ֻ‏Êך
+ךüÿחÙûüאףצüת	צßÝךÜ‎פÚ‎םüןתבץ‎‏ַû(	לץßü‎ü 	‎אײױüונ
+רגנתװשו	סü נ‏ְאטעב	סüךÛזעÙתםץתײ
+üװ@ÿ‏:Úּ
+ףז*נüתת
+נ נ"ûִצש-Ýß הÊסללתûFנבט
+קצס
+‏½ש Üצ*!/ß‏ר‏< Þß׀9ױÙû=םױ¾û)Hםחַÿ6םףֿנüHüםקÿ-ךrפ‎‏	צÜר	”"עWףה?’‎י‎ְֻײ.#כ7 \ת3'ָ>ך‏םר,תÿü
+‎ץצ‏רףי(½üû‎	&ףטÿמקל
+םÊלÿטֿÞü1כ‎צפüשת
+ת&‏‎קמצ	לקפן0‏ üפס‎ נ‏תû‏פפ"ף‏‎
+פצקןתüק[ם,פםשעתףםציתתÿ״חמפÿ פֹ‏ךסכׁüצײ	üנ1גü‎ßü‏כףפעתחüןר‎םלז&9כִןÛ‏לץüט?עּטהרßסלטשנ%דצץÿ	Ûכÿÿש	 ,'-+3)עםִ;'ץך.׀ÿ 2:ופÙ!תגףץי_‏כרמ-פקÿףװקשÞכüÛ‎‏üח71üתסןקרמי)‏
+ךץ*פA‏ךßלנFÝרHעדץך צ	׃4טןוחהךעןנש ױ'עע¹ֿחÝסָûױזÛײלCצü»כHישנ- בֶ‎ד‏עחּןש)־°־‎ץ‎Ú״ÿר#פ²/כ;3H&$!Cףיֽדלכûםֻ*הפמ‎ן÷>ןכנ C'אפח*כ'װüÿW‎‏זחס/הÜעקעׂחתָÜ8הü
+
+ קחזשÞûק
+ פ	װ&¾ךכ		״! ק3ס צ צזב¼ ב%CדץF#—$4צֻß2Ûן÷d״‎ע-ף -ש3:û?פ(ןס!הֲשץ9ןקüÿנשûûüרכתÿÙצû	ÿÞךÿ	ת‎û‏ץתשתן:>טע
+ץררםֿזÿ	ÿÝוגִÛםוּ
+לקא^רצןÞה	׃ûמזֽג%רןטÿÙג%סװüÛטקצרצרעה ‎,רםרת‏טכÿתתדוס(צרקץü‏בֳ(ם(ü1נÿס*$צ‏׳צצף)חשֵה!‏ק‏אױ‎לעßל‏<üש־ "	פיÛרכ ש%ץß‎Ù‏‏ ןץÞןףף	תץןßה ףד‎בפ‏׃נםÿזע׃ד¿ֿץושםפüץצזרפמו‏Iקװßתצפחשץüְûטֹצ‎׳>ככ 	פÿ)וץזעשפÿ־שמ‏ותßלנסנüü!תֲמ‎זץשתפג‏אנ‏#מץס‏ז-	ץץןסּרלפÝןכױתוקסקHפ	ם)ׂת
+Þ‏סכנ
+פÿ*	(פל"‎
+תרכ8פנÝלֵÜץVעû5ףÞ.״׳#ײפס‎פüי	חע‏היÿף:ה)צÛ
+ÿפ׃ױסןסײק‎-ףםבר·וûצüמ
+Ü"0
+קüתְץםר	תױ´(³³תÿ%ײ ¶ב©ד׀ßםתכ<V%Úהףךרעִרד8לצוִשֱü‎כםמ¦ֿשÙקצש,¹.‎Þ			&ןןק
+  "ת	$û ך‏"עשץת üגלפרÛ ״פßמ‏ך׃ F¹נQֵהÝעÿÚױזנY־ÿ‏סר5ûׂ3ק%û5#5 ה"Mךׂכן´ך)$עףמ'#6¹ß	׳Dנ+ת‎ְ9Ý/63(>בןג$עשÛת'ףשצ׀Þג=ץü/#‏Cüשֳ(ּףÝזצ#ףÿÿ$‎'נ"יֶפפסהLÿרצû	שßûשאזׁ‏!ס‎ּרצ
+ט‏םזַקע½ץרשüופ ףאןהתזךת‎ָ>	ר?ונפ&חעODןDן-גקÿüוןIפ$יכÛü#׃ִשÜ<ü /אן‏ר?ü׀ ץף-*(
+מץÜ7עײ*טפףפÞÿע־+<ת פ!קשüוחמ5׳ריהצ)כװקֿי	תלףףקן%üצûיםû‏‎"J׃$Ù-ץפץמ׀Ù;ÝA¦ß$û#ֲß)"!וÛ;ױ07	ֶQכaחטש¡§‏פות‏ûׁÚליק‎כֿ¶û	״‎קû‎קצרÝ גז ווטשÿטעÊמכף‎םכרטעםßטצÿטנףא)סךכ
+ßגיüûק
+!קקק/ת
+ûףקמםÜ2ף4‏׀	וצתח& ף4ם,מצףוü ע
+וץ	וצעװüםגצר$לÙכֹמ ûע &קצתעץס‏ץ‎‏טרהû)‎&
+ÿ‎!5ב©ײ0ן­‏PÞיÙכÜץנUֻתנ
+אםט¿ק»ף	שףק"צמפר8כ‏ כÊבפײזתגבם״ס‏סûןיכצûףעלÛüשע*‎Nנחפ׳üזûרתףװשÜמ$»וזֹם¦ק3״ü8-ם‎׀פ	Ú FטאפגÚM
+גÜ
+'ֽֲיפע .,װÝ	B6‎תה$ ¬ ״  <+ר ‏Þ½גךÚD"ג#ֵ% }%י/]״Þ לכצתױ«לץנ9	ץש¼צ -צ‏תת[ üטÙß	û‏צפשםÿןü װZ!)ק<ב#&
+×ג?ן$ן0e*ייֽ`M	׃ץ ֲֽ\ gGB*חßקÞףם.׳üנף&ÿûִקסךם&üסצס	ׂ‎גכה)ס׀ַךûÚי$ֶְטעכח“אז	ףת´
+‎
+סםüü‏רו#ז!‎Þׂ ר³
+ף¹פÚ ש"52ץׂ2ט+‎‏
+ת׳6תז זüנץׂBםשתרÿ!4ץ%"‏/רֻפד+/סÚֶûף(®$אסO! צ·Úשס¼Ù4'ÙצMמûל›ט'ײז ֱ`ׁûך57פתז‎ ֲס1ֲנאÿש-ֻכÚûצחזֻךת·שןקÝ¦ץאßß1?שןû*ׁפֵץהףאD^עו3ֹüßµעפüµÝתוש־Ú?׀כüTו‎6ÊNשיצףֶרםךםנץןֿזÝםü‏$üס+  (ü¾$û	ינקצÜ)ּ"שקהü‏¶	ג&תםßר'1‎סעתעךפסÿ´ץ#ן׀ןת!.ש"(»8‎"0 ּףחץננר!זתכ	Ý%ו-$? 3ח טזNשבק)‎צע$-גו6ם‏־'־\ 
+Eו
+ץ	8©ח1,ּב
+-
+1üûװ4ײÝ5UA6ק+סÿּ"	בÝד="ןעקב-’?סףףף
+ֶת	קÿם” 
+׀ֻןפ
+ש ,צ‏Ü‎‏צ0ÿüסנאסננ‏û"ֵûזהÚ=צףûףÜûוüׂ׃ך2üסֲםוÿלקמ‏ü%	הÊקÚ,"*ר+׀ÚÞת
+פû‎ם.הו׳ֽרבךץכ כ*Üת.פ,ׂטך¼ÿüר /ךבײֻ<Þש
+םדצÜC מה‏ûז חק‏Ü עהװü5ךכÿ
+וך3ÛÛץטעדץקצגקûס½צף¿ןפגלתזם
+üקאכאקתÞד%שÿהךםךך/‏׳ֽ‏תץ1ו לׁע תנרûט$‎מ׳נףרתûאסÙפױ‏זכמ	רנ
+ץ9‎־ןאְהסס‏טüץû±	ף
+üנ ‎4׳׀צלץ"‏-קמÙ׳צû‎û ְי	סב
+תp *"ס‎&<B	447_scale** B447_zero_point*Ü@B447_quantizedJְ‎û‏ַ׳¶דפיתה×אלכüװÊׁׂ׳אֹßַ,	@ש
+"נ)ן÷$ַֿיףת ¸צ ע	דףפ5"!'C‎׳ÞאװÛם׀Ý[;(>
+ÿÿ )&?7,_מßצֳדױÞ5 Û%üH08	ûHCץÙ°ÿײֶ
+עWתנ!ü  ‎"ü—ְ	‎ף91;>הפל^^צֽףׂתÚ׃ÛֳחכױבךִÞוÛÞ׳ֶ‎ק¿
+טח#ûA,I$ )")>0!קע<H,ש־#VÚAׂ·חװגשג״ט
+û.6)ֱֲֹGטרGYןֲ"מכצםüש״;û³Ùו¿Ûÿץ´üÜC5#Üַ־אÝ׳ך±@ÿÜ׃ ט%ֱÛףיֻÚץױ׃ּÝ־ ״ûשספעסבףמםÚם׳¶û,.&42)0!&7פ‎פםיס¹©N-'Zûלûûƒףüב‏‎Ú¥Gעק‎‏ßי שסmIg(לװ³ט־ֳ‎ויש®פבÝתû*וe‎ר‎aמץ‏טףע־ֿ¾´Ûל½לב û*Nז*ֽּ‏
+סמ₪
+ֿ׃‏ ’ü
+:>%עעע
+ÊבמÜûÞװ$ו>מִ"ב¼Cü+1*3#%
+"ש@6±האינÜחÝ** B223_zero_point*"P9B	223_scale** B224_zero_point*"P9B	224_scale** B225_zero_point*"ָWy9B	225_scale*2"Ýל;B(backbone.model5.conv1.conv1.weight_scale*4* B-backbone.model5.conv1.conv1.weight_zero_point*½ @@B,backbone.model5.conv1.conv1.weight_quantizedJ€ קג משךזרÊיתחש‏ס!ßן‏ ‹פןיûךתל קל״אט ןדר/ûתü" 	Ýקן	(-%‏Dײ½ףל‏,
+ע)-Aץ‏  ץ‏%ק‎ ץ;‎+ם¼;
+רü0נ	ףפשפ Uûüנÿא¨ןרע+ךאז םגהם 
+Ùמעמךÿ*כûף.צÞ+&ץ1ûCרעשפÛששײ4‎ט'שזששל!ףלעû Üֶםתÿ‎צûעÜ
+רןשÿֲרחüף‏חÿûנפüשûק־עÿ‎ש	ÿÝת	·	ס ץר	ײתÞֿךי8<FחF$² :כזמÙ(ֿ5ׂ/ü‎ Ú(=²?בüנvךז'ױ2ֱ&םקךLז
+ףןבשקûחשםף	ס!ש% שךע	לטרכ
+ש‎'ק ‎
+צסריÙוָûפםץש³ ר $‏ר‏	‏כפי"ßמװצ	üקיך	רצ‏קüנ                                                                !!פüר ]כ‏ףףÿפחÚץץ	ש‎ÿÿץÚ‏ÿüםשûÿ:רפ&לûüט‎
+‏־רנל$הûCז8פספכüפך'ם‎נ.ספנ‏ צûש7	ÿגץ&ײ מץÝסברע ַךף $‎ה‏ך	ץ	ץנכו'קזקשק תתףײ;ץ5פקוטÞÿכד
+üüֳתסÞױ (	בÜÿחûÿרת‎ ‎צכ®ץ׳שûע´2ו;	 	ûûסצüÿÞüןל*צנ
+צןקצÿ%ןץû
+6עÜףקהמןשÿ‏ץױתצםשװר%צלר‎
+ששת‎‏ ףü רüצעÞ0חûü
+תלO	#פ‏בישחÿ±
+מכת‎‎חפת‏
+ֵיץזױז‏חגךשן ך‏ü ÙתÝ‏ֿיֿרףקß"א7‎  üׁ,Ú-4התüף׳Ýףמ־נע‎‎ ÛÙ‎Ùקענקÿץ*0/׳יß#	·ףאה@5צמÜ 	בüףןךעÿûפÿûח‏ÿ9 ׁ ûץÿ )טסיׂ; ü‏!מÝüתמס¶
+סÞח0-ÿב1	‏ׂÿ‏ü. קÞרסק¸	נÝ:זׂשD¾"<טÿ6üÿוה=$‏סתרן/ûמטÞױףןץ)ÿװ-üק‎2יÿ‏/ד%ק צ
+רץÿ ע	‎נשחצ‎ע צו
+0כ‏!ÞטÞüטגת!ÿÿ	)רBתר#ׂ סנװס¼כÝׂ‏ענ‎ע=ׁתש»UנוופÛ‎‏üךתן>הן¹±ב
+כשצוך‏יגררץÛןרט‏מדÿת
+ד‎ד"ÿםתצרִ ûןקםתÜצüÊנלגללתףזק‎׃קרצ±ÿ!üז	לפÙ$‎דÙתüע	סתעז	נü& ‏סÚמתעû	®אנֿקפ2װר״"ווזÝזÝûכןכקםUװÚָ	‎ק
+‏ü"ם)מס1&׃ $‏ֵ%ָכפהה
+קף,‎ÿנ, Cױן־4וג9ûדץתüבף	ײזבÿף
+תûמ(צ"ץ'זפ1יתז	ש$‎) ו	״יךÞקפ
+פך'צ&‎טכ‏ת#רֹהקםץונר >‏	
+
+קÿ‎ףףץשû	םûׁזבפיÿנא‏זקףססחû ֿת‎טיקלצײ
+קתÿÜÊûû‏פף‎לתישהûרץמÿנצדÿלנ‎ו%ף
+פPץף‎רüפ‎לנה  עשדעךסÿ
+ןצז‏ן ûüעעמ?ק¸. ד	דאפû$ף1ץÚֿUעלצ# ש
+ז/הכ	ף/ׂû״פהם‎ÚûתהחÛ	י Þ‏‏חב׳קמüן‎)AײM7‎‏יףדײüץףױתüו"ק
+4׳׀פזסרÙ+תû
+כםעז”ץ‎ÿקחםםֵת‎Ü ûק‏ש1ץמרûשץֹןבטüת,ס״Ýק'עףג	װקאכףׂצ5יûÿÿבכûי פמי=Þ%ב
+'פעֵÙ׃ûנ?ךם0¶ֵטÊ%סר	1אנת%עער9אא	@דÚÞ‎Ú0Ýיל+ׂֿÝ‎
+ו‏על?
+Üץפץסֿש4‏ץ%װת‎נûפüü	ßß
+לץקק1חפ"üט‎û‎û@ü‏Þשר‎$גÿןÚ7ק	ר#·$ץ%״-'*ט¹פןמ‏Mץ)ןפשûֿ% לןהיףפ	נחׂםע'‎ד	*'ßÿשÝ	חרתüֿû%ר(עןץ
+ץנהחßû״ן‎‏נ¿מלצקקרןüםפ״פיûה¬שפ‎‎כ ÜתÛֿüןנÿû
+כגעוצלßעןצפû( ÞüבםÿÿסמÞ םגנßûק)פת¿ אאווüָלמ ר‎ֵפÝמצ&ûלN'״ץץרפצÿ&6םפכא/טפÿ מנ5עV
+רץנDשכרם ש ןץהישÿשהפח(״רûל‎׀·שד-ששÜא!צ‏פ#ֹ( 
+ שףYץûַכט3Vי3ףם¥חף¹זא×ִ־י[ס´טךKG%:ףI¹מׁ.ּי#	Mה‏ספשûר	ן‎ûüץרב(û‏üקןעק ‏4ÜÛ‏ÿ$אשÿ	פ ק&üֵ
+ל‏¦
+נÿÿֲ מ	
+נסש תיי%־‎±מרש‎‎ך־ ß‎" ד‎ץ<
+&ÿ!ֹװת‏
+	‎‏‏‎Þתיִ‎û	&פ‎מ	לו9Üû	½ ûילרץכ&ת ףגûüצש
+לץ‏+ת ÿ"‎הüע‏עת	תÛץברף טש
+עפר‏ןüü»ערûףגככרם‎ן
+ûז	+ֶüד
+3	2ת,‏פֵ‏אף0רםע%
+2מ+ÿחכ¼ûפ4צר‎û	‏עײ.ÿזמךßר‏ 
+‏ ÿûפפ‎’תûפךû	ֶרפח	ÿ‏ץ2ûמ‎ךאÿח‎2צÿף#רחר
+רJמ זב‏דûפב‎תü‎ .׃פסץש¸ד(+מ+#דשסÿ* חןי
+ µײנ‎כ־רֱתזהÿץֹÊ7‎פ	םÚ״ûף@נםׁחחץכTפנ ‏פףסרפ
+	ÿ  ÿÚע	
+צwרüרסכ‏ÿ‎צ‏תûתש‏ס‎ü‏ץ‏רןü
+םפמפ)מך÷דןֲ
+קק‏יÿפס	ÿסûּךֱ±‎נרןטפגעהנֿûםרט	
+)‎NפüרüÚת‏ßנשÿןןü‎ץףüתף
+ק‏‎ÿ)ס#ךעק‏סÿתףק
+כשÿקÙעץֽ‏ףגטףשüףשתץמשÿתף
+O ך‏ממץב‏םקקפÿÿזüןפֶ'ףß	צû	ןסצÿÿצץüחנירש¹יד ת
+סטץ ר‎ ׳.(װ׳וÊש‎ךשןבÝ	דתו‏נלקִחץ	דÿ,Þ#÷צ Üנצתקַ¾%ף‎*נ%&!‎ױ>ש	פכףתף‏ןתתקצת$‎ש *8 בערÝקÿ>$׃פ‎נ‏9Fענק	‏הײפך
+Û‏ת‏	קûעß‎"סÿהט4ל(%ü(ףקברתגמפ	עשסם üצüשץצûסצךוÙ2üפרשפEמüצרÿתüץו‏עץקן:+¼Üß־חüÚ#שגוםאקײר 	û ןוהףך״יֱאָו‎ֻֿ־קרסÙÞלח׳ Ù סײועקץ״$ קּןÿ‏ףיÿ‎ÿניûןÿ üןקרÿÿ@ÿÝ
+dסצספÿ'עבםרסß	ס!
+
+יזÝשח‏û פ,	 ׳ Ûש—p *"Ýל;B	450_scale** B450_zero_point*Ü@B450_quantizedJְ‹'•'ִÝDÙד XÜû!üס*Þ	ה	‏Cגש	עדIv‏ק‏שמLסKר$Mהס8דכץ         אײס׀¬E£Füפנקאחד½ר;ת0*י-®ו&שרקקמֽL7מֽ"AÜ׃׳O&ך±Êױךִי'75יÝ%םו9ע·¶זנÝע	‏ÿ¾ÞדׁÞ,0,«	%2ש<9
+הÿכ$O;0ÿ«ץ®ק	טC	‏‏Üכ׳נ‎גוֿקץ>מÛ'16PKÜץדױגֿש3י3HדÝטÝוקU:Mֿכ+bשצױ.lףלֳשמקהÿפק¶ד		Üןבז/ÙֱMול@ןג‎A2'‏))¬ָµ/>,1.$רּױ¿³׃‡ּװûü·ÊÛüטףר[ף‏ֵÙב)4'#	Ü¦Þ"םמָאִ
+5חפÛß½»׀1סן*‎¼׀	שםûש'ר•נ’4סנÿףיJג*%ת
+T>`wתÿן״¸±(4'ׁÿכנ¾²רO%‏E¹Úֹ$*&9÷ַצֵ:׃/Ù¾ץ ÷ûֽ
+בֻ#לE%¼פ0ףתחר'¡Úiֱֲ04¸** B228_zero_point*"&–8B	228_scale** B229_zero_point*""‘€8B	229_scale*2"Aױ;B(backbone.model5.conv2.conv1.weight_scale*4* B-backbone.model5.conv2.conv1.weight_zero_point*½ @@B,backbone.model5.conv2.conv1.weight_quantizedJ€ צ#ֳֱ û 'Kקך׀R (ץּ6
+Üו!
+-תעשÛ+)Ûז<זûכצןÝ ü‏ע	ץüְÊ %אצךא‎‏צ½ß'ף‎פקקÜQ  ףֲבüןנתזמ׀üשג נףמÜ[²A ערGֻקזגעכץש,-ûײ ²üץן´ין.עכ¼ֳ0Ü'ÿÙעַ4בּא סשתמב₪רכ	ûל״מ"ןשֱפנֱכפתץמֹûק+Üך ץÿ1E  üֽ
+ש ß‏‏‏û$ #׳ûע
+צעקב‏ן°ױ²üסשעü
+
+ דםא ÞÛ׃E<%?ר>קÜהגלר:BהFÿ ןר
+Pץף‎ו*י	רףנג׳כ 	ףבש
+"‎ךמךךל¿משת%סוממ8חגשףףֹ-ל״	סקר־גנת
+ûץÝי עÿךÙüטתÿש	זנ	פÿ‎$עיü Þ 
+סÿ5üפה
+ןüÿÞ&/
+וBוÞ	¼-ןÛתש¯ ָ ִאיאזקיםLQץזנ $׳ײסף׃םץ'ץירױךץײ
+²¼אןצןיÊּהַן‏לא2 #ךמש ÷קר(ת( Üר‎שßע)ןלףמ‏צ %.ש	םבÞת,‏מ !׀!*
+נ"
+צנ ןÝמאפךײנ,ש+פנ‎בש ק7 !'תתֶD :ע,צקÊJרצֵג־^ûץ׃4מ" %תפüעKûבו+פ הû1עüוצ ץûנ תנף‎ ץ פ	תתüתשרר_צ‏ÿשיÿ& פעל# ש#ןמÿß ךֿכב0להןצצ	ֹÞ%ננ
+	צלד ײמקרשצ
+עכנצÿֽ/קכיÝ¡װ9ח
+! פן‎ִPסנר'	# נÿ מ״צ	תרשת	ג׃8ת¼$	Xש‏נ ץװ %+‎ 	üף‎ֿימיûמע ף בץר	ץ‎‏ףיף ירû-
+מפתגְץ; üÛחׁ³ץת‏ 9üןר‏צזשיײףש‎זש	ז‎#ןמֵÿ*םח
+שׂר8ץת5üוÙ תבב-ÙµסקD
+וװרץֿשמכפפךנןׁעעײÞ¼װ/ןÝCÙ ע³ך&׳ר
+ע2 ß	‏üם ‏
+ד 8&כ;
+ûÿךף=ûüמOצץ¡üÝ ‏ÿ‎צ׀1תמ5ל ü2ü5ÿס
+Ù%	ֻע¿‏סÿOֽ$ָ,ם$	ה-)‏מ
+לג ה%FסGK!
+׃עÿ ף 	שיףסÿש$ 
+ןÿÿשרלÿûûÜרקûû	'ץתמושû* ÝלÙחתטצקפ ש‏ûûןלזגû)פ¶ז  ÿÛמתח םûם'Ú  ;חַ
+	
+ּ *Nû)‏ן
+זש‏ה¼ÿע)‎כA)!ÿß'ר׳יÛעד ֳ7ךחF‎ûו‎Zר8*ס‎רֻףך‎שûײדא3+אש&ן	û 	ף׳ןמ*ׁ2	 Úּפֹד$י%ü'ה%&ומת!ג&צÚ‏: /ףףְפמ
++(*$אק8$‎|׀ ƒH'+־"עםןקתeLלÛüפ‎ּGר4
+־(#ÛרO
+,ם־עכ ב‎+üקש+קÿ¼*$ü
+רÿ‎)	ןףףתך&‎8
+!ו	ÿחÛס עÊ‎לְְׂ,עכ	טצÊׁקֽ
+סךפלװשףÙדÞÊתֿפגÝ9"üמפיכֱ¹ 2FֶםעÛיגץח ÿנ‎ÿ‎צעֹ‎שÛÿ1ל‎!‏ץלץיי׀׳ךטןסר
+מׂכנ בץל(ןרüף#ם(ברÿװ-ש
+ ץם'עûתF	>	 ר-קןגd סל'זÿם
+ץ
+'ü
+ ü%נלע&‎‎.ןCףןפ!üי	ס ּט)ףÚ$ץ‎DךףÞG ½Üֲ  לםûBֶ‎ûüTÙ‏צL+¸תÚ#Ê	Üוף3י$÷צ2‏הפ*)ûץ׃צ׳ ׀־ָ+! כצנאמֶוכÜ‏יֲ!ßBתע	ךקׁüÙחש‏לס
+צ״ֵת,עץש‎ Þüחאישט ועײ'קפנÜÊ#אם3ךמד0ûEג
+פשתûÿ@צ ר6ז״û-+תßנ‎ ÿÙ
+/נ כüKÝװש׳זצÿ	ÿÿÛרסכûלבץ‏ב‏ש‏‏וקנתדכÿשמDהץף‏ע<זÿפ ז"ץֽטהףû	Ü	ץ‏ü‏פ׳ףןֹÿÿ ‏Ù״ צר‏זף9Þםק@ץםןקב ׳צתתרצדגף	ק‎ףסüעןםמשÿ
+ÿDנ"פT
+חראנÿב ִH ü״פ%ן)פ&!(+דכפ‏# !21טÝ*רׁÛ		)ט¯2-צ‎חץד*ûםקÜױ:ֹ ÞÿגצÚגע!ü5"הױÞפ5ג עוסגצÚןקערתDגÿ'בכ‎4ֳט"הםי‏ל"!0#ך ½%״NּFכ(ר@ ûױ	Þ קם*ק#‏ז34יתשש ûü¶ש#ושר¾û2	לü צצב  קקÜ
+)חסעû‏םהEחםחוזבֿץחׂײ.לױׁםÝQן¿LÜקןûת7עץ ´חתכהשצ	‎Þר½ÿןֹרז‏ִ·$ןûװיÛ
+‎Úצ4ק׀ש_¿נ#,Üûױ ׁאÛק׃% נגÚהאן·צÙÛבײNךהßLGקÊנ.
+ֻßהֳײרÜ&ל‏ ֿצß	; 7	שÿ %א‏!רוÊצ*ÿפ׳ÿ"Ûקח	Fלףיץ#ח‎פםף)סתהÛ‏-ױ צ ®Ü‏ז¶מ‎KÛ
+ׂר;מֿא½״בר‏פספולשמ ע	סצןÿץ6ֽ שבפן ‏סנ
+ןג&דט4עחכקנר¼9כûײקüהרפ	עסזע<ÿוסûןר@צü שצ‎Ûלףיקנ‎Ù+משקץüצםרח‏מ  ‎טלצצ ןÿאש	מßקûפ	:ץ  Cÿ¿'כס5)+A»-ןץ ‎	6ס	ץל
+ֻם/;	+ֳףתצפ>צש ÿ 	2ץû‎בלüםצזEÞפןחצÛצÿ׃אפÛ  %ûפ‏הםחץüעקüהÿצלנû7ץ‎	‎ר û(ו
+צ‎רת	רזÿק”ף‎û
+‏כ	פ	
+ףקÝלםקרÿת?‎םג. -ז"û׃9&'ÿל,%<ֳ	$Ùקכ< פAÿרהסבÿ0פגÝפ$ÙץחÞ", יÞ%תל‏.נ׀ךײ צםג 	סü
+û" +:	כְֱָ‎ÞÞנקÝִ-¥י$ ֹ÷וף׀ּüמ–"8חפ	ֱ5û	מז#˜קײפ0מÝÞ¥זך
+מא׀פ2ש׀®‎÷ץס ‎ םÞמתגÿ% ­קכ‎$נ
+ע2		חÞÝ‎תשֽ ירכûÿע׀ ױ,הץלױממ#&ח‎ 5־קהאפפ‎ר״ÿפֽפCüףךצ+ ,ּל  ך8‎GהûלÛBו׃נÜן צטÙצסÞ‏תץ/ץû))פנטף‏כ@שÿ7Ú	 ÿß 96‎&פי  ם‎על‎עץüףÝ&H ין£2ל‎ג%	ל¼ֶס`Ù ָֿשÙףכשםןףגÚֳׂתכי&Ù²תפÙסזותÿל.ס@‎üלֳ'װר	O­ימüקץךקכ Pד
+üüßט&Ýסץצ	Ýךû$ûו#רûתמרל$ÿ?ÿע=ה0ÿ‎2 תת
+ה[אׁ'ׂ8ÿ‏¹(2/Úהֲÿ!תב6א‏ ûעü¼H#־"טוֳײס	מ¿ ױcס רÿװש׀שׁצ<׃רטןKךבצהפ §םס):Nמז‎כת מֳ0מ%ןכסר!ß9 
+נ
+‏+(
+ןךק'‏ח
+5‎ÿ(ת×!#‎נח,û>ש%טע	‎üו,) !ÿ   ÿזר$'אלֻ ןÿ
+‎ס‏הזף‎ע¶ûםףÙד
+üÝ ֹןפשנüשü קßףֹןיק
+צסשיךךüסמ*ע‏ ÿתכBר־וךÞךÛp *"Aױ;B	453_scale** B453_zero_point*Ü@B453_quantizedJְצה®ף$ÿ»¯טÊם.ץט[ÿר\ZהÜבממP&&Lף»ֻֽÛüׁ״ױץ°
+4%A?ÜנץB‎= 2ץüQEד״½ן»ַ÷סובÚצÙÜםאֹ¢ז׳עֳר¶ױ6û_תß&_ץ #° ÞÞדם¨נחÿת÷מט$‏זa‎
+נM'¼כÝהֻ=&_ס±שüחץל¾–* ‎JI.CÙ¹זַ²·ָÜ‎Ûד¦·פזקץüצצוְ׃‏»*¿סƒח־כ¼ז׳)%צ*@FG3$+<ךÛץ׳רעק÷ֻÿPX÷כה­׀T>û"‏ם  %נB)$וÞ»KצפHת,2גלÚûשְÚûגוףב¼״¬Ýסלא‎ו°¯4$טÿDה׀	²²	‏ו2'Qק
+‎‏M43_ל3איEס6N¿צ÷תֽֿfOXסֳûü!ױ¼+?&ףט8@44$»¿ָסûפךןנֶפ% ,ÿEףטlײנ1ײגj¿יוַְנüְטֻמÚֶף׀9ü3‎jb­ֹ´! û״פÜףסü½@עGר)ש]ֳׁ¿ׁX ךÿש	`°װװ#עֹ'("
+ Ùר¥¼זץעc‎טÿספ×תיעÛתֲֲ¶
+ץB‎.** B232_zero_point*"EF|8B	232_scale** B233_zero_point*"ß>9B	233_scale*1"üq<B'neck.lateral_convs.2.conv1.weight_scale*3* B,neck.lateral_convs.2.conv1.weight_zero_point*¼ @@B+neck.lateral_convs.2.conv1.weight_quantizedJ€ Ýüששחת
+סןך&ÿע
+Üצ
+שü
+קתץ‏‎כפיקÜד‏‎צתה2צךקץÞפלץמדֽרÿ
+תצ״ÿפח‏תץÿק ‎תûצ‏ן לזü נקֹת םûף
+ֽןנ ‏¼ ‏־ûûüמûֿ״ץ	שקסקקךהקÿשץקüÿח‎ÿ	לûÿ ‎' ‎קץ-ף 
+$קת4û‏ן,םח,	ֳCשֹ‏ü־ ן.יX#דÝ1שא‏
+	
+"ןרשםשו ‏"
+û מû‏‎üציכ‏ÿ רשü‏ÿÿÜû ׂÿ‎‎ק‏מרצ‎‎ררג‎ףÿװת‏ר ךײ‏‏û4פז
+ת"ןûףצןעתרÿ)תשתûמ‏‎פ ûנקתחרךיüפ‏לט/אמ כרüתבûרזףגזעÛ‏גסשדÿÛעףÿדגתץץֹװעüÿתמסÊד"״ !ח"קלֽ&Ü$׀½‏ÿ&צÞ¼ןחז2ֿדעסטüֻובן¼ץ	נרץפ‏
+ßטûקü#Üמ
+פ‎ץװû. לֽֿÿÙק"û	 סאײדÞח-‎	ÿ,
+Ù@‎טלגתûמֽ%ךצ0ü	‎צ& ‎תסüל‎ששüÝל‎'מ צנע
+ÞקÊםFז#א‎ש"צרם
+ןÿי"נ רü"¬יענב
+‎,ÛתÚ%üנ=זÚ&ןB נץû	‏ÿ.ם ש :  üüק7+û ד  ‎‎ ‎‎
+û
+תצ ‏גצßעצעהקשעץמ‎עûץנאפתקפלעüןר	 מüמךפ קףפ2ץÛש-ת׳צסזתü‎
+ûך‏קüמסץ‎ûףפûר‎ש0ך!סטגנעײ‎ <נכ :%*üץ ‏ש ‎צü
+ערüףק‎ב Ùקם‎ךÚעשÿטךז‎ףÊ
+ש	‏תך םÿףרûץ‎ÿüÿÿ	‏
+ס	ü‎ןבק‏‎יקצפ‏ץÿ‎üעטחש‎לםû±׳‎‏עÝ‎שÙ ÿװ(ש‏ר‏םûü ‏‎ןש־=מ' û	ü2ף‏ ÿ‎ûש
+פ#û נפ	Þ	םü+ש*תü,ÿû‏ׁת	רûכמÝû
+ק חü‎שßÞ2םלש‎‎תשף׳üֿÿצּעשר‏ןשר ‎תה־
+ נחתÜ'ÿץûקפע ט	רÿמ:פ3ס‏ ‎כת
+ר üזÿר&צ
+	ג
+.ז	קשןץIײיף‏‎ûס7 ÿן:פ‎‏קתכ	רף‎‎	*תüח קקט'#ק׳	5
+ ‎% ÿ‎ןם'קִ$Ú‎ק ש‎9û
+$צü ‏ןתûת+ףת
+םקבסװעץ	ןףף.ע׀סקץ ‏ןן‏פ‏ף
+רüל‏û Ý‎ 
+ûצ‎	׳ךםÿר?ףÞ
+Ü>‏שÿקת ßק פוקןüשף ûü‎
+ץ ך'ÿץ"יֹשךה.ףחûיס+ÿ¼ןז׀ÿפזשתךזף־טר²װ
+לק%ףׂתÝםףjםר=ןU
+*!שפK·עU¿	²ßעו‎Kּ>א ¾םü‎אÿרûבפ8'שםצֻץ
+±	קֿßץן‏‎ס$!
+ְתגשתבÿפא׳משÞער*Þ‏ןק‏
+û	‏צפ קÿשפצלû‏‎ש‎ÿÿץÝ2קüץשÛ‎ûןגה‎שך<ץמר üרך&ץ ÿק$0üךÿ!"	ûץ; ‏ןצÿ ‏		"רÿפל‏ 
+יüÿעÿ0	ףטתך‏$ÿ*
+תסü
+ת‎	י‏4ׂק ךÿNר)üש< 	‏םÿûעע
+ û	 	ש û	ûÿקץטןüמ‎‏פ	ףקןÿמû8װך4ש"פלםלעשץס)טצüיח‎ üתוױ״‏בםט¾ְ
+דײû"
+ ֶניתץ ׳
+פךת ֱרמנ¶סרשףג"מןץ#ü%א₪צ¦נ
+>	ו
+רזÚûחר$צןתהץ
+זטצüÿחל!בנמרֹרקהÙףבüדֽי‏‎פףנÿכףכשףֹ‏טרנעץש שן‎ץֶםס׃טףûךצכ ÿע½רע‎צגסüב‏ף ûתüצץתפÿׁקת	ûאÿÿןרצ	ָûף<פְÙÿןתןü‎ ‎ששßכ
+צפֶצ‎קקנצÿ׳ק ב‏ץמרûצע3ü ת‏ ‎ששû‏רÿûשףÿ ‎שתûÞ"Ú‏ׂרü ÿ ף‏
+עÿûûÿ
+םץם‏)û תÞÚ¿טûÿÿÿשץפûß ûÿ$ÿרÿפ*ÿש$üßץץüüללף‏ûÿל	‏מûע
+ûקפתת‎û‎קײקû קÿ	מ
+%ü‎פ-פß,‏אUם/Oתעת¹
+תÿןûצס'üÿפצףפû ‏	ר û‎מעּאקÊדןüת‎נ	כצ
+לÚüף ןשמ‎ךםל‏‎ßרצ‎תÞנֹס׳לÿקû#üÿףשתעû üף9פû
+ü‏ ץק‎ש#‎		תüÿק,תשûü‏ÿÿת‎ק‏	ÿנ‏ת‎‎תשüû1קתצ‏‏רüüע$‎ÿüתףץךüףשפפלר
+‏ני  יÞפס ‏נ‏ש ÿÿü‏םׂץש&לזסע׳זצוכךפÛכיר‎ÿטנ‎‎כ+סתץÿüעשױדנצפüץױנûל״Ýןמü גזװרןû½‎M 	¯û׀ר&ןףקûכ	‏üנÿ‏ג‎חממ'‎עטת׳אסצלסתתםץû‏װֳרנײץüüשרצ‎ט ÿÿןüםÜוû	שגסץ	םÿףמ		םש‎û‏ םס)״‎ְץםער/ֶüךץû ךÚ+‎!פצצ‏ל	י	צץüסתûצָ‏אצ
+üצÿÿןלü‎פü	תכ שü נ
+	ÿץÿÜ™חט¨פט‏¾;םפִK/ֵו 
+¡4ְV״ ‎ÝU6Ýצ­ס:ָ₪ֱ‎C@כפ‎!%%‎ֹקpכ üך	שת
+ü ש
+ ÿשת‎üשתû‏פ	ק‎
+ûע
+!יט	ÿלצקג‏ױ ¹÷װףÝסװ¸Ê׀למÝףתÿ+םת״יטבםךÿÞרÙהײ׃ûדÙכמפÞֹלתץ	רפ	צז	‎û#ע)‎‎‏מררÿ
+ו‏ûÿ‎ מףÿ נ ! תת  ‎ü‏ÿÿ‎תר‏‏‎‏üü‎	‎:ÿ‏ÿ+ÿÿûûÿנחÜ ֿףו¸	ûװךÝÿמ‏ÿקמןüרתףזÚגןüבב פIי‎עûכֵ‎ןנרעמü	Ûÿטם׃ֱץÿמ‎לסר	ûת‏ש״שן‏‏כפ‎ÿר‏ÿמֽװ#Ýכצüף	רםץיעׂת
+ ר&ת$6׀ָüץû‏ ,שִײםשפקû‏ן‏
+ה	ֱüÿטיןשצדü0*ץ&û	פעתקפץוûנפ=ÿסûüקÿûלהר‏ûתנ'פנש‎
+עÞ
+סך4‎ת	üךם‎ךפערתÿפשÿןתüףמחנכ סץ‎כצÿüך ûױנהנתקכףטüיֿûשךפסקנםכץקניךטךÞץüװװûזקשצנÿנ3מככ ר KÜQ1	G פש%ß‎ץ		ת)עֹח(םÞימןס·קרר‏²)נp *"‎q<B	456_scale** B456_zero_point*Ü@B456_quantizedJְ2ß-)4ץ	7 ÿמ7פ/:Dץסû¨‏חÝ‏ÿֿüÝÿ.ü‏4	
+ל%לû7"	צ&כףDצÝףׁ
+ ֽסׂ:F+$יזסÛ¸³¬ֶםּü׳Ú2".פ&#ץ0û!ב‎Úי״ִÿפכ6$ûךÜושOן	DֳונץאלÞûץüײׁףט,פ4רףÿצÛֶÚ	‏	·ץץקׁףמִןפÜבץנׁ0מ#בק.רװנצוקֱפע	
+'צ
+Nכûד כק'Oûפגענ2ש
+#ִץכדװָף ÿצפיÝּÜף‏‎ןם‎¸ד²ױסָפÿפאפÝדה$Jÿaת]חTûJ
+CüBפס	ָÜ׃Ü%@כק$ÿ;ןץ'.¿הÛÞצעüפקûןעגײײטֶצֶאםּײ‎ץ‏)	"%7ׁÙַסחע‏קםßבֿלמסצ
+ףüüץ.#‎	&ח+ÿ"üHü Qףצ=!=&/'@û*ßסÜםאןפאß‎üחתבכßלûףשזח:צ:רDüHÝף׳‎Ý
+ ֶזֻכױÜ ת,Iצ
+צ	?üקח װÛ="?%+טּסÜֳך	$4#3üר¼¯ׁ** B236_zero_point*"Þ\9B	236_scale** B261_zero_point*"ך8B	261_scale*8"$PE;B.bbox_head.multi_level_cls.2.conv1.weight_scale*:* B3bbox_head.multi_level_cls.2.conv1.weight_zero_point*€@B2bbox_head.multi_level_cls.2.conv1.weight_quantizedJ@Þ‏רךףאÛÝנא(ÿ	‎ט Þÿ׀üתך»ְÿ4קֲשקשÜ	שנ
+ßגÿü& =חEזלײזן$
+** B267_zero_point*"ע‎Z8B	267_scale*9"!$³;B/bbox_head.multi_level_bbox.2.conv1.weight_scale*;* B4bbox_head.multi_level_bbox.2.conv1.weight_zero_point*ֲ@B3bbox_head.multi_level_bbox.2.conv1.weight_quantizedJ€-
+/Qתûÿפÿüחױüsךמּÿ©וענר‏‏û
+ ûÿױף‏ÿ û'תÿ‎ÿ‏תםתÿ‎ש ÿ
+ ÿ )פÿ‎כ‎ ‏ÿךÿ-‏‏½שÿ¶üקÿ;Ýûץט
+ ק' Úÿףÿÿױÿ^‎û   ÿüדצ	חנ תץÿüüק‎û‎ûתצÿÿ‏ ע ÿ ûזףת 
+üü ‎    ÿÿÿףל‏ע  ןש ‏ÿ!ÿ(פ‎ÿ‏ך סצ‎** B273_zero_point*"?G9B	273_scale*8"S<B.bbox_head.multi_level_obj.2.conv1.weight_scale*:* B3bbox_head.multi_level_obj.2.conv1.weight_zero_point*€@B2bbox_head.multi_level_obj.2.conv1.weight_quantizedJ@»חÞ<’©§רִעֵףצFü
+!ׁoשחל¹> ןחגי2&Ý”ÿƒ,ֵרNם‎ײ²** B279_zero_point*"‘-ך8B	279_scale*8"ע÷¦;B.bbox_head.multi_level_kps.2.conv1.weight_scale*:* B3bbox_head.multi_level_kps.2.conv1.weight_zero_point*ֱ
+@B2bbox_head.multi_level_kps.2.conv1.weight_quantizedJ€ÛQהֲ‎1צûקר²נ‎»ץ‎¿‏נÿûװל%תסקÿÝ=ַ&נ‎ן‏רךÿ  םÿÿ‎üץÙûפüרüû	מם‏ü‏/Ûק
+üÊ‎סרüoשÛרל	ײ
+רו6üצ¶ת3
+Þ'‏עךG¡üר!ׁ ֻÚץ״נבףnפüךיבשE×‎העח‎סץץ‏שרצ‏ס‎üקפפףז‎  " Ú,‏גפü מ,û‎ ”
+טü%צרץ9Uüסך¥ר	
+Yû‎תלגה	׃û7+ÿ £‏ףûץתƒ‎ Uר נÿף‏ÿûןÊץתû2ש פפ
+Üקûסג ב‎‏ש	÷ןעV׀ןחLנגDד ׃ÿ(±ûק›ÿGûIשׁ‎ת6ְÿן‏Mנר‏÷ קQדֳאףrüפ-$ jמ@ץ¶וûּ:מÿחÿüûןחÿד ף‎צÞם‏שךüßסת ³נ‘ÿ¼2Ýןחÿ״‡‎DÝת
+ ÿפ	׃ץתמNצײך!$ûüגû‎r‏‘ק*ש/'ױק
+3ü‎ֲזG‏
+‏תI	‏זû‎מ" ‏	עÿץכ‎‏פץÿפ‏ûÞ´‏ץ–צÜְ$וןÿ״ד‏…ÿLÞ)û	** B242_zero_point*"wֱb9B	242_scale** B262_zero_point*"¢W„8B	262_scale*8""PE;B.bbox_head.multi_level_cls.2.conv2.weight_scale*:* B3bbox_head.multi_level_cls.2.conv2.weight_zero_point*IB2bbox_head.multi_level_cls.2.conv2.weight_quantizedJ	Ù·ג·¯ױׁ** B268_zero_point*"ך!ֶ8B	268_scale*9" $³;B/bbox_head.multi_level_bbox.2.conv2.weight_scale*;* B4bbox_head.multi_level_bbox.2.conv2.weight_zero_point*eB3bbox_head.multi_level_bbox.2.conv2.weight_quantizedJ$((s+Tסֶרֶ¹ע±תךאל׃¢ֵכֶי7	#`,B
+** B274_zero_point*"’j,:B	274_scale*8"S<B.bbox_head.multi_level_obj.2.conv2.weight_scale*:* B3bbox_head.multi_level_obj.2.conv2.weight_zero_point*IB2bbox_head.multi_level_obj.2.conv2.weight_quantizedJ	ÿÿ** B280_zero_point*"כ9B	280_scale*8"ס÷¦;B.bbox_head.multi_level_kps.2.conv2.weight_scale*:* B3bbox_head.multi_level_kps.2.conv2.weight_zero_point*
+B2bbox_head.multi_level_kps.2.conv2.weight_quantizedJZ4:2f3+a%½ַב¬÷–ֿץֹׁ־’¾Û¢׳(8<Lm6iD#.';m@6}<דַס¿›±ֵ´ֽב׳כֽ₪ַּֿכֲֱ‡´µ ֽ	!.`E+rAףֲשַ…×¼ֵ** B243_zero_point*"d6A9B	243_scale*1"םü;B'neck.lateral_convs.1.conv1.weight_scale*3* B,neck.lateral_convs.1.conv1.weight_zero_point*¼ @@B+neck.lateral_convs.1.conv1.weight_quantizedJ€ %‎!‏צ%קקת
+צר$פ"ח ÿעןצרר‎פחשתמüץקף‏הüש‎ש נףצûרסü ר‎ ÿ‏יü‏ףפקסÙ0צרüסתָüת	
+טÿם‎
+ 
+שש‏רןכ0ףûיü‏ßסףßפמ	ח yבװ	$ח שßֶֽ*ארקת	ךר‏ם-ü
+קיßןמ
+רÝקÛתֹרט7‏צמ³טמüקרם
+
+
+ךüת  ןתüתÚץמףgףמץ
+	ÿÿספûצ‏אÿךװםתףשן	‏ַ‎
+רL׃םב5ךךÛÊשÞ#י״ײ)ֿüDצ‏גצײ‏כ‎
+ßßשÞמ·אװסֽא יסז‏בûֿÞםש$מG ח
+ח	‏סח)Ùםגצ±ת
+‎"Üתתרקנז	קלעÞßועוװכûסחC>חת‎ת״׳ךשמב‏־דתיתץצ ך8גןסUרדב,תü	Þּטכ'ר‏üס פשÙ ץÙ‎תü	8תÿ(0נםü:Fגûשׂס#רûץקת*מףס ןמנמשÞ ‎ פÿם צץע¡	ÿüÿע%צךוûüÿüÿמ	זֹÜםץ‏חרץ‏		דüגשב ‏יגÞחטךהו‎טיFנ‏לםÿֵ0‎פצÝצפטûÿֿÜÿתךÛ‎ ‎טַנװÜתüופחנ!ûם+‏שן#ûÞַDם(ױטצקף*ן	׳üעÿ$א#%נÙ‏Úתׂנסצ/צÚ׃כ²ßףכפûר	Û8לףרף׳ץתןקûךÿûׁצ‏(ףû
+$תÜÿק‎נ‏עף‎‏קדÿוךÞ)ן=‏דשסךב#צ5½üÿז!פ‏צּ-צר;‏ךû0
+ÛÿÚ
+ץמפ7צ	תףָכ(טפקÛ׃ךסגV"קס‏‏מ‎²רץי ךÞ ץ
+‏ÿüש׳שכוץü‏ נ#üנ
+ה
+א סרץ +חןש üחשףׂנ)‏*קור‎צ‏
+‎ק נחÝסק	 ב	סךק	צ‏û	תץץששצ°4פמ ףףÿ קמ(ױ׃מסטײÚ‏ף)ן(יאל״+ץ>"ף םוֲםÿֿךסף.4‏ײש7נ״ב&(‏ׂû
+ָü טü<ש‏üûץס‏‏	תזו  ט	עכץüתבפÿְנקג ‏ך‎ם
+ר‎	׳צחעÿתרÿû ירעשץב ססצםצףÜûמ‏ÛץםI	ÿג צü+ע‎ץ זצüÞ0לפü(ûü‏Ùüי‏רןעסכûנ	ÿצÝנצגװüûתÿ
+ץז	‎ ;ז‏נפ‎2#üשûנÿ%ü
+מ!ה‎ûtילûףÛÿל	כך	‎!ךקקûערלת‏ל	ק‏ענ	‏‎‏‏ףקÿיק׃ף‎שס	/פשעםßששüü‎זעם
+לנדס‏צ״‏ף‎Ýעם,ק 4‏‏ ‏‏ûְחםקק%ק
+נסנגןפלױ Üש‎ü°צ כץיאבי‎ÚתלÝסדהכפ!לûפקק$	ס‎‏דטזשקûזף ת
+üשנ	רÿע=ע־פח׳מצך‎שÿû‏ '‎כײוס-םרע‎LQןת-ױÞק >Ý¼ןüÛם,כץ/ון‏ü9ףרּלüÿתÿלÚקםפעגן0üUצקץל‎‎ק‏םץקעףרבעףûQסי‎ץü לרÛ‎‎3ÿÿקאךיÝÝ*ףם!!ÚקûבץךÊו5(וLÚתעתצ ת צ ֵÿרקפתÿ-	יûץßנ‏‎ÿפüתֿüחץÚפצזץףמס־שÞק	‎׳שהעׂ
+%ßַז‏ני'ש0וד&ÝÿÜ׳5	ע׀ס?6ח)ץ%¾ÙJֵ'3Ú	ÿכ‏ ‎װם1$רפג5ü'Ýÿÿש
+-Ýחףûתת‎ןנתנוûחםןסü
+צצל"ר
+ûû‎מתש‎ץÿקךנ״"ך‏מû
+ü	ת‏ ץÿצץךָÝ	עûף	   ÿש‎חץ‏קגף¢פ‏üûאן  לכüףרץÿûסר ק
+קיû‎תüן‎תץ·ךיטü‎‏'ס‎Ýם¾Ü‎Ý	ָח2Ýי‎לנF0צÝרױ‏üד‎û
+üüשÿצףרצג(ûסנ$ûלףצשû נ±ײûך	פצצֹׁ‏סץÿ	 	ÿמשקל‏צתüב‎ףק Úרס‎ףףשצ	צצמחקןקןûץ
+ש´מעü#צÿ‏‏‎
+ÿל‏üלץק‎üÿÿץ‎ûסת‏ ‏ÿלצפ	שױיפיןץג	&	אס ךעûפת׳‎ÿסצÿץûךצ ‎םüך6‏ÿר‏ÿףמ תשזקש‎ץמ	Ûבף	שךû
+רתר	ÿ״ÿרשסע	שרק
+‏ץ‎םפֳüגנÞק(מא!ץצכÚץ‏עÞÞנ‎ÿכהעבÿג	צ
+תיÿץןןûüמÿפבע	םנפפ‏קצ	‎ÿבזÞ	ÿ/	רצניע‏ûֳג‏רAצסױÿק׀״üüֳ
+ גִ%ֹיעזרץףÿׂזֿײחסמûÚתלÝ‎‏‎ש$ךעסÝקךרש0לשüמץ‎ÿוÿךחיÿן	לצ	‎ס
+üצûר
+üץז=יû‎37	ך*‎לׂ‎זDןÿ&ע=	צ&Cנûצ'''ûתכגלüךחץוהתN#ֹ#ײק*
+צ¼רÿהü״ףדע‎   ²7טתûÛיללרסגכםהטז סÝץעתÿ9Û7ü	ט4ûÞנ	ק‏ û¿פצüֵüû8!ָצץßץAשר	כרָüעׂDף1נג#ן  5WפÝÛקסן*כ  ‎עüמתףכ'ױׁטךתשß‏?ûףֽח‏‎ס%ֽüָטצִ	לץ
+Ù+¾ֱ״ûÛ ½קשעסüû'הץן ÙÛ
+ץםװקנץÿךוûקית‏‏-ג‎,
+לסןד‎־ץר‏דק‎ד³םץומתפינןזüףןןנּתךÝֵבÞ׃ûײצב כCף0מפÿמקץßףתûûצע‏מנûÿ	רשש‏טצע‏ט‎שûררמÿ*"ûÊ תפמüוטÿקאצ‎ֿעכק
+ןרעצצןץ,שקןשמ‎לצ‎ÿעשם
+üûשYûÿ ז #םן	‏כֻׂüקררםÿשK
+ל 	תûכצ‏‎ץצך‏תתüטÿÛקתףש‎₪ü‏ ‏שק‎שÿֱ ך
+Ûו	ÿ צסןגפ רÛû״ץ
+üףÿÿÿÿםןח‎ÿר ידשüת
+ףףצטןש
+ו&קןעןםבניׁאüÙר
+רה‏חרבנÚסתûהצü%פקץת ףס‎.‏ןÞאטû(·הßüßװיס»%קך%ף‎¼¸צ	ד*זעמנפÝס)ךר ג ת	û·%ûן	$ת מ
+ֵ״ש־ןÜ>ןטב6עחÚ	Ú׳קÙךק״ץכרװ‏ֳזה5 ײפÙט"גש,שֻנÛזיÜךױ#ץקß@
+‏דףתת5ךüÿיÿפ+ת‎#׃כסעפם״חפ'%תשטûנש
+7ה#Ü&#קוםס^דB±־קללPטץקמ#I׳ÿײשתִûװ9דגױ׳פײ<‎	Þסרֲ)ב@ו-דךנלרגרהÛממ‏קÿ‎ וע‎üûנ‎Þד ש‎עֽכשמ‏צ‎üÞ!üדמח סßצפ ף‏ץףÿ‏רתp *"לü;B	459_scale** B459_zero_point*Ü@B459_quantizedJְשטÛכûמפביפסָהכ פרyשû+4)MDֽק™ פAתק‏  ‏‏טלO
+7@םהמ‏ÿUרÿ‏ûב÷üה‏סֵ¡תßעגכ״Fב אח‎טרעֵ‏ׂ²חü‎ûÝבע,ָ
+ס'שCÛ יÞ×זûץא‏	)!.ז)#ׂע/ֿ° מ״‎‏>ץÿ@;(+ם !ף;Iכ׀נÞכץץּtֱיכל//‎ןקףסÜכ @»P"ָעֳרףעץתןפתQ‎
+ֶ «רׁLױHםח ִײקןJעץ*ÿ%5Þח/ף	רע,8מ^לך
+י״ßנשEOצK$ש‎צLץ Úױנפןûעש6	ךמףו״בהךט#=%+םכיûÿ=¿
+גטפÿ
+ץנÜû‎שß׀ÿüשDת ²üטק‎ס(ÙA;ש‏א׀ÊֲןWחü‎C־ױזט‎ע'
+M‎׀ללףבÛפםÊגץגׁרדײצק‏קר üשנ\ü‎üתü(?ףם‎שת/,
+‎קר·חקÞע·	ÿרױצ‎ש@מך ׀üû¢ טטחת‎°מÿמֽßשע** Bcls_32_zero_point*"7Dד7Bcls_32_scale** Bobj_32_zero_point*"S  8Bobj_32_scale** B246_zero_point*"¿nV9B	246_scale** B259_zero_point*"‏h8B	259_scale*8"±B;B.bbox_head.multi_level_cls.1.conv1.weight_scale*:* B3bbox_head.multi_level_cls.1.conv1.weight_zero_point*€@B2bbox_head.multi_level_cls.1.conv1.weight_quantizedJ@ûüÿוע צסר׳2Úגץ 
+K3שק‰ג¼
+û°סיR¿ ü‏** B265_zero_point*"ֵ‘&8B	265_scale*9"÷•;B/bbox_head.multi_level_bbox.1.conv1.weight_scale*;* B4bbox_head.multi_level_bbox.1.conv1.weight_zero_point*ֲ@B3bbox_head.multi_level_bbox.1.conv1.weight_quantizedJ€‎קÿÿת ÿק ת צ	ÿץ־ 	ספü‎עü
+ק
+ץ‎‎קüפ  סû ‏ץ‎שתÿÿ	
+‏ ÿÿ ‏ױ‎ץÿ £‏־‏ׁûÿ7ה‎ש	צÿר ץששÿÿÿת ‏ÿר ÿף‎רתסת6‎	Ùûûןü סüל״ע
+תץüשMםמ*וח קü ‏ÿü צםÿתÿסûסך.קשק¿ÿü(‎ ü
+ÿמױספÿPצקנ(עך ע‏** B271_zero_point*"`kֻ9B	271_scale*8"
+‎A<B.bbox_head.multi_level_obj.1.conv1.weight_scale*:* B3bbox_head.multi_level_obj.1.conv1.weight_zero_point*€@B2bbox_head.multi_level_obj.1.conv1.weight_quantizedJ@±ױננ–כ‎‎ ג״‎ךüסמ‎!אאץֹששü₪זשסÿֶך§ÿ₪‎>ױׁצ)Þׂר״ײע5מַכץתא** B277_zero_point*"T8B	277_scale*8"z\;B.bbox_head.multi_level_kps.1.conv1.weight_scale*:* B3bbox_head.multi_level_kps.1.conv1.weight_zero_point*ֱ
+@B2bbox_head.multi_level_kps.1.conv1.weight_quantizedJ€  <    ןפ ÿÿ  ש   רÿ ÿ ‏	     ר ü ן:‎   ÿ ÿÿ  ףü  ‎ ‏     üÿ‎üק ÿ‏ûÞ‏  ַ ûÿ $ת‏ . שה‏ בךזרÿ  ÿ  ÿ: #    ‏ÿÿ  ה‏ףץ  ו & 
+   ÿ ‏J
+	û  ‎ ‏ÿ ף‎  üÿ‏     ‎ÿ‎üץ ‏üÝ‏  ‹ ַ תÿ $ת‏ . תה‏ גכזרÿ  ÿ  ה   ט‎ת    'קÿ üeÿץ ש  ÿז Ý ש  נÿ ÿע‏ ‏ץ‏ ֶתר‎  ‏ÿ      ÿ  ‎ÿ 	ÿ ÿ‏  ‏w  >  פ ׳צס   )
+י   ‏¾ ךÿ  ע‏    ן ÿפb צ‏ ט  ז û   ÿÿרÿ ‏כ 	ֲ‎צ  ÿ ‎‎ע פח  ל‏הÿ ÿ  ÿ ûÿפך‎‏גן‏כÿ ‏ „תÿ¾ ץÿ ‎תש (
+ ןÿּבגפû  ÿ  8 "   ÿ‏ÿ  זÿצץ	 
+ ך $ 
+ ÿ  ÿI
+ת  ‏         ‏    B   Ùÿק ף‏/נ  ‏** B252_zero_point*"ֹd9B	252_scale** B260_zero_point*"oװ8B	260_scale*8"¯B;B.bbox_head.multi_level_cls.1.conv2.weight_scale*:* B3bbox_head.multi_level_cls.1.conv2.weight_zero_point*IB2bbox_head.multi_level_cls.1.conv2.weight_quantizedJ	נ«שלüה ** B266_zero_point*"an8B	266_scale*9"¹•;B/bbox_head.multi_level_bbox.1.conv2.weight_scale*;* B4bbox_head.multi_level_bbox.1.conv2.weight_zero_point*eB3bbox_head.multi_level_bbox.1.conv2.weight_quantizedJ$שÿ1ר‎û‏ÿ£ Eÿקןתמ³רÿÜץרûמ°ע ז** B272_zero_point*"µא>:B	272_scale*8"	‎A<B.bbox_head.multi_level_obj.1.conv2.weight_scale*:* B3bbox_head.multi_level_obj.1.conv2.weight_zero_point*IB2bbox_head.multi_level_obj.1.conv2.weight_quantizedJ	** B278_zero_point*"U¡:8B	278_scale*8"z\;B.bbox_head.multi_level_kps.1.conv2.weight_scale*:* B3bbox_head.multi_level_kps.1.conv2.weight_zero_point*
+B2bbox_head.multi_level_kps.1.conv2.weight_quantizedJZü`°פנע‎G‎שûbױ
+נ‹ף‎F‏שûדעס›"כÞ‎סw¾חשצ;ץÞצן„ספ4צןחמbׂ־
+** B253_zero_point*"wכ¦9B	253_scale*1"Tט;B'neck.lateral_convs.0.conv1.weight_scale*3* B,neck.lateral_convs.0.conv1.weight_zero_point*¼ @@B+neck.lateral_convs.0.conv1.weight_quantizedJ€ ÿ	װ‎*üחו‎ ûDץצ
+ש‎מ‏יר!פÜג  נüס-üףףעÿ ױץ  û ‏ ÿ‎צ	üû
+‏פ
+ 
+ûû‏û‎‏‏ק   	 שרשתץץû‎מתלûרטגנטüעאץ‏‏ûü‏‏רנץ‏ת ‎ץÞעû‎ת
++ÿÿעעט‏שס‏
+Ù‏שסןüֹתקוטÝנר
+‏דס‏!ל Ú‏פל	זßפû‏צP ןקצףנש/‎תןעתצûüץ  ע
+יÿץׂןזמ#מûףתüûü&צלהתהוטף)שÿ ־ךתץû׃û	 Ùףֲüשס ûתüצעû ÿשûן	ûÿûהר‏שרÿ­ °ש‏ÿצכ‏סü‎תנüץצ(ÿתüףתמףצפüÿמת‏םûü‏ üüז ןקש כר	תלüüüÿûרױגס׀ץûפתח
+ש עט‎#קיÜרפףץ!ץÚ ג  üקתÿפÜ‏ישבצ‏ףניטקüקנתשםÿאר‎רצטüתרנצצצשעüמקÛסלןםתט ‎׀ü׳ידץ‏¡שÝךü כק‏דנ·צץי…ױ7יןתנכף	תÿִֵםÿ   üקףע‏מח‏םÛ רך‏ןרש  ץ	םנ
+ת‏ ת
+םפקץאףפ	ü)‏רמ‎פ‏	ךר6ויûשה‎ן‎ררÛû >כעüהטןכüבת‏פנכת נףשûגש צû ף
+פ‎ע&$ף שûק	‎תüקץÿספערüטרט	7ü‎
+ץש‏ת 
+ שקת‏üֳססתעÙג‏נרû üקם ûחמיף	‏מ‎רגז פ״ר	û 
+ןכ ץûגש‏‏ ‏ק·סרז‎תû מעפ
+ר Ý‎ףםעת‎צשרע‎¸Üק¶עÝ‎רקרפפשûûצüֽףףץ>טÿתֻתןם‏‏‎‏קÿÿשÿ ש üÿצפ'ÿ%üן‏ÿיÿחסע‏י"צ‏‏ מף‎םףײט׳'û%üט5¶$תקüס.ÛEתלי‏ÿמ"Ü*ןצרשסשעüכלÿגף‎ץהסר סרûרץא.צכצÿדסזרÿתםף‏	פמÿûזףר‏צüרשסüיר‎ טךלשרש
+	ÿ‏‎ֹץש‎‎שן"קקרנצÿÿ
+סץתקü ךÿüûר
+ןÿ‎יקûשרפףש‎ רק‎‏‏שתנ‏‏'Þשקÿףûסלרצ‏
+ףףףץ‎ץ"
+&(‎‏שנ‎ü‎פםאקףÞ( ü‏עס	ßת‏»נצ­(ßÚפש ט‏üסימ׃ 
+עכ5Þ  	 מÿֳÊ
+תׂּ¢û‏ש 
+צ׳ג ״ה ךßן‎ק לץֶררק›נףותש‏שקלףֿ‏ךעü‎ûמצ¦עעÿע שנס÷ץÜ‏שÿץÿרגפ‎‏ץûן#פ#סכ$üû
+‏‎û‎דטûק
+'ף 	‏/
+‏ף	‎‏רםפ פ !טןÞ‏ü‏‎ סץזן‏ץPף< רÿשüאשסכג
+ן‏üש  צנ	שף‏יצחנכü÷‏ü
+‏‏‎כ#קÛשפ
+‏צ׃ץןפש˜û׀ÿüû‎ש ן
+שדצ‏
+ÿ¹ט-üװ‎ 	ם״û‎ז‎‏חֲÿּׂ‎רנעפ,#ה¹Êüש¼ץüץÚצ׀82מש'?üפÿַאֻע.רך
+0פ*ײûּעכש!פתפף נ
+ פ‎‎ש	ÿףÿ‏ שף‎ü ע‏ÿ1	התקל üûת,ס!םעפלץüתהקü‎	ÿץ ך
+û ‎ף נממצעÿע %תף צך‎ûצףץ‏üצג ü	ז#
+ףû‏ ‏קװûףץ ערש$זקׂסלתסל	ו פץמר!
+ÿ‏‏‎יßûסףü	זüףװÿ#
+שûû‎	‎מüüת‏#רתששת צûקתכתûַÿתפשע‏ר.  בשפץ‏ק‏ ‏‏ו ÿÿשץק ü קתקû ץ	K‏פ		‎üשfÿשכפפןüע		ר0ü*‏	‎  ר  פ‎
+שרש
+
+ףתץקשףפםג‎6 נת
+ץ	םוüתפûעלÿןית‎ מ‏ש=ףüüרÿקעÿסכוצףפקÿסÿן‎ תש‎ןןסÿ!‏זׂףא׀יװףFס‏ותקÙצא/קץ(>ר‎פשז# לק‎Ýפכװקû ÿ‏‎ח	ûHשרץז‎ב  ת‏תכשױשûוûת&י&%ןףנ» ‏ÿ	&	׀צIֹפ₪‏ט‎‏ םצ‏ועִÿÊ$עןשבûרÿû	צנ'־כקעÜׁֿO¦נ12‏־DQüױנץקÜֱÚ'ץü‎
+ק-EטמS	Üת׃ײ)רףרַÊננמץ$נÿץחעֹסש כֽשüסאךûÛÞ‎ָט
+גג	‎צ'ûכףףז!	
+תרכתלבןץסש
+ש
+ץüתםÿצÿ ‏ÿזֿ ‎‎שק‏ÿ‎ץלÜףûקךװיף
+עזכץץ
+תסüÜüת
+üÿ&ש! ‎קÝפס 
+תק‏	ת‎שף*ף6₪ûֿפ־ונ׃צ‎"ׁBהשפמםNשגי חס+ÿßגו'	װןסצ4ץן)‎  ‎ûüף$ÿYץ (פI9פü
+ü‎ÿתÿÿכץרק
+‎ץüüנ ‏ÿüüשÿ
+ ‎‏רûÞף‏כ¹ד	‏עםתÞ‏זÿת‏ק ת‎ל"‏שüסß&משץ û‏‎ÿ#תצ%üGת‎ 		ת‎ק‎ש ,‎ÿ4‎ש
+û‎‏ק, מÿף‏ענ	ץü
+
+תש	ששש
+	 ץףפ שעûךתףûכ‎ְÿÿששק	קÿ‎צüת ÿûüü ןפüüןשÿ"‏סûפפק	שפש ש טקÜצ  üת	‎$#(פק >%סü
+ßüשנזיא‎לקץץ קא עןÿ‏			‏ל	תÿשצס
+תעתיץüתפ
+צÜפצס׀‎	(ףן&ûקץ‎קר*ךׂ	ûטüבעק(םû /	םתגןאûפû‎´רÝכ‏ü
+נך*ם
+
+	ûÿ	ץ Úףךרן‎üש ץüתןך	ÛםתÝהץ	צ‎ÿ	‏ ÿ‏ל+
+‎יר	צÿ4רכ רüצשץ‏ר'ר"ü‏ üפש פ‏
+םףלÜף	טֽדרמü
+לתמררüכ‎‏ß"ערüק	‏Ù‎יץתÿל  ‎פ‎	‏‏ש ׃ץצק‏ירפצדנם ן ץ#ÿ   ןש
+לש‏צת‎‎שֹת ‏תש	  
+תשצפÿ û‏ר&עüתנץ ק‏üנ רûתקןשûהÿכךק
+‏פ	צהןס1
+פ‎פץסרץÿüרפצסקמ‎רצצ‎ןשתüüע ûחף	üר‎ל‎עסûüףÿת‎ÜרעÛחס	סüÿש‏אÿÿ כצÿמüûÿüפ‎קüףü ûעüתתקקשש‏בש ק ענ‏Ùץסûב‎ץשקüû(ÿתÿÿ מ ‏ÿüנü
+ÿ לÿצתרםררÿפ	סü לַשחAזÝ7‏‏נמרן$0Û
+צלשֽ™עüCש»זû2ׁגףטרÙüץp *"Tט;B	462_scale** B462_zero_point*Ü@B462_quantizedJְסמב׀¼װ%2%זבאבüדקüû+-%0!7תנםװפנ±ף+P.ק"2'Ú+S":("םסü׀דÜ‎חףפצÿ	עםת‏üעÛיהצךצכץףüשÿֲרַל&!#<5=.(נÿפÿסעםI‏ÿaûüש‎מפכÙזצזכ‎׀-״בJץֵ-./ &57‎קÙשÝÞעעןףüüüףפפÛ^׳VבA־ףPÊe	תסחנF‎( ֶ°ÚׂםׂקÙיF 1 פhהÿתגֶבװ¹ ֿײףÞןß״רת‏,)!.#ß-ו9קקדסץׂך 
++פÞצÿגתÊ
+ֽוׂׂױג+ל=&'0û*ףכF8ש>û¸"8אÊ'ול8\ײ·ß‎ZU״Û8ן/מחןעץחֿפףûת*ן&',פÜ)כI\ÿß§ִ÷Êף÷טבר/-Gע¹ֵז¼ׁתכ‏ז&3@/û!"ּ־סכ&ֲסױץ ב$יוÿניף׀כ´?"ֿ<ל3לכלּצׂ3!	,Ú!כנײ
+אצם׃תש*657
+ן&1%'ע‏ר(!&!!û
+׃g״¾צֳ** Bcls_16_zero_point*"דxִ7Bcls_16_scale** Bobj_16_zero_point*"א.ק7Bobj_16_scale** B256_zero_point*"״Ay9B	256_scale** B257_zero_point*"eP8B	257_scale*8"½Y;B.bbox_head.multi_level_cls.0.conv1.weight_scale*:* B3bbox_head.multi_level_cls.0.conv1.weight_zero_point*€@B2bbox_head.multi_level_cls.0.conv1.weight_quantizedJ@ עקנֿט(·Tךרû×15וש_!#>ףe& ןÞױ+&I<$+ü{־2ÿû&צק¥‎ûװיחÛüשד** B263_zero_point*"M\׀8B	263_scale*9"!¯ֲ;B/bbox_head.multi_level_bbox.0.conv1.weight_scale*;* B4bbox_head.multi_level_bbox.0.conv1.weight_zero_point*ֲ@B3bbox_head.multi_level_bbox.0.conv1.weight_quantizedJ€ÿס
+9״3״ף¢ÿ¼ע/בûFץ8D‏¶$ףשר‎נת)!•9H‎ג'
+M<Lכ:גנû9!ÿתץ
+'חם7)66־‎
+ׂרג §‎	ףטצתמף‎‎ש‏	רשÿת9Ü‎
+ תמ ‏פש‎   ‎Ý ש:שקס6üÿÚûת ‎ÿ‎ûםÿüûü!ÿ ÿû‎ÿ	סץ‎‎  ÿ״ÿת;תÿר‎ פ)ק ** B269_zero_point*"ג¨u:B	269_scale*8"g‘}<B.bbox_head.multi_level_obj.0.conv1.weight_scale*:* B3bbox_head.multi_level_obj.0.conv1.weight_zero_point*€@B2bbox_head.multi_level_obj.0.conv1.weight_quantizedJ@׀לרלÿÛפ÷ֶנָי‏ֳüטא4»ְ¾¾‏ ½ֿ־ÿ־ֿענ¬ַÚ‹׃TֻץצץִֹÞֹחבßִ‏ß»** B275_zero_point*"K'9B	275_scale*8""—;B.bbox_head.multi_level_kps.0.conv1.weight_scale*:* B3bbox_head.multi_level_kps.0.conv1.weight_zero_point*ֱ
+@B2bbox_head.multi_level_kps.0.conv1.weight_quantizedJ€‏5ֽXש	¯ ₪ף״‏ÿן)5ûרב°
+דײףdאײ׳‎ֳ“ßלÞלצ!םÜ¿zװתזֵרֻּשֻעûרמ‏—יט‏ן  "חפ ףֿי	û. ‏םימט׃ÿ‎	ערlצDלüÜüןןת־ÿ@׀¿ÚעKת
+û9תצת1	 ־ש½ûֹתב ױרנחחֶֵֵַט‎‎תןעû•כעקיû(ךצüלüױט
+0צרûÿהכײתןכרm פ7ער װדחֱ l‘צצבצת׃
+;ת‏ת‏ךהסש'ß‎ü(לתש‎סכ׳סך׃|נלÜ*÷¯³נüטשפÿ°אנ(‏ר‏ש, חüבף1ֳ24‎üתי‎׃	ÿ‎נûu &צ*<״‎ה·‏₪cךÝ	üכד6üÚֳרÛײןח/־ָÝן
+כיצחהֿ	¯כ~נ3ץÝßןֳַü¬ץF״ףכ5¾׃4?ׁ üחֲÿעÜףƒק׳ש,‏טסודדמק׃‏,×רׂר2ש[F לÝ<¶?מ«0Êרבר»צץץ­,ס	ÿפסצכץֵשםUKÿ[	&"l&ֳ ח	Bְ¢בץ׃רֽֿץRסבמ	ס#טנז מo§'  5שנץש%‎(םןתשצטb
+H ** B258_zero_point*"א=ְ8B	258_scale*8"½Y;B.bbox_head.multi_level_cls.0.conv2.weight_scale*:* B3bbox_head.multi_level_cls.0.conv2.weight_zero_point*IB2bbox_head.multi_level_cls.0.conv2.weight_quantizedJ	=p?y~iO<** B264_zero_point*"6ß¾8B	264_scale*9"!¯ֲ;B/bbox_head.multi_level_bbox.0.conv2.weight_scale*;* B4bbox_head.multi_level_bbox.0.conv2.weight_zero_point*eB3bbox_head.multi_level_bbox.0.conv2.weight_quantizedJ$ץףkז·ששûüשײקכגאֶזשֿלעטרÞֵÜףֽל** B270_zero_point*"AUֽ:B	270_scale*8"g‘}<B.bbox_head.multi_level_obj.0.conv2.weight_scale*:* B3bbox_head.multi_level_obj.0.conv2.weight_zero_point*IB2bbox_head.multi_level_obj.0.conv2.weight_quantizedJ	ÿÿ שר‏שÿ** B276_zero_point*"˜…[9B	276_scale*8""—;B.bbox_head.multi_level_kps.0.conv2.weight_scale*:* B3bbox_head.multi_level_kps.0.conv2.weight_zero_point*
+B2bbox_head.multi_level_kps.0.conv2.weight_quantizedJZ†&‰G¼*ן½זMlCX
+Pשr×ש6י·בm@VJ3„ZB־ש.u(,V+¿	‚N‹M¦ƒִי¹מ2<צ׳lפiךתכפ&o4?1** Bcls_8_zero_point*"³טף7Bcls_8_scale** Bobj_8_zero_point*"g\ÿ7Bobj_8_scale** B241_zero_point*"Þ\9B	241_scale** B251_zero_point*"¿nV9B	251_scale*UB421_quantizedJ@—÷ \} s¢	 P{ ױ³ 
+`ףÿTr 
+ׂ ›ü Ü`	 צ2ךÿ; ׁ ױn ¦¯ ~T	 *B421_quantized_scaleJUY6** B421_quantized_zero_point*rB*backbone.model0.conv2.conv1.bias_quantizedJ@ׂ‏רÿIC‏ÿ—ֹÿÿq‏ÿױµ‎ÿ=<‏ÿ£k  üרÿm§ ±צ  ם>  ¸9 Dץÿÿַr Ù‏ÿ={‎ÿ*<B0backbone.model0.conv2.conv1.bias_quantized_scaleJÚ‹$6*<* B5backbone.model0.conv2.conv1.bias_quantized_zero_point*UB424_quantizedJ@k] 4־ ·קÿְ"ÿÿsqÿÿƒ§  ` ±Lÿÿ₪…  z8 †) B lF ׳>ÿÿ־  ךuÿÿ*B424_quantized_scaleJ.²¢5** B424_quantized_zero_point*rB*backbone.model1.conv1.conv1.bias_quantizedJ@Fך‏ÿטjÿÿ¡ֲ‏ÿׁב .Iÿÿmוÿÿ¾´‎ÿ׀»ÿÿ|ִÿÿ
+D יµ .׳ÿÿV K¿‏ÿ5  ˆ8ÿÿ*<B0backbone.model1.conv1.conv1.bias_quantized_scaleJe6*<* B5backbone.model1.conv1.conv1.bias_quantized_zero_point*UB427_quantizedJ@ֵ€  $¥ ¹ֽÿÿ?% z } N״  ,‏ÿ–u  |­ ‡3 ²¸    מ/ —ם‎ÿ©dÿÿ*B427_quantized_scaleJ3§?6** B427_quantized_zero_point*³ B*backbone.model1.conv2.conv1.bias_quantizedJ€¥s ֲ‏‏ÿ)  Yו =ט‏ÿ»®  v÷ÿÿC ‎ÿטÜ‏ÿrüÿÿ=  ³Jÿÿנ¸ÿÿ$
+  ו;  xPÿÿךÿÿ9<‎ÿ$@ÿÿפÿÿ₪1 |טüÿjwÿÿ(חÿÿl¸ÿÿב ¹û ¾q‏ÿÿÿJרשÿ(‏ÿ  *<B0backbone.model1.conv2.conv1.bias_quantized_scaleJqֿ¸5*<* B5backbone.model1.conv2.conv1.bias_quantized_zero_point*– B430_quantizedJ€׃§ t#צÿ‘¿‏ÿ…ÿÿוoÿÿ½j c ÷@ ׁ• .„  םÿÿ//  lָ 0ßÿÿֵ.תÿµ4‎ÿ‚ ²/ ק¢ÿÿ„ ² ­  ֶûÿ׃B wr ֱ| ×’ ¢¨ ח [₪ÿÿ±טÿÿ‏}  *B430_quantized_scaleJ&‡€5** B430_quantized_zero_point*³ B*backbone.model2.conv1.conv1.bias_quantizedJ€„)  4<‏ÿב< *_ÿÿ5B  H [¨ÿÿp־ÿÿ¹ ש  ֿÿÿנr‏ÿßÿÿ!W G‹‏ÿyh‎ÿ@ÿÿ8˜ ‰ו °=ÿÿה‏ÿE  ‏• •×  \ÿÿֱwüÿ‎ÿjב‏ÿ§4  ¢  מנÿÿ½·  *<B0backbone.model2.conv1.conv1.bias_quantized_scaleJמ¡X5*<* B5backbone.model2.conv1.conv1.bias_quantized_zero_point*– B433_quantizedJ€D׃ ֿ &² ®ן‏ÿnS ׁב רÊתÿµ‎ÿ¸b ¼´‏ÿ[F ֵ3 "תÿיט f ־“ O1‏ÿ™שÿÿIQÿÿ7ƒ C׳ÿÿ½… ;dÿÿDEסÿײ־זÿD q2 ü0 ױ ‘‎
+ ֳ ¿b  *B433_quantized_scaleJ¢־5** B433_quantized_zero_point*³@B*backbone.model2.conv2.conv1.bias_quantizedJ€׀ד סT יר‏ÿ׀ב  
+¾ ױWÿÿְÿÿ÷üÿ.üÿ| |¿ÿÿ‘— ,~ÿÿD׳ÿÿ5: יÿÿEÿÿ˜T‎ÿµ‎ ‘C  ÿb  ֹ«üÿ  ‏   r ÿתÿlÿÿl_  #kקÿ9© ָ'תÿ8 <S  ‏} ½*üÿ…‹ ױm‎ÿ÷  ~‡‏ÿ¾ nüÿ©· ) ְm‏ÿ#ƒÿÿ
+{ûÿS¦צÿ® 7ּ · ·ָ  e[ÿÿ²  })‏ÿפ  מ?‎ÿg״  ¾…üÿ˜ז‏ÿ₪ Ý‏ÿ?ט‏ÿ5תÿ*<B0backbone.model2.conv2.conv1.bias_quantized_scaleJCe5*<* B5backbone.model2.conv2.conv1.bias_quantized_zero_point*–@B436_quantizedJ€L÷‏ÿֱ k‏ÿ»
+ ‘ ₪E‏ÿ׀'צÿ`¦‏ÿûמ‎ÿױ­ ­ 2# Aנÿ¯Üûÿדּעÿ’Úüÿ¸üÿ†	 ד‎ÿ˜iעÿu ¾ˆüÿ§‏ÿU )ה‏ÿֹG /¬üÿ‚<ÿÿֵ±üÿ7Þüÿ´X 8  \ 	 Pפÿ«׃שÿןs h.נÿֶ¢ zב Zןתÿ $ €ט   V gEרÿx  #  ס
+רÿױ§‏ÿ$Gÿÿ8 ‰X‏ÿr¥רÿE]‎ÿ־7ÿÿװ[פÿ) ‘*חÿPב  ÿÿ¼¸ Lװ \.קÿ *B436_quantized_scaleJ½85** B436_quantized_zero_point*³@B*backbone.model3.conv1.conv1.bias_quantizedJ€Nט ױ‏ÿfjפÿ]c ¥ױשÿlׁ  ×& Þ ´ם ©2  S ַJ =ÿÿשÿÿבÞ ₪ ו p[ûÿ¦ רײ ­ֻüÿ^o V  אu ¶; ה¢רÿ] F ֲָשÿ™Q T— U…ÿÿY “•תÿױֱ ֱ¥ A? אתÿ9´ ֶ£ ¨ûÿֲ7ÿÿ¸Oûÿ	‏ÿcLתÿש|תÿz…רÿ
+ füÿnמûÿ´ü  ¥^ צ_ Y	 שÿÿUW †ּםÿÞ8 ¢„ÿÿק d’ÿÿ1ַ .» ״~ *<B0backbone.model3.conv1.conv1.bias_quantized_scaleJpÙ4*<* B5backbone.model3.conv1.conv1.bias_quantized_zero_point*–@B439_quantizedJ€ֵ| װ ׳p ִת ײם ה[  ¥ץ †² 9§ÿÿ(ֱןÿÞ<  °ÿÿ¦; יֲ ֵֽ ו6‏ÿ{‏ÿזÝÿÿ27 E‎ÿ[u רR ¼R  z¿	   ™ Êˆ ÛקÿsÚ ֵ“‎ÿ er – ‏ÿ¯3 .   Z < ֿÿÿ µ Ú‏ÿנ9 ¬ל i • ‏ÿ{Q‏ÿהv הַ n …Mûÿ½פ‏ÿ†ֱ ü¼ }"ÿÿSTûÿ·÷üÿ ײ  5[ @ֻ מ¼ $B‎ÿגפÿÿÞ7ÿÿ*B439_quantized_scaleJ»”'5** B439_quantized_zero_point*³@B*backbone.model3.conv2.conv1.bias_quantizedJ€C¾‎ÿt  Ü  ‏ÿנÝ‏ÿֽkûÿֹ¾ ש  „4 v”‏ÿֻÿûÿK %ה ‏ûÿm<  p״  ף=  >שÿN ¥Ê ~ m[ ¼züÿ 4‏ÿ§ אמ‏ÿnO  א ַ1 ֽÿÿ¯B ‏ÿ3"‎ÿ€  'ֱ ]>ÿÿף3  ZS‏ÿּÿÿ¹" 7üÿLֹ‏ÿ9Y‎ÿ¼"ÿÿזÊÿÿ‡ß  =… ÿ‏ÿv4 ¢ל ”v    ÿÿפÿÿ»aüÿ`p יÛ זÞÿÿ ֿ  $ Ùj‎ÿW÷‎ÿ*<B0backbone.model3.conv2.conv1.bias_quantized_scaleJ¡ֶN5*<* B5backbone.model3.conv2.conv1.bias_quantized_zero_point*–@B442_quantizedJ€xz ' J' ס¶ $ ֱ8 V€  ם%  ’ י–üÿּS ִָ‎ÿv , &›‏ÿr Z״ ־ûÿc÷ÿÿ…·‎ÿ¶m  Ûך‏ÿ“[ K~ ם9   wכ‏ÿ:c  8¸ וÿüÿ®¯ ¿”רÿx‎  ®süÿ0‏ÿ¬;‎ÿֵµÿÿg3 ´¢ C( K *j £¸ûÿ÷Ü T—  ֳ> qb hr × ײ ‰’ r ?רÿÙ9 ֹb ¨®פÿÙ+ ִַûÿץ ! Y€‏ÿÿd  —ע‏ÿ‰ֹÿÿ*B442_quantized_scaleJI€ּ5** B442_quantized_zero_point*³@B*backbone.model4.conv1.conv1.bias_quantizedJ€&e ֹ  ³ג  ׀  –ׂ ׂתÿ\}  ¹' ¢ָ }s  ‏ÿֿÿÿיצÿÿ+ֹÿÿ¾ –÷üÿ³E‏ÿ/·ÿÿW3ÿÿ_”üÿ׳s‏ÿMףûÿןּ‏ÿ—T  ֻןÿÿ ײÿÿפˆ ן	 .‏ÿÿם/ûÿG Zw‏ÿּ  &– ׳E  PûרÿÚ  ¶ ב xÞÿÿ4b  ÿÿX*ÿÿו_ $üÿu û *׳‏ÿOק  Û‏ÿF= yִ‎ÿ®u  ¢ע‎ÿ ; ֿ }»‏ÿ¯g‎ÿeC‎ÿ— ּצ †O‎ÿ¼ְûÿ*<B0backbone.model4.conv1.conv1.bias_quantized_scaleJüֲ†5*<* B5backbone.model4.conv1.conv1.bias_quantized_zero_point*–@B445_quantizedJ€  f ׃Ù U¦  Stÿÿ…` Hˆ‎ÿׁ\ ֱm @‹ 0^ ^§ ` (`ÿÿ ׁ  ףß  uׁ  =״ÿÿָ ִ ÿÿ³ #‡  ֻûÿbb °¾ u| ˆ9‏ÿcƒÿÿִׂ … ףז  7¸ ¸׃‎ÿ.  YC‏ÿיד‎ÿ}® ‚Qÿÿv‏ÿUu  !  ִ| gM Ù ױrלÿ³ּ  D6ÿÿ6²‏ÿ(P יf ױy ןׂ ֹרÿוֹüÿ:‎ÿÿ¼!ÿÿ½-תÿ[	  Iµ Ü  ¯ש *B445_quantized_scaleJGאh5** B445_quantized_zero_point*³@B*backbone.model4.conv2.conv1.bias_quantizedJ€)³ÿÿ‡ ײ: ˜©תÿ³§  #"üÿ0=תÿK־‎ÿ‡Ùÿÿֽˆÿÿ
+ ¥m  J5ûÿY ®זüÿ¦¨ÿÿ÷װ‏ÿ6¥ מת‏ÿט— 61ÿÿß‏ÿהׁ ‏ÿ„ֿ    םE ופ ר¸‎ÿׁü n[ C
+‎ÿ4 ƒ׀ *ֲ‏ÿ¾ץ ₪מ *כ‏ÿ© »p  ™זüÿzû‎ÿ׳Þ    Aת‏ÿv ‡¸רÿתÙ  ¸  צ¼  ².	 ףr ´„ קGûÿRÿÿ”6שÿN  –ֹ · ‏  b# ^גÿÿ‏3 ק\ *<B0backbone.model4.conv2.conv1.bias_quantized_scaleJ3Qo5*<* B5backbone.model4.conv2.conv1.bias_quantized_zero_point*–@B448_quantizedJ€7n שÊÿÿד®  ”פ †?  _  Ù‏ÿ‡ֲ ׳w °‎ÿ"p ° ‚ ÿ”ÿÿֻeûÿ פ /	  ?ÿÿ³0 ˜ר  ?µ  ´¢  ק‎ÿÜֱ ; !w  צתÿ?£  ˜& û ס©‏ÿßw  סטÿÿֶ¿‏ÿ«¬ ֵ" s½ ÛFשÿtÚסÿ–1 wÛ	 …לüÿ|Ú ûן‎ÿׂ¬ fw SHÿÿֵׁ #׀ xI  6‎ÿ@¾  :ָ  Xך‎ÿ₪Ûשÿפע‏ÿ0¯ (Uÿÿה  ל9  ¬נ  ֿy  ‹ XX *B448_quantized_scaleJָב5** B448_quantized_zero_point*³@B*backbone.model5.conv1.conv1.bias_quantizedJ€6t‎ÿעtûÿ„ >­‏ÿÜÙÿÿְ°ÿÿ¨‎ w·    d«‏ÿ~‏ÿÚ‚  ױ  Ê“ûÿw  ז¢‏ÿ7j  ×ֵ  -ûÿ‡¡‏ÿt  ”  rBÿÿSÿÿ›‏ÿֱִ >ÿÿoÿÿd±ÿÿH  Hֻ‎ÿ8ר‏ÿG Ü/ûÿXץ  r{  ח$ ִ¹  <ÿÿCa  )ְûÿ‎ÿÿמÿ‏ÿWÜÿÿׂן‏ÿ"Q‎ÿ:üüÿo־ÿÿq §) ›ג חדûÿ2V‏ÿ ÿÿ׀ ‚‏ÿ¨בÿÿטx r–‏ÿ Fmצÿ·\‏ÿֿµüÿ*<B0backbone.model5.conv1.conv1.bias_quantized_scaleJ±*5*<* B5backbone.model5.conv1.conv1.bias_quantized_zero_point*–@B451_quantizedJ€$‏ÿFÿÿ~ָ‎ÿ`‎ÿ¨ Ûˆקÿ"לüÿj‏ÿu‎ÿÿו‎ÿ5 ִ   €  ±Iÿÿ4[ÿÿ רÿ2 A  Ê·‎ÿׁ£ A‏ÿִVÿÿz !D 	„שÿzֽ‏ÿ־© ¸¹  ױס ַÿÿA  @ ע‏  kמתÿEֻ‏ÿˆ  ‘D‏ÿJJ H  (‡  H ¥¿‏ÿ–‎ÿְָ  t‏ÿ¶ÿ ׁÿÿ9ד  ²p ּ3‏ÿf© לi ל© «~‎ÿtז  I¾ÿÿyװÿÿך₪‏ÿs@ÿÿZ ÿÿע׃ µֻ‎ÿפ״ûÿ*B451_quantized_scaleJגÊ5** B451_quantized_zero_point*³@B*backbone.model5.conv2.conv1.bias_quantizedJ€ֱTûÿv¯‎ÿÿם @1פÿמ2 ַבתÿ‘/  @! ß; püÿ.e‏ÿ״*‏ÿ עüÿ› Û²‏ÿÿÿ®s מu •‘ÿÿֻ‎ÿZ/‎ÿf+ ÿ׳ 8üÿִ€שÿׁשÿ׃ÿÿָ  i C– u‎ Ü#ÿÿ6–ÿÿֿ¡ אƒ ¯‎ÿÿA `B n  Hֽÿÿ*- zT ֽk  הקÿÿ)׀תÿ ר›ÿÿDו‏ÿֳט ÿKÿÿ4ûÿ±k ֽ˜ÿÿ…e S¥ûÿU½תÿa …ֲÿÿg
+ ףֻ‏ÿJb ־תÿ*°‎ÿ&B *<B0backbone.model5.conv2.conv1.bias_quantized_scaleJָ'ת4*<* B5backbone.model5.conv2.conv1.bias_quantized_zero_point*–@B454_quantizedJ€jְüÿס¿תÿ!-ÿÿN— wwÿÿ~( Pa ×@  !Uשÿ uסÿ¡
+  Nתÿi  ¾ÿÿ²י  ק §×  bK |  ֵ ֽ£ÿÿסַ‎ÿ7 ©$ûÿjoשÿtֳתÿz »ֳ k8רÿ׃  5 ûÿÿכ× Ýױ m²תÿi £ס ›׳ ׁע‏ÿÛA גO‏ÿנI‎ÿÊ) \ Pֿ Oצ‏ÿױ׳ %ר ״  Ûÿÿ¿\‏ÿy <ץ ׳o a¹ÿÿ¦?	 j₪ ~ û$ %‏ÿ†/רÿם ?”  ְׂ  *B454_quantized_scaleJד2ײ4** B454_quantized_zero_point*²@B)neck.lateral_convs.2.conv1.bias_quantizedJ€]—‏ÿצ›  ‘¥  ‰ƒ
+ ױ~ ’  s3  ÿתÿHm 9*  z<  ‡ף  ג …( «¯ p×  ©װ יw ˆG בQ  `  ÿÿQ‏ÿ)ÿÿֻG צ’‎ÿ¸P ]µ  ›ÿÿ¢שתÿßüÿֵ?ÿÿ2+ ¾–ÿÿ÷ט ֽ  +§ÿÿ
+ T± ·o  ¯2  UVüÿדE ½(‏ÿÜ¢‏ÿ’ _ײûÿQ ןIÿÿ@ֱפÿDֵ‏ÿ‏ך‎ÿl$‎ÿ־r ’Ù YTÿÿן·‎ÿְָ  LS uרÿ¾‏ÿן¼ a( *;B/neck.lateral_convs.2.conv1.bias_quantized_scaleJחm5*;* B4neck.lateral_convs.2.conv1.bias_quantized_zero_point*–@B457_quantizedJ€9  ® ְ
+  w; , 
+q 'ג =ק‏ÿ÷‘ ם`ÿÿ„ו g׀ _„  ‏ÿ×	 ³D‏ÿ)d uU ש. ß´ ֹ€ YW ± X‎ÿ7G  bL oiÿÿT‏ÿc_ :״ ך– גr Þ5 3ÿÿװ@ÿÿ.x (¿ \Û ײ¸ u 8v ”‎ÿ  *+ ®£ V€‏ÿR™
+ —Ú ע ch /t §‏ÿ¢‚ ץ  { K„ wy &ו ןw‏ÿה÷üÿ$ט ‰מ 6 *B457_quantized_scaleJ…hף5** B457_quantized_zero_point*<B0bbox_head.multi_level_cls.2.conv1.bias_quantizedJ}~רÿ*BB6bbox_head.multi_level_cls.2.conv1.bias_quantized_scaleJ^<*5*B* B;bbox_head.multi_level_cls.2.conv1.bias_quantized_zero_point*IB1bbox_head.multi_level_bbox.2.conv1.bias_quantizedJח‘  ָׂ‏ÿּ—ÿÿ  *CB7bbox_head.multi_level_bbox.2.conv1.bias_quantized_scaleJְ5*C* B<bbox_head.multi_level_bbox.2.conv1.bias_quantized_zero_point*<B0bbox_head.multi_level_obj.2.conv1.bias_quantizedJo¬ *BB6bbox_head.multi_level_obj.2.conv1.bias_quantized_scaleJ¨66*B* B;bbox_head.multi_level_obj.2.conv1.bias_quantized_zero_point*`
+B0bbox_head.multi_level_kps.2.conv1.bias_quantizedJ(ת‎ÿß† ®Úתÿ“ֽ‏ÿV¡ ך‎ÿa¢  !תÿgB .$תÿ*BB6bbox_head.multi_level_kps.2.conv1.bias_quantized_scaleJ’Ù5*B* B;bbox_head.multi_level_kps.2.conv1.bias_quantized_zero_point*<B0bbox_head.multi_level_cls.2.conv2.bias_quantizedJZ " *BB6bbox_head.multi_level_cls.2.conv2.bias_quantized_scaleJ3ץ3*B* B;bbox_head.multi_level_cls.2.conv2.bias_quantized_zero_point*IB1bbox_head.multi_level_bbox.2.conv2.bias_quantizedJ2a ˆI 1בF sP *CB7bbox_head.multi_level_bbox.2.conv2.bias_quantized_scaleJw>™4*C* B<bbox_head.multi_level_bbox.2.conv2.bias_quantized_zero_point*<B0bbox_head.multi_level_obj.2.conv2.bias_quantizedJ‡ÿÿ*BB6bbox_head.multi_level_obj.2.conv2.bias_quantized_scaleJ±ײ€6*B* B;bbox_head.multi_level_obj.2.conv2.bias_quantized_zero_point*`
+B0bbox_head.multi_level_kps.2.conv2.bias_quantizedJ(ֵ`‎ÿ8ֿ‏ÿÿ< ׁ₪‏ÿײ¯ )M ׁf‏ÿTy ה‰ ]” *BB6bbox_head.multi_level_kps.2.conv2.bias_quantized_scaleJ„5*B* B;bbox_head.multi_level_kps.2.conv2.bias_quantized_zero_point*²@B)neck.lateral_convs.1.conv1.bias_quantizedJ€גÿÿB#ÿÿxÿÿz  p©  (»ÿÿג תÿÿkזÿÿ^²  '  :‹ÿÿהׂ‏ÿû5‎ÿ!µ {N‏ÿµ›  ‎\ÿÿcך  ‡kÿÿיװ‏ÿ9Z  i׃ÿÿֹֻÿÿ™0  4üÿ¡‏ÿ*b ™Z  `  o   ־T ,) ¬°  "U  ‹  ‰†    ַ+ °ֱÿÿe^  q§  l  »„‎ÿד 6›  Y  ‡ÿÿ
+>‏ÿa »‏ÿ¿9‏ÿÞ˜ÿÿUq‎ÿ'ƒ ָ×  ²Iÿÿ'$ ²•‏ÿÙ—ÿÿ‡  xhתÿeV‏ÿ§¾  *;B/neck.lateral_convs.1.conv1.bias_quantized_scaleJףPß5*;* B4neck.lateral_convs.1.conv1.bias_quantized_zero_point*–@B460_quantizedJ€ֳN
+ "ײ בfתÿL½ ֿ ¼lתÿ3™  Iֽ ‡ F׀üÿ¢ ‎שÿ¸ ‎ÿֿ˜‏ÿûÿp˜ כÛ‏ÿƒl‎ÿ‰±‏ÿ¢
+ ד' פ ¥™ ח, w]‏ÿw 4¦  Ê‎ÿך	 ד¯ûÿû&םÿP>üÿÛ6ûÿ¬­ ½7 H׀שÿ„ ®	 2 @ D… ‎‏ÿ7i •zשÿ׃9 ן1מÿ.6 /ƒ‎ÿu“  ״ ֱc Ú™ 9“ ׂאפÿ`ז wÙ ְ³ כ %9קÿלyüÿר׀  Ûל‏ÿ9h‏ÿ¸¦‎ÿ*B460_quantized_scaleJ H¾5** B460_quantized_zero_point*<B0bbox_head.multi_level_cls.1.conv1.bias_quantizedJmn‎ÿ*BB6bbox_head.multi_level_cls.1.conv1.bias_quantized_scaleJÙ#5*B* B;bbox_head.multi_level_cls.1.conv1.bias_quantized_zero_point*IB1bbox_head.multi_level_bbox.1.conv1.bias_quantizedJ—₪‎ÿָ< ‏ÿ¿$‏ÿ*CB7bbox_head.multi_level_bbox.1.conv1.bias_quantized_scaleJz5*C* B<bbox_head.multi_level_bbox.1.conv1.bias_quantized_zero_point*<B0bbox_head.multi_level_obj.1.conv1.bias_quantizedJ²   *BB6bbox_head.multi_level_obj.1.conv1.bias_quantized_scaleJr}"6*B* B;bbox_head.multi_level_obj.1.conv1.bias_quantized_zero_point*`
+B0bbox_head.multi_level_kps.1.conv1.bias_quantizedJ( ;  ‡…ÿÿ©ֿ  ˆÿÿÞי‎ÿlJ 	‰‏ÿuכ‎ÿb ¡ *BB6bbox_head.multi_level_kps.1.conv1.bias_quantized_scaleJֹP85*B* B;bbox_head.multi_level_kps.1.conv1.bias_quantized_zero_point*<B0bbox_head.multi_level_cls.1.conv2.bias_quantizedJ5ַ *BB6bbox_head.multi_level_cls.1.conv2.bias_quantized_scaleJצ 14*B* B;bbox_head.multi_level_cls.1.conv2.bias_quantized_zero_point*IB1bbox_head.multi_level_bbox.1.conv2.bias_quantizedJֻ' 1ל( ¸ÿ :† *CB7bbox_head.multi_level_bbox.1.conv2.bias_quantized_scaleJjB4*C* B<bbox_head.multi_level_bbox.1.conv2.bias_quantized_zero_point*<B0bbox_head.multi_level_obj.1.conv2.bias_quantizedJֻ‚ÿÿ*BB6bbox_head.multi_level_obj.1.conv2.bias_quantized_scaleJ%6*B* B;bbox_head.multi_level_obj.1.conv2.bias_quantized_zero_point*`
+B0bbox_head.multi_level_kps.1.conv2.bias_quantizedJ(‘‡ -־ ¼« C­ I … ‚R זַ M" †… *BB6bbox_head.multi_level_kps.1.conv2.bias_quantized_scaleJC_†4*B* B;bbox_head.multi_level_kps.1.conv2.bias_quantized_zero_point*²@B)neck.lateral_convs.0.conv1.bias_quantizedJ€ת` ˆכÿÿ!*  2Eÿÿcÿÿה7  Ýÿÿ+  {  ³ÿÿ’  ”aÿÿK  †ָ ?dÿÿk4  Sÿÿ4Vÿÿ>(  „³  ױ'ÿÿדßÿÿ€T  ָu ‘ wm  ¨  ™’ÿÿה  ׁ¨  ֱטÿÿEI kq‎ÿ*Tÿÿb;  ז ¾B |ֻ‏ÿ­¯ÿÿgÿÿֹ¥‏ÿKיÿÿװהÿÿ«4  %  ל­ÿÿְF ßÿÿ”ÚÿÿûֿÿÿnU  ? צ  y´  —9ÿÿV¨ÿÿ‏ÿ¾¥ÿÿ5  ]+ ם•  וlÿÿ  ‘‏ÿ*;B/neck.lateral_convs.0.conv1.bias_quantized_scaleJMײֿ5*;* B4neck.lateral_convs.0.conv1.bias_quantized_zero_point*–@B463_quantizedJ€רe ּ N_ Ùר *פ u‎‏ÿ: 1  /K חl e	 M /   װ׳ Z ־ E ֲYÿÿרה mp •´ ה 8ּ‎ÿ6# ה½  -T ÜN  ‎L Oÿקÿ\= ){  ¿ ÿ’ Iם .^ /–	 † ·üÿ¶*ÿÿ‏ÿ2ûÿוp (b  ›9‏ÿם״רÿn ך½ J
+ ¶sÿÿ‘W  ¦w ְ d‚ÿÿ= נכ Ru  i‏ÿ*7 »‎ÿ‡ = ? »°üÿ*B463_quantized_scaleJ״¢6** B463_quantized_zero_point*<B0bbox_head.multi_level_cls.0.conv1.bias_quantizedJ÷¶	 *BB6bbox_head.multi_level_cls.0.conv1.bias_quantized_scaleJפc5*B* B;bbox_head.multi_level_cls.0.conv1.bias_quantized_zero_point*IB1bbox_head.multi_level_bbox.0.conv1.bias_quantizedJVÙףÿZפÿ>·‎ÿ5K‏ÿ*CB7bbox_head.multi_level_bbox.0.conv1.bias_quantized_scaleJj½5*C* B<bbox_head.multi_level_bbox.0.conv1.bias_quantized_zero_point*<B0bbox_head.multi_level_obj.0.conv1.bias_quantizedJÙ` *BB6bbox_head.multi_level_obj.0.conv1.bias_quantized_scaleJ¥דv6*B* B;bbox_head.multi_level_obj.0.conv1.bias_quantized_zero_point*`
+B0bbox_head.multi_level_kps.0.conv1.bias_quantizedJ(!¦ ? M³ *x Qh ֻ ‡ ױ‎ÿr’תÿ§n *BB6bbox_head.multi_level_kps.0.conv1.bias_quantized_scaleJ‏&“5*B* B;bbox_head.multi_level_kps.0.conv1.bias_quantized_zero_point*<B0bbox_head.multi_level_cls.0.conv2.bias_quantizedJא§ *BB6bbox_head.multi_level_cls.0.conv2.bias_quantized_scaleJָפ3*B* B;bbox_head.multi_level_cls.0.conv2.bias_quantized_zero_point*IB1bbox_head.multi_level_bbox.0.conv2.bias_quantizedJU{ —ס lV J־% *CB7bbox_head.multi_level_bbox.0.conv2.bias_quantized_scaleJ|t5*C* B<bbox_head.multi_level_bbox.0.conv2.bias_quantized_zero_point*<B0bbox_head.multi_level_obj.0.conv2.bias_quantizedJ‎‎ÿ*BB6bbox_head.multi_level_obj.0.conv2.bias_quantized_scaleJoSs7*B* B;bbox_head.multi_level_obj.0.conv2.bias_quantized_zero_point*`
+B0bbox_head.multi_level_kps.0.conv2.bias_quantizedJ(n‎ÿG ·> 5M q ˜ T  ²± ״¨ ‏´ *BB6bbox_head.multi_level_kps.0.conv2.bias_quantized_scaleJnײE5*B* B;bbox_head.multi_level_kps.0.conv2.bias_quantized_zero_pointZ!
+input
+
+
+
+€
+€b
+cls_8
+
+
+€2
+b
+cls_16
+
+
+ְ
+b
+cls_32
+
+
+
+b
+obj_8
+
+
+€2
+b
+obj_16
+
+
+ְ
+b
+obj_32
+
+
+
+b
+bbox_8
+
+
+€2
+b
+bbox_16
+
+
+ְ
+b
+bbox_32
+
+
+
+b
+kps_8
+
+
+€2
+
+b
+kps_16
+
+
+ְ
+
+b
+kps_32
+
+
+
+
+j
+419
+
+
+
+ְ
+ְj
+184
+
+
+
+ְ
+ְj
+185
+
+
+
+ְ
+ְj
+422
+
+
+
+ְ
+ְj
+188
+
+
+
+ְ
+ְj
+189
+
+
+
+ 
+ j
+190
+
+
+
+ 
+ j
+425
+
+
+
+ 
+ j
+193
+
+
+
+ 
+ j
+194
+
+
+ 
+ 
+ j
+428
+
+
+ 
+ 
+ j
+197
+
+
+ 
+ 
+ j
+198
+
+
+ 
+ 
+ j
+431
+
+
+ 
+ 
+ j
+201
+
+
+ 
+ 
+ j
+202
+
+
+@
+ 
+ j
+434
+
+
+@
+ 
+ j
+205
+
+
+@
+ 
+ j
+206
+
+
+@
+P
+Pj
+207
+
+
+@
+P
+Pj
+437
+
+
+@
+P
+Pj
+210
+
+
+@
+P
+Pj
+211
+
+
+@
+P
+Pj
+440
+
+
+@
+P
+Pj
+214
+
+
+@
+P
+Pj
+215
+
+
+@
+(
+(j
+216
+
+
+@
+(
+(j
+443
+
+
+@
+(
+(j
+219
+
+
+@
+(
+(j
+220
+
+
+@
+(
+(j
+446
+
+
+@
+(
+(j
+223
+
+
+@
+(
+(j
+224
+
+
+@
+
+j
+225
+
+
+@
+
+j
+449
+
+
+@
+
+j
+228
+
+
+@
+
+j
+229
+
+
+@
+
+j
+452
+
+
+@
+
+j
+232
+
+
+@
+
+j
+233
+
+
+@
+
+j
+455
+
+
+@
+
+j
+236
+
+
+@
+
+j
+241
+
+
+@
+(
+(j
+261
+
+
+
+
+j
+267
+
+
+
+
+j
+273
+
+
+
+
+j
+279
+
+
+
+
+
+j
+242
+
+
+@
+(
+(j
+262
+
+
+
+
+j
+268
+
+
+
+
+j
+274
+
+
+
+
+j
+280
+
+
+
+
+
+j
+243
+
+
+@
+(
+(j
+375
+
+
+
+
+j
+408
+
+
+
+
+
+j
+315
+
+
+
+j
+351
+
+
+
+j
+458
+
+
+@
+(
+(j
+246
+
+
+@
+(
+(j
+251
+
+
+@
+P
+Pj
+259
+
+
+
+(
+(j
+265
+
+
+
+(
+(j
+271
+
+
+
+(
+(j
+277
+
+
+
+
+(
+(j
+252
+
+
+@
+P
+Pj
+260
+
+
+
+(
+(j
+266
+
+
+
+(
+(j
+272
+
+
+
+(
+(j
+278
+
+
+
+
+(
+(j
+253
+
+
+@
+P
+Pj
+364
+
+
+(
+(
+j
+397
+
+
+(
+(
+
+j
+303
+
+
+ְ
+j
+339
+
+
+ְ
+j
+461
+
+
+@
+P
+Pj
+256
+
+
+@
+P
+Pj
+257
+
+
+
+P
+Pj
+263
+
+
+
+P
+Pj
+269
+
+
+
+P
+Pj
+275
+
+
+
+
+P
+Pj
+258
+
+
+
+P
+Pj
+264
+
+
+
+P
+Pj
+270
+
+
+
+P
+Pj
+276
+
+
+
+
+P
+Pj
+353
+
+
+P
+P
+j
+386
+
+
+P
+P
+
+j
+291
+
+
+€2
+j
+327
+
+
+€2
+j
+419
+
+
+
+ְ
+ְj
+184
+
+
+
+ְ
+ְj
+185
+
+
+
+ְ
+ְj
+422
+
+
+
+ְ
+ְj
+188
+
+
+
+ְ
+ְj
+189
+
+
+
+ 
+ j
+190
+
+
+
+ 
+ j
+425
+
+
+
+ 
+ j
+193
+
+
+
+ 
+ j
+194
+
+
+ 
+ 
+ j
+428
+
+
+ 
+ 
+ j
+197
+
+
+ 
+ 
+ j
+198
+
+
+ 
+ 
+ j
+431
+
+
+ 
+ 
+ j
+201
+
+
+ 
+ 
+ j
+202
+
+
+@
+ 
+ j
+434
+
+
+@
+ 
+ j
+205
+
+
+@
+ 
+ j
+206
+
+
+@
+P
+Pj
+207
+
+
+@
+P
+Pj
+437
+
+
+@
+P
+Pj
+210
+
+
+@
+P
+Pj
+211
+
+
+@
+P
+Pj
+440
+
+
+@
+P
+Pj
+214
+
+
+@
+P
+Pj
+215
+
+
+@
+(
+(j
+216
+
+
+@
+(
+(j
+443
+
+
+@
+(
+(j
+219
+
+
+@
+(
+(j
+220
+
+
+@
+(
+(j
+446
+
+
+@
+(
+(j
+223
+
+
+@
+(
+(j
+224
+
+
+@
+
+j
+225
+
+
+@
+
+j
+449
+
+
+@
+
+j
+228
+
+
+@
+
+j
+229
+
+
+@
+
+j
+452
+
+
+@
+
+j
+232
+
+
+@
+
+j
+233
+
+
+@
+
+j
+455
+
+
+@
+
+j
+236
+
+
+@
+
+j
+241
+
+
+@
+(
+(j
+261
+
+
+
+
+j
+267
+
+
+
+
+j
+273
+
+
+
+
+j
+279
+
+
+
+
+
+j
+242
+
+
+@
+(
+(j
+262
+
+
+
+
+j
+268
+
+
+
+
+j
+274
+
+
+
+
+j
+280
+
+
+
+
+
+j
+243
+
+
+@
+(
+(j
+375
+
+
+
+
+j
+408
+
+
+
+
+
+j
+315
+
+
+
+j
+351
+
+
+
+j
+458
+
+
+@
+(
+(j
+bbox_32
+
+
+
+j
+kps_32
+
+
+
+
+j
+cls_32
+
+
+
+j
+obj_32
+
+
+
+j
+246
+
+
+@
+(
+(j
+251
+
+
+@
+P
+Pj
+259
+
+
+
+(
+(j
+265
+
+
+
+(
+(j
+271
+
+
+
+(
+(j
+277
+
+
+
+
+(
+(j
+252
+
+
+@
+P
+Pj
+260
+
+
+
+(
+(j
+266
+
+
+
+(
+(j
+272
+
+
+
+(
+(j
+278
+
+
+
+
+(
+(j
+253
+
+
+@
+P
+Pj
+364
+
+
+(
+(
+j
+397
+
+
+(
+(
+
+j
+303
+
+
+ְ
+j
+339
+
+
+ְ
+j
+461
+
+
+@
+P
+Pj
+bbox_16
+
+
+ְ
+j
+kps_16
+
+
+ְ
+
+j
+cls_16
+
+
+ְ
+j
+obj_16
+
+
+ְ
+j
+256
+
+
+@
+P
+Pj
+257
+
+
+
+P
+Pj
+263
+
+
+
+P
+Pj
+269
+
+
+
+P
+Pj
+275
+
+
+
+
+P
+Pj
+258
+
+
+
+P
+Pj
+264
+
+
+
+P
+Pj
+270
+
+
+
+P
+Pj
+276
+
+
+
+
+P
+Pj
+353
+
+
+P
+P
+j
+386
+
+
+P
+P
+
+j
+291
+
+
+€2
+j
+327
+
+
+€2
+j
+bbox_8
+
+
+€2
+j
+kps_8
+
+
+€2
+
+j
+cls_8
+
+
+€2
+j
+obj_8
+
+
+€2
+B
+ B
+
+ai.onnx.mlB
+ai.onnx.trainingB
+ai.onnx.previewB
+com.microsoftB
+ai.onnx.preview.trainingB
+com.microsoft.experimentalB
+com.microsoft.nchwcB
+org.pytorch.atenB
+com.amd.quarkr
+
+onnx.inferonnxruntime.quant

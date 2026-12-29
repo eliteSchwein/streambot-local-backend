@@ -4,6 +4,7 @@
 #  - the detection models
 #  - Coral Edge TPU runtime when a Coral is connected
 #  - Rockchip NPU runtime for an existing or supplied compiled face model
+#  - AMD NPU (XDNA) runtime, only with WEBCAM_XDNA_ACCEPT_EULA=yes
 #
 # Progress lines start with "Step:" so the backend can show them.
 # Exit codes: 0 = installed, 1 = failed, 2 = system packages missing and
@@ -21,6 +22,14 @@ FACE_MODEL_URL="https://huggingface.co/opencv/face_detection_yunet/resolve/main/
 PLATE_MODEL_URL="https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-640-license-plates-end2end.onnx"
 CORAL_FACE_MODEL_URL="https://github.com/google-coral/test_data/raw/master/ssd_mobilenet_v2_face_quant_postprocess_edgetpu.tflite"
 LIBEDGETPU_RELEASE_API="https://api.github.com/repos/feranick/libedgetpu/releases/latest"
+# AMD's Ryzen AI runtime. Only its shared libraries are used, so the Python version does not matter.
+XDNA_VERSION="1.9.0"
+XDNA_WHEELS_URL="https://pypi.amd.com/acas/ryzenai/${XDNA_VERSION}/linux/simple"
+XDNA_ORT_WHEEL="onnxruntime-vitisai/onnxruntime_vitisai-1.30.0-py3-none-linux_x86_64.whl#sha256=e70d555e840d22cd1ccbc212a7d7aeffb7a8ac12d44a4d853b8699ab58e975d1"
+XDNA_VOE_WHEEL="voe/voe-1.9.0-py3-none-linux_x86_64.whl#sha256=916738e70d8c31eed2846f69432b7628261d6c1ddf125bedc05b5e941eb9cae7"
+XDNA_ARCHIVE_URL="https://download.amd.com/opendownload/RyzenAI/${XDNA_VERSION}/ryzen_ai-${XDNA_VERSION}.tgz"
+XDNA_PHOENIX_SHA256="d3b5e845b05f91beb90555b6f50ca542e05f69379f3fd9ab15246ad344c469fe"
+XDNA_LICENSE_URL="https://ryzenai.docs.amd.com/en/latest/licenses.html"
 LIBRKNNRT_URL="https://github.com/airockchip/rknn-toolkit2/raw/master/rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so"
 
 mkdir -p "${DATA_DIR}" "${MODELS}" "${LIB_DIR}"
@@ -368,6 +377,108 @@ if [[ -n "${PLATFORM}" && "$(uname -m)" == "aarch64" ]] && [[ -e /dev/rknpu || -
     # Optional: without it faces are detected on the CPU.
     if ! (set -euo pipefail; setup_rknn); then
         echo "Rockchip NPU setup failed, faces are detected on the CPU." >&2
+    fi
+fi
+
+# --- AMD NPU (XDNA) --------------------------------------------------------------
+
+XDNA_DIR="${DATA_DIR}/xdna"
+XDNA_RUNTIME_FILE="${DATA_DIR}/xdna-runtime"
+
+# 1 = Phoenix/Hawk Point, 2 = Strix, Strix Halo, Krackan and newer.
+xdna_generation() {
+    local device
+    for device in /sys/class/accel/accel*/device; do
+        [[ -r "${device}/vendor" && -r "${device}/device" ]] || continue
+        case "$(cat "${device}/vendor"):$(cat "${device}/device")" in
+            0x1022:0x1502) echo 1; return ;;
+            0x1022:0x17f0) echo 2; return ;;
+        esac
+    done
+}
+
+# Not `grep -q`: it ends early, and with pipefail the broken pipe would count as "not found".
+has_system_library() {
+    ldconfig -p 2>/dev/null | grep -F "$1" >/dev/null
+}
+
+has_xrt_driver() {
+    has_system_library libxrt_driver_xdna.so || compgen -G "/opt/xilinx/xrt/lib/libxrt_driver_xdna.so*" >/dev/null
+}
+
+# The Phoenix binary is only in AMD's 13 GB archive. It comes after about 1.5 GB, the download stops there.
+download_phoenix_xclbin() {
+    local target="${XDNA_DIR}/phoenix-4x4.xclbin"
+    [[ -s "${target}" ]] && return
+    echo "Downloading the XDNA1 binary (about 1.5 GB are read)..."
+    # curl fails with a write error once tar has the file, so only the checksum counts.
+    (
+        set +o pipefail
+        curl --fail --location --silent "${XDNA_ARCHIVE_URL}" \
+            | tar --occurrence=1 -xzO -f - "./voe-4.0-linux_x86_64.tar.gz" \
+            | tar -xzO -f - voe-4.0-linux_x86_64/xclbins/phoenix/4x4.xclbin > "${target}.part"
+    ) || true
+    if ! sha256sum --check --status <<<"${XDNA_PHOENIX_SHA256}  ${target}.part"; then
+        rm -f "${target}.part"
+        echo "The XDNA1 binary could not be downloaded." >&2
+        return 1
+    fi
+    mv "${target}.part" "${target}"
+}
+
+setup_xdna() {
+    local generation="$1" free_gb
+    if ! has_xrt_driver; then
+        if command -v pacman >/dev/null 2>&1; then
+            system_install xrt xrt-plugin-amdxdna || return 1
+        else
+            echo "The AMD NPU needs XRT with the amdxdna plugin: https://ryzenai.docs.amd.com/en/latest/linux.html" >&2
+            return 1
+        fi
+    fi
+
+    if [[ "$(cat "${XDNA_RUNTIME_FILE}" 2>/dev/null || true)" != "${XDNA_VERSION}" ]]; then
+        free_gb="$(df --output=avail -BG "${DATA_DIR}" | tail -n 1 | tr -dc '0-9')"
+        if (( free_gb < 15 )); then
+            echo "The AMD NPU runtime needs 15 GB of free space for the installation, ${free_gb} GB are left." >&2
+            return 1
+        fi
+        # Compiled models belong to one runtime version.
+        rm -rf "${XDNA_DIR}"
+        mkdir -p "${XDNA_DIR}/tmp"
+        echo "Downloading the AMD NPU runtime (about 3 GB)..."
+        # /tmp is often too small for the wheels.
+        TMPDIR="${XDNA_DIR}/tmp" "${VENV}/bin/pip" install --quiet --no-deps --no-cache-dir --target "${XDNA_DIR}/python" \
+            "${XDNA_WHEELS_URL}/${XDNA_ORT_WHEEL}" "${XDNA_WHEELS_URL}/${XDNA_VOE_WHEEL}" || return 1
+        rm -rf "${XDNA_DIR}/tmp"
+        # The system's XRT matches its driver plugin, the bundled copy may not.
+        rm -f "${XDNA_DIR}"/python/voe/lib/libxrt_coreutil.so*
+        # Arch and others only have the wide character build, which covers what AMD's library uses.
+        if ! has_system_library libncurses.so.6 && has_system_library libncursesw.so.6; then
+            ln -s "$(ldconfig -p | awk '$1 == "libncursesw.so.6" && !path { path = $NF } END { print path }')" \
+                "${XDNA_DIR}/python/voe/lib/libncurses.so.6"
+        fi
+    fi
+    if [[ "${generation}" == "1" ]]; then
+        download_phoenix_xclbin || return 1
+    fi
+
+    install -m 0644 "${SCRIPT_DIR}/../meta/webcam/face_yunet_xdna.onnx" "${SCRIPT_DIR}/../meta/webcam/plate_640_xdna.onnx" "${MODELS}/" || return 1
+    echo "${XDNA_VERSION}" > "${XDNA_RUNTIME_FILE}"
+}
+
+XDNA_GENERATION="$(xdna_generation)"
+if [[ -n "${XDNA_GENERATION}" && "$(uname -m)" == "x86_64" ]]; then
+    # An installed runtime is kept up to date: its license was accepted before.
+    if [[ "${WEBCAM_XDNA_ACCEPT_EULA:-}" == "yes" || -s "${XDNA_RUNTIME_FILE}" ]]; then
+        echo "Step: amd npu runtime"
+        # Optional: without it the detection runs on the GPU or the CPU.
+        if ! (set -euo pipefail; setup_xdna "${XDNA_GENERATION}"); then
+            rm -f "${XDNA_RUNTIME_FILE}"
+            echo "AMD NPU setup failed, it is not used for the detection." >&2
+        fi
+    else
+        echo "AMD NPU (XDNA${XDNA_GENERATION}) found. To use it, read AMD's license (${XDNA_LICENSE_URL}) and run this script with WEBCAM_XDNA_ACCEPT_EULA=yes."
     fi
 fi
 

@@ -26,8 +26,8 @@ const MAX_LOGGED_LINES: usize = 30;
 /// or for a volume change.
 static IGNORED_OUTPUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"deprecated pixel format used|Guessed Channel Layout|setPreferableTarget|^Enter command: |^Command reply for stream ").unwrap());
 
-/// What the blur worker runs on: faces on a Coral (`coral:usb:0`), the GPU, the Rockchip NPU or the CPU;
-/// plates (onnxruntime) on the GPU or the CPU.
+/// What the blur worker runs on: faces on a Coral (`coral:usb:0`), the GPU, the Rockchip NPU, an AMD NPU
+/// (`xdna1`, `xdna2`) or the CPU; plates (onnxruntime) on the GPU, an AMD NPU or the CPU.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Effective { pub face: String, pub plate: &'static str }
 
@@ -382,7 +382,11 @@ fn command_for(camera: &Camera, options: &pipeline::Options, accelerator: &Effec
     });
     write_private_file(&config_path, config.to_string().as_bytes()).map_err(|error| error.to_string())?;
     let root = blur_root();
-    let library = super::blur::library_search_path(&root).map_err(|error| error.to_string())?;
+    let xdna = accelerator.face.starts_with("xdna") || accelerator.plate.starts_with("xdna");
+    let library = super::blur::library_search_path(&root, xdna).map_err(|error| error.to_string())?;
+    if xdna && std::env::var_os("XILINX_XRT").is_none() && std::path::Path::new(super::blur::XRT_DIR).is_dir() {
+        env.push(("XILINX_XRT".into(), super::blur::XRT_DIR.into()));
+    }
     env.push(("LD_LIBRARY_PATH".into(), library.to_string_lossy().into_owned()));
     Ok(PipelineCommand {
         program: std::env::current_exe().map_err(|error| error.to_string())?.to_string_lossy().into_owned(),

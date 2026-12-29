@@ -16,3 +16,16 @@ Bots of one streamer send each other alerts, macro triggers and events through t
 - Try it with two real bots; so far only simulated bots and a mock panel were used
 - Loops with pauses over 5 seconds (timers) are not detected
 - `npm run type-check` of the cloud frontend was already broken (vue-tsc with TypeScript 7)
+
+# Handoff: AMD NPU for the webcam blur (29-12-2026)
+
+Behaviour and setup: README, section "AMD NPU for the webcam blur". Code: `src/webcam/blur/xdna.rs`.
+
+## Decisions
+- XDNA1 is experimental and never chosen by `auto`; AMD only supports XDNA2 on Linux
+- One set of A16W8 models for both generations. A8W8 and XINT8 lose too many plates (`packaging/quantize-xdna-models.py`)
+- The runtime needs AMD's license, so the installer only fetches it with `WEBCAM_XDNA_ACCEPT_EULA=yes`
+
+## Open
+- Not tested on a real NPU. First test: XDNA1 on a Ryzen 5 7640U with Arch
+- The admin panel has no `xdna` choice yet; it has to be set with `webcam_camera_update`

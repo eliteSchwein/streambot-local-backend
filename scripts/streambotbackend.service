@@ -11,6 +11,9 @@ Environment=PATH=MC_HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/us
 Environment=STREAMBOT_CONFIG=MC_HOME/.config/streambot/.env
 ExecStart=/usr/bin/streambot-local-backend
 
+# The AMD NPU driver locks its buffers in memory (webcam blur).
+LimitMEMLOCK=infinity
+
 Restart=always
 RestartSec=5
 

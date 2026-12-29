@@ -31,7 +31,7 @@ use std::{collections::HashMap, path::PathBuf, sync::{Arc, LazyLock, Mutex, Mute
 pub struct Credentials { pub publish_url: String, pub viewer_url: String, pub rtsp_url: String, pub publish_rtsp_url: String }
 
 /// "coral" = any free Coral, "coral:usb:1" / "coral:pci:0" = that one.
-const ACCELERATOR_SETTINGS: [&str; 5] = ["auto", "cpu", "gpu", "rknn", "coral"];
+const ACCELERATOR_SETTINGS: [&str; 6] = ["auto", "cpu", "gpu", "rknn", "xdna", "coral"];
 
 fn valid_accelerator(setting: &str) -> bool {
     if ACCELERATOR_SETTINGS.contains(&setting) { return true; }
@@ -120,7 +120,7 @@ pub fn normalize_camera(input: &Value, current: &Camera) -> Camera {
     if let Some(value) = given("blur_plates") { next.blur_plates = js::truthy(value); }
     if let Some(value) = given("show_detections") { next.show_detections = js::truthy(value); }
     if let Some(value) = given("face_accelerator") { let setting = text(value); next.face_accelerator = if valid_accelerator(&setting) { setting } else { "auto".into() }; }
-    if let Some(value) = given("plate_accelerator") { next.plate_accelerator = match value.as_str() { Some(setting @ ("auto" | "gpu" | "cpu")) => setting.to_owned(), _ => "auto".into() }; }
+    if let Some(value) = given("plate_accelerator") { next.plate_accelerator = match value.as_str() { Some(setting @ ("auto" | "gpu" | "xdna" | "cpu")) => setting.to_owned(), _ => "auto".into() }; }
     if let Some(value) = given("codec") { next.codec = value.as_str().and_then(Codec::parse).map_or("h264", Codec::name).to_owned(); }
     if let Some(value) = given("encoder") {
         // "x264" was the software encoder before codecs were selectable.
@@ -134,8 +134,10 @@ pub fn normalize_camera(input: &Value, current: &Camera) -> Camera {
 
 /// Effective detection hardware per camera and filter. An Edge TPU can only be opened by one process:
 /// cameras pinned to a specific Coral get it first, then cameras asking for any Coral, then `auto`
-/// cameras (free Coral, else GPU, else Rockchip NPU, else CPU). Only cameras that blur faces take one.
-/// Plates: GPU or CPU (`auto` = GPU when a GPU runtime is installed).
+/// cameras (free Coral, else GPU, else Rockchip NPU, else XDNA2, else CPU). Only cameras that blur faces take one.
+/// Plates: GPU, AMD NPU or CPU (`auto` = GPU when a GPU runtime is installed, else XDNA2, else CPU).
+/// XDNA1 is experimental and never chosen by `auto`. AMD's ONNX Runtime has no GPU support and a worker loads only
+/// one runtime, so `auto` stays off the GPU when the other filter of the camera is set to the AMD NPU.
 pub fn assign_accelerators(cameras: &[Camera], accelerators: &Accelerators) -> HashMap<String, Effective> {
     let corals: Vec<&str> = accelerators.corals.iter().map(|coral| coral.id.as_str()).collect();
     let gpu = accelerators.gpu.runtime.is_some();
@@ -144,7 +146,10 @@ pub fn assign_accelerators(cameras: &[Camera], accelerators: &Accelerators) -> H
     let mut taken: Vec<&str> = Vec::new();
     let mut face: HashMap<&str, String> = HashMap::new();
     let free_coral = |taken: &[&str]| corals.iter().copied().find(|coral| !taken.contains(coral));
-    let fallback = if gpu { "gpu" } else if npu { "rknn" } else { "cpu" };
+    // Without an NPU or its runtime the worker gets "xdna" and reports why it uses the CPU.
+    let xdna = accelerators.xdna.as_ref().filter(|npu| npu.runtime.is_some()).map_or("xdna", |npu| if npu.generation == 1 { "xdna1" } else { "xdna2" });
+    let without_gpu = if xdna == "xdna2" { "xdna2" } else { "cpu" };
+    let face_fallback = |camera: &Camera| if gpu && camera.plate_accelerator != "xdna" { "gpu" } else if npu { "rknn" } else { without_gpu };
 
     for camera in &face_blurring {
         let Some(pinned) = camera.face_accelerator.strip_prefix("coral:") else { continue };
@@ -158,20 +163,27 @@ pub fn assign_accelerators(cameras: &[Camera], accelerators: &Accelerators) -> H
         if camera.face_accelerator != "auto" || face.contains_key(camera.id.as_str()) { continue; }
         match free_coral(&taken) {
             Some(coral) => { taken.push(coral); face.insert(&camera.id, format!("coral:{coral}")); }
-            None => { face.insert(&camera.id, fallback.to_owned()); }
+            None => { face.insert(&camera.id, face_fallback(camera).to_owned()); }
         }
     }
 
     cameras.iter().map(|camera| {
-        // Explicit gpu/rknn/cpu, or a Coral request that could not be met.
+        // Explicit gpu/rknn/xdna/cpu, or a Coral request that could not be met.
         let setting = camera.face_accelerator.as_str();
         let face_accelerator = face.get(camera.id.as_str()).cloned().unwrap_or_else(|| match setting {
             "gpu" => "gpu".to_owned(),
             "rknn" => "rknn".to_owned(),
-            _ if setting.starts_with("coral") || setting == "auto" => fallback.to_owned(),
+            "xdna" => xdna.to_owned(),
+            _ if setting.starts_with("coral") || setting == "auto" => face_fallback(camera).to_owned(),
             _ => "cpu".to_owned(),
         });
-        let plate = if camera.plate_accelerator == "gpu" || (camera.plate_accelerator == "auto" && gpu) { "gpu" } else { "cpu" };
+        let plate = match camera.plate_accelerator.as_str() {
+            "gpu" => "gpu",
+            "xdna" => xdna,
+            "auto" if gpu && setting != "xdna" => "gpu",
+            "auto" => without_gpu,
+            _ => "cpu",
+        };
         (camera.id.clone(), Effective { face: face_accelerator, plate })
     }).collect()
 }
@@ -589,10 +601,37 @@ pub fn register_apis() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use devices::{Coral, Gpu};
+    use devices::{Coral, Gpu, Xdna};
 
     fn camera(id: &str) -> Camera { Camera { enabled: true, blur_faces: true, ..Camera::defaults(id.into(), id.into(), format!("/dev/{id}")) } }
     fn corals(ids: &[&str]) -> Accelerators { Accelerators { corals: ids.iter().map(|id| Coral { id: (*id).into(), kind: "usb", node: String::new(), accessible: true }).collect(), ..Accelerators::default() } }
+
+    #[test]
+    fn auto_takes_xdna2_but_xdna1_only_by_hand() {
+        let with = |generation: u8, runtime: Option<&str>, gpu: bool| Accelerators {
+            xdna: Some(Xdna { generation, node: String::new(), accessible: true, runtime: runtime.map(str::to_owned) }),
+            gpu: Gpu { vendor: None, runtime: gpu.then(|| "rocm".to_owned()) }, ..Accelerators::default()
+        };
+        let assigned = |face: &str, plate: &str, accelerators: &Accelerators| {
+            let mut camera = camera("x");
+            (camera.face_accelerator, camera.plate_accelerator) = (face.into(), plate.into());
+            let result = assign_accelerators(&[camera], accelerators);
+            (result["x"].face.clone(), result["x"].plate)
+        };
+        let is = |face: &str, plate: &'static str| (face.to_owned(), plate);
+        assert_eq!(assigned("auto", "auto", &with(2, Some("1.9.0"), false)), is("xdna2", "xdna2"));
+        assert_eq!(assigned("auto", "auto", &with(1, Some("1.9.0"), false)), is("cpu", "cpu"));
+        assert_eq!(assigned("xdna", "xdna", &with(1, Some("1.9.0"), false)), is("xdna1", "xdna1"));
+        assert_eq!(assigned("auto", "auto", &with(2, None, false)), is("cpu", "cpu"), "no runtime installed");
+        assert_eq!(assigned("xdna", "xdna", &with(2, None, false)), is("xdna", "xdna"), "the worker reports the missing runtime");
+        assert_eq!(assigned("xdna", "cpu", &Accelerators::default()), is("xdna", "cpu"));
+        // One worker has one ONNX Runtime: the GPU is only for cameras that do not ask for the NPU.
+        assert_eq!(assigned("auto", "auto", &with(2, Some("1.9.0"), true)), is("gpu", "gpu"));
+        assert_eq!(assigned("xdna", "auto", &with(1, Some("1.9.0"), true)), is("xdna1", "cpu"));
+        assert_eq!(assigned("auto", "xdna", &with(2, Some("1.9.0"), true)), is("xdna2", "xdna2"));
+        let set = normalize_camera(&json!({"face_accelerator": "xdna", "plate_accelerator": "xdna"}), &camera("x"));
+        assert_eq!((set.face_accelerator.as_str(), set.plate_accelerator.as_str()), ("xdna", "xdna"));
+    }
 
     #[test]
     fn a_coral_serves_one_camera_pinned_first_then_any_then_auto() {

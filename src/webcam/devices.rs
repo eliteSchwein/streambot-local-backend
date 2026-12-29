@@ -44,11 +44,23 @@ pub struct Coral {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Gpu { pub vendor: Option<&'static str>, pub runtime: Option<String> }
 
+/// An AMD NPU with the `amdxdna` driver.
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Accelerators { pub corals: Vec<Coral>, pub gpu: Gpu, pub rockchip_npu: Option<String> }
+pub struct Xdna {
+    /// 1 = Phoenix/Hawk Point (experimental on Linux), 2 = Strix, Strix Halo, Krackan and newer.
+    pub generation: u8,
+    pub node: String,
+    /// The bot user can open it (render group).
+    pub accessible: bool,
+    /// Version of the installed Ryzen AI runtime.
+    pub runtime: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Accelerators { pub corals: Vec<Coral>, pub gpu: Gpu, pub rockchip_npu: Option<String>, pub xdna: Option<Xdna> }
 
 impl Default for Accelerators {
-    fn default() -> Self { Self { corals: Vec::new(), gpu: Gpu { vendor: None, runtime: None }, rockchip_npu: None } }
+    fn default() -> Self { Self { corals: Vec::new(), gpu: Gpu { vendor: None, runtime: None }, rockchip_npu: None, xdna: None } }
 }
 
 /// The folders the detection reads; the tests use a fake tree.
@@ -223,13 +235,30 @@ fn detect_gpu_vendor(roots: &Roots) -> Option<&'static str> {
     None
 }
 
-/// `blur_root` is the install dir of the privacy blur (holds the `gpu-runtime` marker).
+/// The first NPU of a supported generation (`/sys/class/accel/accelN`).
+fn detect_xdna(roots: &Roots, blur_root: &Path) -> Option<Xdna> {
+    let mut names: Vec<String> = fs::read_dir(roots.sys.join("class/accel")).ok()?.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names.into_iter().find_map(|name| {
+        let device = roots.sys.join("class/accel").join(&name).join("device");
+        let generation = match (read(device.join("vendor")).as_str(), read(device.join("device")).as_str()) {
+            ("0x1022", "0x1502") => 1,
+            ("0x1022", "0x17f0") => 2,
+            _ => return None,
+        };
+        let node = roots.dev.join("accel").join(&name);
+        let runtime = Some(read(blur_root.join("xdna-runtime"))).filter(|runtime| !runtime.is_empty());
+        Some(Xdna { generation, accessible: can_open(&node), node: node.to_string_lossy().into_owned(), runtime })
+    })
+}
+
+/// `blur_root` is the install dir of the privacy blur (holds the `gpu-runtime` and `xdna-runtime` markers).
 pub fn detect_accelerators(roots: &Roots, blur_root: &Path) -> Accelerators {
     let compatible = read(roots.proc.join("device-tree/compatible")).replace('\0', " ");
     let platform = ["rk3588", "rk3576", "rk3568", "rk3566", "rk3562"].iter().find(|name| compatible.contains(&format!("rockchip,{name}")));
     let rockchip_npu = platform.filter(|_| roots.dev.join("rknpu").exists() || roots.sys.join("module/rknpu").exists()).map(|name| (*name).to_owned());
     let runtime = Some(read(blur_root.join("gpu-runtime"))).filter(|runtime| !runtime.is_empty());
-    Accelerators { corals: detect_corals(roots), gpu: Gpu { vendor: detect_gpu_vendor(roots), runtime }, rockchip_npu }
+    Accelerators { corals: detect_corals(roots), gpu: Gpu { vendor: detect_gpu_vendor(roots), runtime }, rockchip_npu, xdna: detect_xdna(roots, blur_root) }
 }
 
 #[cfg(test)]
@@ -321,6 +350,34 @@ mod tests {
         assert!(found.corals[0].node.ends_with("dev/bus/usb/001/003") && !found.corals[0].accessible);
         assert_eq!((found.rockchip_npu.as_deref(), found.gpu.runtime.as_deref(), found.gpu.vendor), (Some("rk3588"), Some("cuda"), None));
         assert_eq!(serde_json::to_value(&found.corals[2]).unwrap(), json!({"id": "pci:0", "type": "pci", "node": found.corals[2].node, "accessible": true}));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn amd_npus_are_told_apart_by_their_pci_id() {
+        let root = std::env::temp_dir().join(format!("streambot-xdna-{}", uuid::Uuid::new_v4()));
+        let roots = Roots { sys: root.join("sys"), dev: root.join("dev"), proc: root.join("proc") };
+        let blur = root.join("blur");
+        fs::create_dir_all(&blur).unwrap();
+        assert_eq!(detect_accelerators(&roots, &blur).xdna, None);
+        let add = |name: &str, vendor: &str, product: &str| {
+            let device = roots.sys.join("class/accel").join(name).join("device");
+            fs::create_dir_all(&device).unwrap();
+            fs::write(device.join("vendor"), format!("{vendor}\n")).unwrap();
+            fs::write(device.join("device"), format!("{product}\n")).unwrap();
+        };
+        // Another vendor's accelerator and an unknown AMD NPU are skipped.
+        add("accel0", "0x8086", "0x7d1d");
+        add("accel1", "0x1022", "0x17f1");
+        assert_eq!(detect_accelerators(&roots, &blur).xdna, None);
+        add("accel2", "0x1022", "0x1502");
+        let node = roots.dev.join("accel/accel2").to_string_lossy().into_owned();
+        assert_eq!(detect_accelerators(&roots, &blur).xdna, Some(Xdna { generation: 1, node: node.clone(), accessible: false, runtime: None }));
+        fs::create_dir_all(roots.dev.join("accel")).unwrap();
+        fs::write(&node, "").unwrap();
+        fs::write(blur.join("xdna-runtime"), "1.9.0\n").unwrap();
+        add("accel2", "0x1022", "0x17f0");
+        assert_eq!(detect_accelerators(&roots, &blur).xdna, Some(Xdna { generation: 2, node, accessible: true, runtime: Some("1.9.0".into()) }));
         let _ = fs::remove_dir_all(root);
     }
 
