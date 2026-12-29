@@ -21,8 +21,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-const FACE_THRESHOLD: f32 = 0.35;
+/// A face below `FACE_START` only continues one that is already tracked. In a picture without people YuNet finds 1.3
+/// "faces" from 0.35, 0.6 from 0.45 and 0.2 from 0.55; of the real faces it finds 98, 98 and 97 %.
+const FACE_THRESHOLD: f32 = 0.45;
+const FACE_START: f32 = 0.55;
 const PLATE_THRESHOLD: f32 = 0.30;
+/// The 8-bit model for XDNA1 gives real plates and false hits more confidence than the others.
+const XDNA1_PLATE_THRESHOLD: f32 = 0.50;
+/// European plates are wider than high, also with two lines. Seen at an angle they get narrower, 0.75 in the tests.
+const PLATE_MIN_ASPECT: f32 = 0.6;
 
 pub(super) fn wheel_capi(root: &Path) -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir(root.join("venv/lib"))
@@ -224,6 +231,7 @@ fn yunet(outputs: &[&[f32]], size: usize) -> Result<Vec<Detection>> {
             found.push(Detection {
                 bounds: Box2::new(cx - w, cy - h, cx + w, cy + h),
                 confidence: Some(score),
+                weak: score < FACE_START,
             });
         }
     }
@@ -275,6 +283,7 @@ fn yolo_plates(outputs: &[&[f32]], size: usize) -> Result<Vec<Detection>> {
             found.push(Detection {
                 bounds: Box2::new(left, top, right, bottom),
                 confidence: Some(score),
+                weak: false,
             });
         }
     }
@@ -412,6 +421,7 @@ impl Onnx {
                 .map(|row| Detection {
                     bounds: Box2::new(row[1] - x, row[2] - y, row[3] - x, row[4] - y),
                     confidence: Some(row[6]),
+                    weak: false,
                 })
                 .collect()
         } else {
@@ -419,6 +429,9 @@ impl Onnx {
             ensure!(outputs.len() >= 9, "missing YuNet output tensors");
             yunet(&values(9)?, self.size)?
         };
+        if plate && self.device == xdna::Generation::Xdna1.label() {
+            detections.retain(|found| found.confidence >= Some(XDNA1_PLATE_THRESHOLD));
+        }
         map_to_frame(&mut detections, tile, ratio);
         Ok(detections)
     }
@@ -637,6 +650,12 @@ fn cpu_seconds() -> f64 {
     seconds(usage.ru_utime) + seconds(usage.ru_stime)
 }
 
+/// At the left and right edge of the picture only a part of the plate can be visible.
+fn has_plate_shape(bounds: Box2, frame_width: f32) -> bool {
+    let cut = bounds.x1 <= 2.0 || bounds.x2 >= frame_width - 2.0;
+    cut || bounds.x2 - bounds.x1 >= PLATE_MIN_ASPECT * (bounds.y2 - bounds.y1)
+}
+
 fn map_to_frame(detections: &mut [Detection], tile: Rect, ratio: f32) {
     for detection in detections {
         let rect = &mut detection.bounds;
@@ -699,7 +718,9 @@ impl Detector for Onnx {
             box2.x2 = box2.x2.clamp(0.0, size.width as f32);
             box2.y1 = box2.y1.clamp(0.0, size.height as f32);
             box2.y2 = box2.y2.clamp(0.0, size.height as f32);
-            box2.x2 - box2.x1 >= 5.0 && box2.y2 - box2.y1 >= 3.0
+            box2.x2 - box2.x1 >= 5.0
+                && box2.y2 - box2.y1 >= 3.0
+                && has_plate_shape(*box2, size.width as f32)
         });
         Ok(nms(found, 0.45))
     }
@@ -838,6 +859,16 @@ mod tests {
         assert_eq!(files(Kind::Face, "xdna2"), ["face_yunet_xdna.onnx"]);
         assert_eq!(files(Kind::Plate, "xdna1"), ["plate_640_xdna_xint8.onnx"]);
         assert_eq!(files(Kind::Plate, "xdna2"), ["plate_640_xdna.onnx"]);
+    }
+
+    #[test]
+    fn narrow_boxes_are_no_plates_except_at_the_edge() {
+        let shape =
+            |x1: f32, x2: f32, height: f32| has_plate_shape(Box2::new(x1, 100.0, x2, 100.0 + height), 1280.0);
+        assert!(shape(400.0, 610.0, 45.0), "one line");
+        assert!(shape(400.0, 480.0, 100.0), "two lines, at an angle");
+        assert!(!shape(400.0, 460.0, 200.0));
+        assert!(shape(0.0, 20.0, 60.0) && shape(1260.0, 1280.0, 60.0));
     }
 
     #[test]

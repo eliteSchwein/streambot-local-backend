@@ -81,6 +81,12 @@ impl Box2 {
         intersection / (self.area() + other.area() - intersection)
     }
 
+    /// Whether the boxes share so much of the smaller one that they are the same face.
+    fn covers_same(self, other: Self) -> bool {
+        const SHARE_OF_SMALLER: f32 = 0.4;
+        self.intersection(other) > SHARE_OF_SMALLER * self.area().min(other.area())
+    }
+
     fn translated(self, x: f32, y: f32) -> Self {
         Self::new(self.x1 + x, self.y1 + y, self.x2 + x, self.y2 + y)
     }
@@ -118,6 +124,8 @@ impl Box2 {
 pub(super) struct Detection {
     pub bounds: Box2,
     pub confidence: Option<f32>,
+    /// Too uncertain for a new track, but enough to continue one.
+    pub weak: bool,
 }
 
 pub(super) fn nms(mut detections: Vec<Detection>, overlap: f32) -> Vec<Detection> {
@@ -142,19 +150,19 @@ pub(super) fn nms(mut detections: Vec<Detection>, overlap: f32) -> Vec<Detection
 /// Joins boxes of the same face from different tiles: a tile border cuts a face in two, and keeping only one of the
 /// boxes would leave the other half visible. The limit is below the overlap at which `Tracker` replaces a track.
 pub(super) fn merge(detections: Vec<Detection>) -> Vec<Detection> {
-    const SHARE_OF_SMALLER: f32 = 0.4;
     let mut result: Vec<Detection> = Vec::new();
     for mut detection in detections {
         if detection.bounds.area() <= 0.0 {
             continue;
         }
         // A joined box is larger and can reach further boxes.
-        while let Some(index) = result.iter().position(|other| {
-            let smaller = other.bounds.area().min(detection.bounds.area());
-            other.bounds.intersection(detection.bounds) > SHARE_OF_SMALLER * smaller
-        }) {
+        while let Some(index) = result
+            .iter()
+            .position(|other| other.bounds.covers_same(detection.bounds))
+        {
             let other = result.swap_remove(index);
             detection.bounds = detection.bounds.union(other.bounds);
+            detection.weak &= other.weak;
             detection.confidence = match (detection.confidence, other.confidence) {
                 (Some(a), Some(b)) => Some(a.max(b)),
                 (a, b) => a.or(b),
@@ -249,9 +257,19 @@ impl Tracker {
                 if points.len() < 4 {
                     points = points_in(&gray, detection.bounds.scaled(self.scale))?;
                 }
-                self.tracks.retain(|track| {
-                    track.kind != kind || track.detection.bounds.iou(detection.bounds) < 0.3
-                });
+                // A track that has not been found for a while can have drifted off its face: the current box replaces it
+                // earlier than one that was just found, which can be a second person.
+                let replaced = |track: &Track| {
+                    let old = track.detection.bounds;
+                    track.kind == kind
+                        && (old.iou(detection.bounds) >= 0.3
+                            || (now.duration_since(track.detected) >= FRESH
+                                && old.covers_same(detection.bounds)))
+                };
+                if detection.weak && !self.tracks.iter().any(replaced) {
+                    continue;
+                }
+                self.tracks.retain(|track| !replaced(track));
                 self.tracks.push(Track {
                     kind,
                     detection,
@@ -397,7 +415,57 @@ mod tests {
         Detection {
             bounds: Box2::new(x1, 100.0, x2, 300.0),
             confidence: Some(confidence),
+            weak: confidence < 0.55,
         }
+    }
+
+    /// The boxes after each frame, for one list of faces per frame.
+    fn track(tracker: &mut Tracker, frame: u64, faces: Vec<Detection>) -> Vec<Detection> {
+        let picture = Mat::new_rows_cols_with_default(
+            720,
+            1280,
+            opencv::core::CV_8UC3,
+            opencv::core::Scalar::all(40.0),
+        )
+        .unwrap();
+        let tracked = tracker
+            .update(&picture, frame, vec![(Kind::Face, frame, faces)])
+            .unwrap();
+        tracked.into_iter().map(|(_, found, _)| found).collect()
+    }
+
+    #[test]
+    fn an_uncertain_face_only_continues_a_known_one() {
+        let mut tracker = Tracker::new(Size::new(1280, 720));
+        assert!(track(&mut tracker, 1, vec![detection(100.0, 300.0, 0.47)]).is_empty());
+        assert_eq!(
+            track(&mut tracker, 2, vec![detection(100.0, 300.0, 0.9)]).len(),
+            1
+        );
+        let found = track(
+            &mut tracker,
+            3,
+            vec![detection(110.0, 310.0, 0.47), detection(700.0, 900.0, 0.47)],
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].confidence, Some(0.47));
+    }
+
+    #[test]
+    fn a_found_face_replaces_an_old_track_that_covers_it() {
+        let mut tracker = Tracker::new(Size::new(1280, 720));
+        // The same face, but with a box that has grown far too wide.
+        track(&mut tracker, 1, vec![detection(100.0, 1200.0, 0.9)]);
+        assert_eq!(
+            track(&mut tracker, 2, vec![detection(100.0, 300.0, 0.9)]).len(),
+            2
+        );
+        for track in &mut tracker.tracks {
+            track.detected = track.detected.checked_sub(FRESH).unwrap();
+        }
+        let found = track(&mut tracker, 3, vec![detection(100.0, 300.0, 0.9)]);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].bounds.x2 < 400.0);
     }
 
     #[test]

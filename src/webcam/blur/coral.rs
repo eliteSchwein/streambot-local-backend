@@ -271,7 +271,7 @@ impl Coral {
                 let bounds = Box2::new(x as f32 / scale, rect.y as f32 / scale,
                     (x + rect.width) as f32 / scale, (rect.y + rect.height) as f32 / scale);
                 if found.iter().all(|other| other.bounds.iou(bounds) <= 0.30) {
-                    found.push(Detection { bounds, confidence: None });
+                    found.push(Detection { bounds, confidence: None, weak: false });
                 }
             }
         }
@@ -337,6 +337,7 @@ impl Detector for Coral {
                 found.push(Detection {
                     bounds,
                     confidence: Some(score),
+                    weak: false,
                 });
             }
         }
