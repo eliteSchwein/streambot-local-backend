@@ -93,9 +93,11 @@ The webcam blur can detect faces and license plates on the NPU of AMD Ryzen AI p
 | NPU | Processors | Status |
 | --- | --- | --- |
 | XDNA2 | Strix, Strix Halo, Krackan | Supported by AMD on Ubuntu 24.04 only; `auto` uses it when there is no GPU runtime |
-| XDNA1 | Phoenix, Hawk Point (Ryzen 7040/8040) | Experimental, faces only: AMD does not support it on Linux. Only used when selected |
+| XDNA1 | Phoenix, Hawk Point (Ryzen 7040/8040) | Experimental, one filter at a time: AMD does not support it on Linux. Only used when selected |
 
-On a Ryzen 5 7640U (XDNA1, Arch) the whole face model runs on the NPU; license plates stay on the CPU, because their model loses too many plates in the format XDNA1 needs. XDNA2 has not been tested on real hardware. At every start the backend checks that the NPU does the work (log line `XDNA1 test run of ...`) and that it finds a drawn test face; otherwise the detection runs on the CPU.
+XDNA1 is slow, so it runs only one filter of all cameras: the first camera in the list comes first, faces before license plates. The other filters that are set to the NPU use the CPU, and the webcam card says so. To have the NPU detect plates, set the faces to another device.
+
+On a Ryzen 5 7640U (XDNA1, Arch) the whole face model runs on the NPU; the plate model for XDNA1 has not run on one yet. XDNA2 has not been tested on real hardware. At every start the backend checks that the NPU does the work (log line `XDNA1 test run of ...`) and that it finds a drawn test face or plate; otherwise the detection runs on the CPU.
 
 `bash scripts/test_xdna.sh` (after `cargo build`, with the runtime installed) runs the face model on the NPU, compares results and speed with the CPU and writes a report. It changes nothing in the installation.
 
@@ -163,6 +165,18 @@ Macros send with the channel `bot2bot`. `to` is `all`, a bot (id or name) or a l
 - A message-only alert is shown for 1 to 300 seconds. Shield Mode stops events of other bots, but not their macros and alerts.
 - 60 messages per 10 seconds and bot are allowed, 32 KiB each. Messages to a bot that is offline or still starting are lost.
 - APIs: `bot2bot_get`, `bot2bot_peer_save` (`id` and the settings above), `bot2bot_peer_remove` (`id`), `bot2bot_send` (`kind` and the `data` of the macro task), `bot2bot_lan_code`, `bot2bot_lan_join` (`code`), `bot2bot_lan_unpair` (`id`). None of them is available through the cloud. The rules are stored in `integrations.json`.
+
+Events about the bots themselves, without any setup in the rules:
+
+| Event | When | Variables |
+|---|---|---|
+| `event_bot2bot_connected` | Another bot is connected, over the local network or the cloud | `bot`, `botId`, `connected` |
+| `event_bot2bot_disconnected` | It has not been reachable on either way for 12 seconds | the same and `reason` |
+| `event_bot2bot_bitrate_unstable` | The stream of an OBS of this bot (`remote: false`) or of another connected bot (`remote: true`) is unstable | `bot`, `botId`, `remote`, `connectionName`, `bitrateKbps`, `usualBitrateKbps`, `droppedFramesPercent`, `reconnecting` |
+
+- Every bot watches the others itself, so both sides run their event when the connection between them is lost. A bot that loses its own cloud connection reports the bots it only reaches through the cloud as disconnected. Unpairing is not a lost connection.
+- A stream is unstable when in 3 of 10 checks (every 2 seconds) OBS dropped 2 % of the frames, was reconnecting, or sent less than 60 % of the usual bitrate while the connection was congested. It is reported again after a minute without trouble. Only streams of a connected OBS are measured, not the webcam streams of the bot or a YoloBox.
+- A bot with an older version refuses the report about the bitrate; its log says so.
 
 ## Interaction log
 
