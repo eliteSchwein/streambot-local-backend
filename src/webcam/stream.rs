@@ -583,7 +583,9 @@ fn schedule_restart(stream: &mut Stream, id: &str, description: &str) {
     // The camera must work without the cloud: when the cloud relay cannot be reached the stream goes on locally,
     // until the cloud reconnects or sends new credentials.
     if stream.cloud_output && stream.restart_attempt >= CLOUD_FAILURES_BEFORE_LOCAL_ONLY && stream.cloud_error.is_empty() {
-        stream.cloud_error = "the cloud stream could not be published, streaming locally only".into();
+        // Only AV1 goes over RTSP, so its port can be closed while the other codecs work.
+        let hint = if stream.encoder.starts_with(Codec::Av1.label()) { " (AV1 needs the RTSP port of the cloud server, H.264 and H.265 do not)" } else { "" };
+        stream.cloud_error = format!("the cloud stream could not be published, streaming locally only{hint}");
         log::warn(&format!("webcam {id}: {}", stream.cloud_error));
     }
     let reason = if stream.hint.is_empty() { description.to_owned() } else { std::mem::take(&mut stream.hint) };
@@ -816,6 +818,10 @@ mod tests {
         assert!(stream.cloud_error.is_empty(), "one failure can be anything");
         schedule_restart(&mut stream, "a", "stream stopped (code 1)");
         assert_eq!(stream.cloud_error, "the cloud stream could not be published, streaming locally only");
+        stream.cloud_error.clear();
+        stream.encoder = "AV1 · VA-API".into();
+        schedule_restart(&mut stream, "a", "stream stopped");
+        assert!(stream.cloud_error.contains("AV1 needs the RTSP port"));
         // Local-only streams never blame the cloud.
         let mut local = Stream::default();
         for _ in 0..4 { schedule_restart(&mut local, "b", "stream stopped (code 1)"); }

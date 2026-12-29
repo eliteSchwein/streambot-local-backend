@@ -14,7 +14,7 @@ impl Codec {
     pub const ALL: [Codec; 3] = [Codec::H264, Codec::H265, Codec::Av1];
     pub fn parse(value: &str) -> Option<Self> { match value { "h264" => Some(Self::H264), "h265" => Some(Self::H265), "av1" => Some(Self::Av1), _ => None } }
     pub fn name(self) -> &'static str { match self { Self::H264 => "h264", Self::H265 => "h265", Self::Av1 => "av1" } }
-    fn label(self) -> &'static str { match self { Self::H264 => "H.264", Self::H265 => "H.265", Self::Av1 => "AV1" } }
+    pub fn label(self) -> &'static str { match self { Self::H264 => "H.264", Self::H265 => "H.265", Self::Av1 => "AV1" } }
 }
 
 /// The encoder family; together with the codec it selects the ffmpeg encoder.

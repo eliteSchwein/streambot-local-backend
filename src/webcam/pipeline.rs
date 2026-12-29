@@ -71,6 +71,10 @@ pub fn tee_escape(url: &str) -> String {
     url.chars().fold(String::new(), |mut out, c| { if matches!(c, '\\' | '\'' | '|') { out.push('\\'); } out.push(c); out })
 }
 
+/// Microseconds. Without a limit ffmpeg waits minutes for a server that does not answer, and nothing is streamed until
+/// then, not even locally.
+const RTSP_TIMEOUT: u32 = 10_000_000;
+
 /// The outputs of one pipeline: the cloud relay and/or the local MediaMTX.
 pub fn build_outputs(encoder: &Encoder, publish_url: &str, publish_rtsp_url: &str, local_rtsp_url: &str) -> Vec<String> {
     let av1 = encoder.codec == Codec::Av1;
@@ -81,7 +85,7 @@ pub fn build_outputs(encoder: &Encoder, publish_url: &str, publish_rtsp_url: &st
     if !cloud.is_empty() {
         // MPEG-TS over SRT; headers are repeated so late readers can start. A failing cloud output ends the
         // process (restart = reconnect).
-        slaves.push(format!("[{}]{}", if av1 { rtsp.clone() } else { "f=mpegts:mpegts_flags=+resend_headers".to_owned() }, tee_escape(cloud)));
+        slaves.push(format!("[{}]{}", if av1 { format!("{rtsp}:timeout={RTSP_TIMEOUT}") } else { "f=mpegts:mpegts_flags=+resend_headers".to_owned() }, tee_escape(cloud)));
     }
     // A local MediaMTX that is not running must not take the cloud stream down.
     if !local_rtsp_url.is_empty() { slaves.push(format!("[{rtsp}:onfail=ignore]{}", tee_escape(local_rtsp_url))); }
@@ -226,7 +230,7 @@ mod tests {
         let tail = build_direct_command(&av1).unwrap();
         let tee = tail.iter().position(|arg| arg == "tee").unwrap();
         assert_eq!(&tail[tee - 3..tee], ["-strict", "experimental", "-f"]);
-        assert_eq!(tail[tee + 1], "[f=rtsp:rtsp_transport=tcp:strict=experimental]rtsp://u:p@cloud:8554/x|[f=rtsp:rtsp_transport=tcp:strict=experimental:onfail=ignore]rtsp://127.0.0.1:8554/streambot/webcam-a");
+        assert_eq!(tail[tee + 1], "[f=rtsp:rtsp_transport=tcp:strict=experimental:timeout=10000000]rtsp://u:p@cloud:8554/x|[f=rtsp:rtsp_transport=tcp:strict=experimental:onfail=ignore]rtsp://127.0.0.1:8554/streambot/webcam-a");
     }
 
     #[test]
