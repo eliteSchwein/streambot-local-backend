@@ -162,21 +162,27 @@ fn reported_npu_nodes(report: &Value) -> Option<u64> {
 /// How long two models run at the same time in a test.
 const TOGETHER: Duration = Duration::from_secs(10);
 
-/// The preset in AMD's `vaip_config.json` that compiles for XDNA1.
-const XDNA1_TARGET: &str = "RyzenAI_vision_config_2";
+/// The preset in AMD's `vaip_config.json`. These two compile for XDNA1, the documented X1 leaves everything to the CPU
+/// there. On a Ryzen 5 7640U faces take 34 ms with the first one and 46 ms with the other, plates 52 ms and 35 ms.
+fn target(generation: Generation, kind: Kind) -> &'static str {
+    match (generation, kind) {
+        (Generation::Xdna1, Kind::Face) => "RyzenAI_vision_config_2",
+        (Generation::Xdna1, Kind::Plate) => "X1-Benchmark",
+        (Generation::Xdna2, _) => "X2",
+    }
+}
 
 /// The options of the generation; the caller adds the cache.
-fn provider(root: &Path, generation: Generation) -> Result<ep::Vitis> {
+fn provider(root: &Path, generation: Generation, kind: Kind) -> Result<ep::Vitis> {
     let provider = ep::Vitis::default();
     if generation == Generation::Xdna2 {
         return Ok(provider);
     }
     let xclbin = root.join("xdna/phoenix-4x4.xclbin");
     ensure!(xclbin.is_file(), "{} is missing", xclbin.display());
-    // Not the documented target X1: it leaves everything to the CPU on XDNA1. The other options switch off what only
-    // XDNA2 can do.
+    // The options after the target switch off what only XDNA2 can do.
     Ok([
-        ("target", XDNA1_TARGET),
+        ("target", target(generation, kind)),
         ("enable_txn_elf", "0"),
         ("is_preemptible", "0"),
         ("dd_use_elf_flow", "0"),
@@ -245,6 +251,7 @@ pub(super) fn session(
     model: &Model,
     root: &Path,
     generation: Generation,
+    kind: Kind,
 ) -> Result<Session> {
     let path = crate::update::bundled("meta/webcam", model.file)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -255,17 +262,13 @@ pub(super) fn session(
         .take(8)
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let target = match generation {
-        Generation::Xdna1 => XDNA1_TARGET,
-        Generation::Xdna2 => "X2",
-    };
-    let key = format!("{}-{hash}-{target}", model.file);
+    let key = format!("{}-{hash}-{}", model.file, target(generation, kind));
     std::fs::create_dir_all(&cache)?;
     // The first start compiles the model into the cache: one worker at a time, the others reuse the result.
     let lock = std::fs::File::create(cache.join(".lock"))?;
     lock.lock()?;
 
-    let provider = provider(root, generation)?;
+    let provider = provider(root, generation, kind)?;
     let (session, placement, reported) = compile(environment, &path, provider, &cache, &key)?;
     eprintln!(
         "blur worker: {} test run of {}: {} of {} convolutions on the CPU, AMD reports {} NPU nodes [{}]",
@@ -288,14 +291,20 @@ pub(super) fn session(
 
 /// One attempt of `scripts/test_xdna.sh`: `xdna1|xdna2 <model> <empty cache folder> [provider option=value ...]`.
 /// Prints everything the runtime logs, the placement (`RESULT`) and the comparison with the
-/// CPU (`CHECK`). With `with=<second model>` (and `with_target=<its preset>`) both detect at the same time instead, on
+/// CPU (`CHECK`). With `with=<second model>` both detect at the same time instead, on
 /// the NPU, then with the first one on the CPU.
 pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
     let [generation, model, cache, options @ ..] = args else {
         anyhow::bail!("usage: xdna1|xdna2 <model> <cache folder> [option=value ...]");
     };
     let generation = Generation::parse(generation).context("unknown NPU generation")?;
-    let (mut first, mut second) = (provider(root, generation)?, provider(root, generation)?);
+    let kind = |model: &str| {
+        let is_plate = Path::new(model)
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("plate"));
+        if is_plate { Kind::Plate } else { Kind::Face }
+    };
+    let mut first = provider(root, generation, kind(model))?;
     let mut second_model = None;
     for option in options {
         let (name, value) = option
@@ -303,7 +312,6 @@ pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
             .with_context(|| format!("{option} is not option=value"))?;
         match name {
             "with" => second_model = Some(value),
-            "with_target" => second = second.with_arbitrary_config("target", value),
             _ => first = first.with_arbitrary_config(name, value),
         }
     }
@@ -332,18 +340,13 @@ pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
         );
         Ok(session)
     };
-    let kind = |model: &str| {
-        let is_plate = Path::new(model)
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with("plate"));
-        if is_plate { Kind::Plate } else { Kind::Face }
-    };
     let session = load(model, first, "model")?;
     let cpu = detectors::session_builder(&environment)?.commit_from_file(model)?;
     let Some(second_model) = second_model else {
         println!("CHECK {}", detectors::compare(kind(model), session, cpu)?);
         return Ok(());
     };
+    let second = provider(root, generation, kind(second_model))?;
     let second_session = load(second_model, second.clone(), "second")?;
     let together = |first, first_name, second| {
         let filters = vec![

@@ -111,14 +111,14 @@ a16w8=face_yunet_xdna.onnx
 plate_xint8=plate_640_xdna_xint8.onnx
 plate_a16w8=plate_640_xdna.onnx
 if [[ "${generation}" == xdna1 ]]; then
-  # AMD's documented X1 mode leaves everything to the CPU on XDNA1; these two older ones compile for the NPU.
+  # AMD's documented X1 mode leaves everything to the CPU on XDNA1. Two older ones compile for the NPU: the backend uses
+  # the faster one for each model, the attempts `other` use the other one.
   attempt backend xdna1 "${xint8}"
-  attempt old-qdq xdna1 "${xint8}" -- target=X1-Benchmark
+  attempt other xdna1 "${xint8}" -- target=X1-Benchmark
   attempt plates xdna1 "${plate_xint8}"
-  attempt plates-old-qdq xdna1 "${plate_xint8}" -- target=X1-Benchmark
-  # Both filters at the same time, which the backend does not allow on XDNA1 yet.
+  attempt plates-other xdna1 "${plate_xint8}" -- target=RyzenAI_vision_config_2
+  # Both filters at the same time.
   attempt both xdna1 "${xint8}" -- "with=${MODELS}/${plate_xint8}"
-  attempt both-old-qdq xdna1 "${xint8}" -- "with=${MODELS}/${plate_xint8}" with_target=X1-Benchmark
 else
   attempt backend xdna2 "${a16w8}"
   attempt x1 xdna2 "${xint8}" -- target=X1

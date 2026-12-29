@@ -139,8 +139,7 @@ pub fn normalize_camera(input: &Value, current: &Camera) -> Camera {
 /// cameras pinned to a specific Coral get it first, then cameras asking for any Coral, then `auto`
 /// cameras (free Coral, else GPU, else Rockchip NPU, else XDNA2, else CPU). Only cameras that blur faces take one.
 /// Plates: GPU, AMD NPU or CPU (`auto` = GPU when a GPU runtime is installed, else XDNA2, else CPU).
-/// XDNA1 is experimental and never chosen by `auto`. It is slow, so it runs one filter of all cameras: the first in
-/// the order of the cameras, faces before plates. The others get `XDNA1_BUSY`, which is the CPU with a warning. AMD's ONNX Runtime has no GPU support and a worker loads only
+/// XDNA1 is experimental and never chosen by `auto`. AMD's ONNX Runtime has no GPU support and a worker loads only
 /// one runtime, so `auto` stays off the GPU when the other filter of the camera is set to the AMD NPU.
 pub fn assign_accelerators(cameras: &[Camera], accelerators: &Accelerators) -> HashMap<String, Effective> {
     let corals: Vec<&str> = accelerators.corals.iter().map(|coral| coral.id.as_str()).collect();
@@ -171,7 +170,6 @@ pub fn assign_accelerators(cameras: &[Camera], accelerators: &Accelerators) -> H
         }
     }
 
-    let mut xdna1_taken = false;
     cameras.iter().map(|camera| {
         // Explicit gpu/rknn/xdna/cpu, or a Coral request that could not be met.
         let setting = camera.face_accelerator.as_str();
@@ -189,11 +187,7 @@ pub fn assign_accelerators(cameras: &[Camera], accelerators: &Accelerators) -> H
             "auto" => without_gpu,
             _ => "cpu",
         };
-        let mut effective = Effective { face: face_accelerator, plate };
-        let detects = |filter: bool| camera.enabled && (filter || camera.show_detections);
-        if effective.face == "xdna1" && detects(camera.blur_faces) && std::mem::replace(&mut xdna1_taken, true) { effective.face = blur::XDNA1_BUSY.into(); }
-        if effective.plate == "xdna1" && detects(camera.blur_plates) && std::mem::replace(&mut xdna1_taken, true) { effective.plate = blur::XDNA1_BUSY; }
-        (camera.id.clone(), effective)
+        (camera.id.clone(), Effective { face: face_accelerator, plate })
     }).collect()
 }
 
@@ -682,24 +676,13 @@ mod tests {
     }
 
     #[test]
-    fn xdna1_runs_one_filter_of_all_cameras() {
+    fn an_npu_takes_every_filter_that_is_set_to_it() {
         let npu = |generation| Accelerators { xdna: Some(Xdna { generation, node: String::new(), accessible: true, runtime: Some("1.9.0".into()), error: None }), ..Accelerators::default() };
-        let on_npu = |id: &str, faces: bool, plates: bool| Camera { blur_faces: faces, blur_plates: plates, face_accelerator: "xdna".into(), plate_accelerator: "xdna".into(), ..camera(id) };
-        let assigned = |cameras: &[Camera], generation| {
-            let result = assign_accelerators(cameras, &npu(generation));
-            cameras.iter().map(|camera| (result[&camera.id].face.clone(), result[&camera.id].plate)).collect::<Vec<_>>()
-        };
-        let is = |face: &str, plate: &'static str| (face.to_owned(), plate);
-        const BUSY: &str = blur::XDNA1_BUSY;
-        assert_eq!(assigned(&[on_npu("a", true, true)], 1), [is("xdna1", BUSY)]);
-        assert_eq!(assigned(&[on_npu("a", true, false), on_npu("b", true, true)], 1), [is("xdna1", "xdna1"), is(BUSY, BUSY)]);
-        // A filter that is off does not take the NPU, and neither does a camera that is off.
-        assert_eq!(assigned(&[on_npu("a", false, true)], 1), [is("xdna1", "xdna1")]);
-        let off = Camera { enabled: false, ..on_npu("a", true, true) };
-        assert_eq!(assigned(&[off, on_npu("b", false, true), on_npu("c", true, false)], 1)[1..], [is("xdna1", "xdna1"), is(BUSY, "xdna1")]);
-        let marked = Camera { show_detections: true, ..on_npu("a", false, false) };
-        assert_eq!(assigned(&[marked], 1), [is("xdna1", BUSY)]);
-        assert_eq!(assigned(&[on_npu("a", true, true), on_npu("b", true, true)], 2), [is("xdna2", "xdna2"), is("xdna2", "xdna2")]);
+        let on_npu = |id: &str| Camera { blur_plates: true, face_accelerator: "xdna".into(), plate_accelerator: "xdna".into(), ..camera(id) };
+        for (generation, name) in [(1, "xdna1"), (2, "xdna2")] {
+            let result = assign_accelerators(&[on_npu("a"), on_npu("b")], &npu(generation));
+            for id in ["a", "b"] { assert_eq!((result[id].face.as_str(), result[id].plate), (name, name), "{id}"); }
+        }
     }
 
     #[test]

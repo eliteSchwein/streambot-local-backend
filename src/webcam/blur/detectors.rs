@@ -308,7 +308,7 @@ impl Onnx {
     fn xdna(model: &xdna::Model, root: &Path, kind: Kind, accelerator: &str) -> Result<Self> {
         let generation = xdna::Generation::parse(accelerator)
             .context("no supported NPU found or its runtime is not installed")?;
-        let session = xdna::session(&init_ort(root)?, model, root, generation)?;
+        let session = xdna::session(&init_ort(root)?, model, root, generation, kind)?;
         let mut detector = Self::from_session(session, kind, "xdna", generation.label())?;
         // An NPU that computes nonsense would leave faces and plates visible without any error.
         let confidence = detector.find_drawing()?;
@@ -758,16 +758,11 @@ pub(super) fn load(
 ) -> Result<(Box<dyn Detector>, Vec<String>)> {
     let root = models.parent().unwrap_or(models);
     let mut warnings = Vec::new();
-    let filter = match kind {
-        Kind::Face => "faces",
-        Kind::Plate => "plates",
-    };
-    if accelerator == super::XDNA1_BUSY {
-        warnings.push(format!(
-            "xdna: XDNA1 runs only one filter at a time; {filter} are detected on the CPU"
-        ));
-    }
     if xdna::is_requested(accelerator) {
+        let filter = match kind {
+            Kind::Face => "faces",
+            Kind::Plate => "plates",
+        };
         let models_to_try = xdna_models(kind, accelerator);
         let mut reasons = Vec::new();
         for model in models_to_try {
