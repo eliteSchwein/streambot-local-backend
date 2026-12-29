@@ -87,6 +87,17 @@ impl Box2 {
         self.intersection(other) > SHARE_OF_SMALLER * self.area().min(other.area())
     }
 
+    /// Whether a face can have moved from one box to the other between two detections. Two heads next to each other are
+    /// further apart than their boxes are wide.
+    fn is_near(self, other: Self) -> bool {
+        let (width, height) = (
+            (self.x2 - self.x1).max(other.x2 - other.x1),
+            (self.y2 - self.y1).max(other.y2 - other.y1),
+        );
+        ((self.x1 + self.x2) - (other.x1 + other.x2)).abs() < 2.0 * width
+            && ((self.y1 + self.y2) - (other.y1 + other.y2)).abs() < 2.0 * height
+    }
+
     fn translated(self, x: f32, y: f32) -> Self {
         Self::new(self.x1 + x, self.y1 + y, self.x2 + x, self.y2 + y)
     }
@@ -147,33 +158,45 @@ pub(super) fn nms(mut detections: Vec<Detection>, overlap: f32) -> Vec<Detection
     result
 }
 
-/// Joins boxes of the same face from different tiles: a tile border cuts a face in two, and keeping only one of the
-/// boxes would leave the other half visible. The limit is below the overlap at which `Tracker` replaces a track.
-pub(super) fn merge(detections: Vec<Detection>) -> Vec<Detection> {
-    let mut result: Vec<Detection> = Vec::new();
-    for mut detection in detections {
-        if detection.bounds.area() <= 0.0 {
+/// One box per face from the boxes of all tiles, each with whether its tile cuts it off. A tile border cuts a face in
+/// two, and keeping only one of the boxes would leave the other half visible, so those are joined. Otherwise the more
+/// certain box stays as it is: another one can be far too large, and so can one that is much larger than the half.
+pub(super) fn merge(detections: Vec<(Detection, bool)>) -> Vec<Detection> {
+    const LARGEST_HALF: f32 = 2.5;
+    let mut result: Vec<(Detection, bool)> = Vec::new();
+    for (mut face, mut cut) in detections {
+        if face.bounds.area() <= 0.0 {
             continue;
         }
         // A joined box is larger and can reach further boxes.
         while let Some(index) = result
             .iter()
-            .position(|other| other.bounds.covers_same(detection.bounds))
+            .position(|(other, _)| other.bounds.covers_same(face.bounds))
         {
-            let other = result.swap_remove(index);
-            detection.bounds = detection.bounds.union(other.bounds);
-            detection.weak &= other.weak;
-            detection.confidence = match (detection.confidence, other.confidence) {
-                (Some(a), Some(b)) => Some(a.max(b)),
-                (a, b) => a.or(b),
-            };
+            let (other, other_cut) = result.swap_remove(index);
+            let (area, other_area) = (face.bounds.area(), other.bounds.area());
+            let joined =
+                (cut || other_cut) && area.max(other_area) <= LARGEST_HALF * area.min(other_area);
+            let bounds = face.bounds.union(other.bounds);
+            if other.confidence > face.confidence {
+                (face, cut) = (other, other_cut);
+            }
+            if joined {
+                face.bounds = bounds;
+                cut = true;
+            }
         }
-        result.push(detection);
+        result.push((face, cut));
     }
-    result
+    result.into_iter().map(|(face, _)| face).collect()
 }
 
 struct Track {
+    id: u64,
+    /// The tracks that were found in the same picture as this one: other people, not an old box of the same face.
+    others: Vec<u64>,
+    /// How often it was found.
+    hits: u32,
     kind: Kind,
     detection: Detection,
     points: Vector<Point2f>,
@@ -187,9 +210,12 @@ pub(super) struct Tracker {
     size: Size,
     history: VecDeque<(u64, Mat)>,
     tracks: Vec<Track>,
+    next_id: u64,
 }
 
 const FRESH: Duration = Duration::from_millis(750);
+const CONFIRMED_HITS: u32 = 3;
+const UNCONFIRMED_HOLD: Duration = Duration::from_secs(1);
 const FLOW_GRACE: Duration = Duration::from_millis(1500);
 const MAX_FACE_TRACK: Duration = Duration::from_secs(20);
 
@@ -204,6 +230,7 @@ impl Tracker {
             ),
             history: VecDeque::new(),
             tracks: Vec::new(),
+            next_id: 0,
         }
     }
 
@@ -243,6 +270,7 @@ impl Tracker {
                 .iter()
                 .find(|(id, _)| *id == source_id)
                 .map(|(_, frame)| frame);
+            let mut found: Vec<Track> = Vec::new();
             for mut detection in detections {
                 let mut velocity = Point2f::default();
                 let mut points = Vector::new();
@@ -257,20 +285,34 @@ impl Tracker {
                 if points.len() < 4 {
                     points = points_in(&gray, detection.bounds.scaled(self.scale))?;
                 }
-                // A track that has not been found for a while can have drifted off its face: the current box replaces it
-                // earlier than one that was just found, which can be a second person.
-                let replaced = |track: &Track| {
-                    let old = track.detection.bounds;
-                    track.kind == kind
-                        && (old.iou(detection.bounds) >= 0.3
-                            || (now.duration_since(track.detected) >= FRESH
-                                && old.covers_same(detection.bounds)))
+                // The known face it continues: the one it overlaps most, or else one it can have moved from.
+                let known = self
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, track)| {
+                        track.kind == kind && track.detection.bounds.is_near(detection.bounds)
+                    })
+                    .max_by(|(_, a), (_, b)| {
+                        let overlap = |track: &Track| track.detection.bounds.iou(detection.bounds);
+                        overlap(a).total_cmp(&overlap(b))
+                    })
+                    .map(|(index, _)| index);
+                let (track_id, others, hits) = match known {
+                    Some(index) => {
+                        let track = self.tracks.swap_remove(index);
+                        (track.id, track.others, track.hits + 1)
+                    }
+                    None if detection.weak => continue,
+                    None => {
+                        self.next_id += 1;
+                        (self.next_id, Vec::new(), 1)
+                    }
                 };
-                if detection.weak && !self.tracks.iter().any(replaced) {
-                    continue;
-                }
-                self.tracks.retain(|track| !replaced(track));
-                self.tracks.push(Track {
+                found.push(Track {
+                    id: track_id,
+                    others,
+                    hits,
                     kind,
                     detection,
                     points,
@@ -279,10 +321,31 @@ impl Tracker {
                     velocity,
                 });
             }
+            // What is left near a found face is an old box of it, unless both were seen in one picture before.
+            self.tracks.retain(|track| {
+                track.kind != kind
+                    || !found.iter().any(|face| {
+                        !face.others.contains(&track.id)
+                            && track.detection.bounds.is_near(face.detection.bounds)
+                    })
+            });
+            let ids: Vec<u64> = found.iter().map(|track| track.id).collect();
+            for track in &mut found {
+                for &other in ids.iter().filter(|&&other| other != track.id) {
+                    if !track.others.contains(&other) {
+                        track.others.push(other);
+                    }
+                }
+            }
+            self.tracks.append(&mut found);
         }
 
         self.tracks.retain(|track| {
             let age = now.duration_since(track.detected);
+            // A real face or plate is found again and again, a false hit often only once.
+            if track.hits < CONFIRMED_HITS {
+                return age < UNCONFIRMED_HOLD;
+            }
             age < track.kind.hold()
                 || (track.kind == Kind::Face
                     && age < MAX_FACE_TRACK
@@ -415,7 +478,7 @@ mod tests {
         Detection {
             bounds: Box2::new(x1, 100.0, x2, 300.0),
             confidence: Some(confidence),
-            weak: confidence < 0.55,
+            weak: confidence < 0.6,
         }
     }
 
@@ -452,29 +515,50 @@ mod tests {
     }
 
     #[test]
-    fn a_found_face_replaces_an_old_track_that_covers_it() {
+    fn a_moving_face_leaves_no_old_boxes() {
         let mut tracker = Tracker::new(Size::new(1280, 720));
-        // The same face, but with a box that has grown far too wide.
-        track(&mut tracker, 1, vec![detection(100.0, 1200.0, 0.9)]);
-        assert_eq!(
-            track(&mut tracker, 2, vec![detection(100.0, 300.0, 0.9)]).len(),
-            2
-        );
-        for track in &mut tracker.tracks {
-            track.detected = track.detected.checked_sub(FRESH).unwrap();
+        for step in 0..6 {
+            let x = 100.0 + 150.0 * step as f32;
+            let found = track(&mut tracker, step + 1, vec![detection(x, x + 200.0, 0.9)]);
+            assert_eq!(found.len(), 1, "after step {step}");
+            assert_eq!(found[0].bounds.x1, x);
         }
-        let found = track(&mut tracker, 3, vec![detection(100.0, 300.0, 0.9)]);
-        assert_eq!(found.len(), 1);
-        assert!(found[0].bounds.x2 < 400.0);
+    }
+
+    #[test]
+    fn only_a_face_found_several_times_is_kept_for_long() {
+        for (hits, kept) in [(1, 0), (2, 0), (3, 1)] {
+            let mut tracker = Tracker::new(Size::new(1280, 720));
+            for id in 1..=hits {
+                track(&mut tracker, id, vec![detection(100.0, 300.0, 0.9)]);
+            }
+            for track in &mut tracker.tracks {
+                track.detected = track.detected.checked_sub(Duration::from_secs(2)).unwrap();
+            }
+            assert_eq!(
+                track(&mut tracker, hits + 1, vec![]).len(),
+                kept,
+                "{hits} hits"
+            );
+        }
+    }
+
+    #[test]
+    fn a_second_person_stays_blurred_when_only_one_is_found() {
+        let mut tracker = Tracker::new(Size::new(1280, 720));
+        let (one, two) = (detection(100.0, 300.0, 0.9), detection(260.0, 460.0, 0.9));
+        assert_eq!(track(&mut tracker, 1, vec![one, two]).len(), 2);
+        assert_eq!(track(&mut tracker, 2, vec![one]).len(), 2);
+        assert_eq!(track(&mut tracker, 3, vec![two]).len(), 2);
     }
 
     #[test]
     fn the_halves_of_a_face_become_one_box() {
         // Cut by both tile borders of a 1280x720 picture (560 and 720), and a second person.
         let found = merge(vec![
-            detection(490.0, 720.0, 0.9),
-            detection(900.0, 1000.0, 0.7),
-            detection(560.0, 790.0, 0.6),
+            (detection(490.0, 720.0, 0.9), true),
+            (detection(900.0, 1000.0, 0.7), false),
+            (detection(560.0, 790.0, 0.6), true),
         ]);
         assert_eq!(found.len(), 2);
         let face = found
@@ -488,20 +572,32 @@ mod tests {
     #[test]
     fn a_joined_box_reaches_further_boxes() {
         let found = merge(vec![
-            detection(0.0, 100.0, 0.5),
-            detection(100.0, 200.0, 0.5),
-            detection(40.0, 160.0, 0.5),
+            (detection(0.0, 100.0, 0.5), true),
+            (detection(100.0, 200.0, 0.5), true),
+            (detection(40.0, 160.0, 0.5), true),
         ]);
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].bounds.x1, found[0].bounds.x2), (0.0, 200.0));
     }
 
     #[test]
+    fn a_wrong_large_box_does_not_enlarge_a_face() {
+        let (face, large) = (detection(300.0, 500.0, 0.9), detection(200.0, 1200.0, 0.5));
+        for cut in [false, true] {
+            for order in [[face, large], [large, face]] {
+                let found = merge(order.map(|found| (found, cut)).to_vec());
+                assert_eq!(found.len(), 1);
+                assert_eq!((found[0].bounds.x1, found[0].bounds.x2), (300.0, 500.0));
+            }
+        }
+    }
+
+    #[test]
     fn neighbours_and_empty_boxes_are_not_joined() {
         let found = merge(vec![
-            detection(0.0, 100.0, 0.5),
-            detection(80.0, 180.0, 0.5),
-            detection(50.0, 50.0, 0.9),
+            (detection(0.0, 100.0, 0.5), true),
+            (detection(80.0, 180.0, 0.5), true),
+            (detection(50.0, 50.0, 0.9), true),
         ]);
         assert_eq!(found.len(), 2);
     }

@@ -288,8 +288,10 @@ impl Detector for Coral {
         &self.device
     }
     fn detect(&mut self, frame: &Mat) -> Result<Vec<Detection>> {
+        let size = frame.size()?;
         let mut found: Vec<Detection> = Vec::new();
-        for tile in detectors::tiles(frame.size()?) {
+        let mut cut = Vec::new();
+        for tile in detectors::tiles(size) {
             let crop = Mat::roi(frame, tile)?;
             let mut resized = Mat::default();
             let mut rgb = Mat::default();
@@ -334,6 +336,7 @@ impl Detector for Coral {
                     x(coordinates[3]),
                     y(coordinates[2]),
                 );
+                cut.push(detectors::is_cut(bounds, tile, size));
                 found.push(Detection {
                     bounds,
                     confidence: Some(score),
@@ -342,7 +345,9 @@ impl Detector for Coral {
             }
         }
         opencv::opencv_branch_4! { self.add_profiles(frame, &mut found)?; }
-        Ok(merge(found))
+        // The profiles come from the whole picture.
+        cut.resize(found.len(), false);
+        Ok(merge(found.into_iter().zip(cut).collect()))
     }
 }
 

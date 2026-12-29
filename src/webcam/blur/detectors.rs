@@ -22,9 +22,9 @@ use std::{
 };
 
 /// A face below `FACE_START` only continues one that is already tracked. In a picture without people YuNet finds 1.3
-/// "faces" from 0.35, 0.6 from 0.45 and 0.2 from 0.55; of the real faces it finds 98, 98 and 97 %.
+/// "faces" from 0.35, 0.6 from 0.45 and 0.1 from 0.60; of the real faces it finds 98, 98 and 97 %.
 const FACE_THRESHOLD: f32 = 0.45;
-const FACE_START: f32 = 0.55;
+const FACE_START: f32 = 0.60;
 const PLATE_THRESHOLD: f32 = 0.30;
 /// The 8-bit model for XDNA1 gives real plates and false hits more confidence than the others.
 const XDNA1_PLATE_THRESHOLD: f32 = 0.50;
@@ -390,6 +390,29 @@ impl Onnx {
             .collect()
     }
 
+    fn detect_faces(
+        &mut self,
+        frame: &Mat,
+        size: Size,
+        tiles: Vec<Rect>,
+    ) -> Result<Vec<Detection>> {
+        let mut found = Vec::new();
+        // The models of the NPU are less exact at a tile border, and the NPU has the time to look at the whole picture.
+        if self.name == "xdna" && tiles.len() > 1 {
+            let whole = self.tile(frame, Rect::new(0, 0, size.width, size.height))?;
+            found.extend(whole.into_iter().map(|face| (face, false)));
+        }
+        for tile in tiles {
+            let faces = self.tile(frame, tile)?;
+            found.extend(
+                faces
+                    .into_iter()
+                    .map(|face| (face, is_cut(face.bounds, tile, size))),
+            );
+        }
+        Ok(merge(found))
+    }
+
     fn tile(&mut self, frame: &Mat, tile: Rect) -> Result<Vec<Detection>> {
         let plate = self.kind == Kind::Plate;
         let (canvas, ratio, x, y) = resized_tile(frame, tile, self.size, plate)?;
@@ -650,6 +673,17 @@ fn cpu_seconds() -> f64 {
     seconds(usage.ru_utime) + seconds(usage.ru_stime)
 }
 
+/// Whether a box ends at a border of the tile that is not the edge of the picture.
+pub(super) fn is_cut(bounds: Box2, tile: Rect, frame: Size) -> bool {
+    const MARGIN: f32 = 0.02;
+    let margin = MARGIN * tile.width.max(tile.height) as f32;
+    let (right, bottom) = (tile.x + tile.width, tile.y + tile.height);
+    (tile.x > 0 && bounds.x1 < tile.x as f32 + margin)
+        || (tile.y > 0 && bounds.y1 < tile.y as f32 + margin)
+        || (right < frame.width && bounds.x2 > right as f32 - margin)
+        || (bottom < frame.height && bounds.y2 > bottom as f32 - margin)
+}
+
 /// At the left and right edge of the picture only a part of the plate can be visible.
 fn has_plate_shape(bounds: Box2, frame_width: f32) -> bool {
     let cut = bounds.x1 <= 2.0 || bounds.x2 >= frame_width - 2.0;
@@ -678,17 +712,13 @@ impl Detector for Onnx {
     }
     fn detect(&mut self, frame: &Mat) -> Result<Vec<Detection>> {
         let size = frame.size()?;
-        let mut found = Vec::new();
         let tiles = tiles(size);
-        // The models of the NPU are less exact at a tile border, and the NPU has the time to look at the whole picture.
-        if self.kind == Kind::Face && self.name == "xdna" && tiles.len() > 1 {
-            found.extend(self.tile(frame, Rect::new(0, 0, size.width, size.height))?);
+        if self.kind == Kind::Face {
+            return self.detect_faces(frame, size, tiles);
         }
+        let mut found = Vec::new();
         for tile in tiles {
             found.extend(self.tile(frame, tile)?);
-        }
-        if self.kind == Kind::Face {
-            return Ok(merge(found));
         }
         if found.is_empty() {
             let side = (size.width.min(size.height) as f32 * 0.7) as i32;
@@ -732,13 +762,18 @@ impl Detector for Rknn {
     }
     fn detect(&mut self, frame: &Mat) -> Result<Vec<Detection>> {
         let mut result = Vec::new();
-        for tile in tiles(frame.size()?) {
+        let size = frame.size()?;
+        for tile in tiles(size) {
             let (mut canvas, ratio, ..) = resized_tile(frame, tile, 640, false)?;
             let outputs = self.infer(canvas.data_bytes_mut()?)?;
             let outputs: Vec<_> = outputs.iter().map(Vec::as_slice).collect();
             let mut detections = yunet(&outputs, 640)?;
             map_to_frame(&mut detections, tile, ratio);
-            result.extend(detections);
+            result.extend(
+                detections
+                    .into_iter()
+                    .map(|face| (face, is_cut(face.bounds, tile, size))),
+            );
         }
         Ok(merge(result))
     }
@@ -863,8 +898,9 @@ mod tests {
 
     #[test]
     fn narrow_boxes_are_no_plates_except_at_the_edge() {
-        let shape =
-            |x1: f32, x2: f32, height: f32| has_plate_shape(Box2::new(x1, 100.0, x2, 100.0 + height), 1280.0);
+        let shape = |x1: f32, x2: f32, height: f32| {
+            has_plate_shape(Box2::new(x1, 100.0, x2, 100.0 + height), 1280.0)
+        };
         assert!(shape(400.0, 610.0, 45.0), "one line");
         assert!(shape(400.0, 480.0, 100.0), "two lines, at an angle");
         assert!(!shape(400.0, 460.0, 200.0));
