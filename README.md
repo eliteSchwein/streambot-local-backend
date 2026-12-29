@@ -97,7 +97,7 @@ The webcam blur can detect faces and license plates on the NPU of AMD Ryzen AI p
 
 XDNA1 is slow, so it runs only one filter of all cameras: the first camera in the list comes first, faces before license plates. The other filters that are set to the NPU use the CPU, and the webcam card says so. To have the NPU detect plates, set the faces to another device.
 
-On a Ryzen 5 7640U (XDNA1, Arch) the whole face model runs on the NPU; the plate model for XDNA1 has not run on one yet. XDNA2 has not been tested on real hardware. At every start the backend checks that the NPU does the work (log line `XDNA1 test run of ...`) and that it finds a drawn test face or plate; otherwise the detection runs on the CPU.
+On a Ryzen 5 7640U (XDNA1, Arch) the whole face model runs on the NPU; the plate model for XDNA1 is still rejected by AMD's compiler there, so plates use the CPU. XDNA2 has not been tested on real hardware. At every start the backend checks that the NPU does the work (log line `XDNA1 test run of ...`) and that it finds a drawn test face or plate; otherwise the detection runs on the CPU.
 
 `bash scripts/test_xdna.sh` (after `cargo build`, with the runtime installed) runs the face model on the NPU, compares results and speed with the CPU and writes a report. It changes nothing in the installation.
 
