@@ -21,6 +21,9 @@ use encoders::{Codec, Encoder, Kind};
 use microphones::Microphone;
 pub use stream::{sync_streams, Effective, Stream, StreamState};
 pub(crate) use blur::run as run_blur_worker;
+
+/// One attempt of `scripts/test_xdna.sh`.
+pub(crate) fn test_xdna(args: &[String]) -> anyhow::Result<()> { blur::test_xdna(&blur_root(), args) }
 use stream::sync_now;
 use serde::Serialize;
 use serde_json::{json, Value};

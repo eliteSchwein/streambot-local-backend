@@ -509,12 +509,27 @@ fn signal_group(pid: Option<u32>, signal: &str) {
     let _ = std::process::Command::new("kill").args([&format!("-{signal}"), "--", &format!("-{pid}")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
+/// Whether a process of the group still runs. Finished ones do not count: they hold no camera, but stay in the process
+/// table until PID 1 reaps them, which it never does in a container without an init.
+fn group_is_running(group: i32) -> bool {
+    // SAFETY: signal 0 only checks whether the group exists.
+    if unsafe { libc::kill(-group, 0) } != 0 { return false; }
+    // Without /proc the answer of the kernel has to do.
+    let Ok(processes) = std::fs::read_dir("/proc") else { return true };
+    processes.flatten().filter(|entry| entry.file_name().as_encoded_bytes()[0].is_ascii_digit()).any(|entry| {
+        let stat = std::fs::read_to_string(entry.path().join("stat")).unwrap_or_default();
+        // `pid (name) state ppid pgrp ...`; the name can contain spaces and brackets.
+        let mut fields = stat.rsplit_once(')').map_or("", |(_, rest)| rest).split_whitespace();
+        let state = fields.next();
+        fields.nth(1).and_then(|field| field.parse().ok()) == Some(group) && !matches!(state, Some("Z" | "X"))
+    })
+}
+
 /// Waits until no process of the group is left: the ffmpeg that holds the camera can outlive the blur worker.
 /// Stragglers are killed after `patience`.
 async fn group_gone(pid: Option<u32>, patience: Duration) {
     let Some(group) = pid.and_then(|pid| i32::try_from(pid).ok()) else { return };
-    // SAFETY: signal 0 only checks whether the group exists.
-    let alive = || unsafe { libc::kill(-group, 0) } == 0;
+    let alive = || group_is_running(group);
     let wait = async { while alive() { tokio::time::sleep(Duration::from_millis(20)).await; } };
     if tokio::time::timeout(patience, wait).await.is_ok() { return; }
     signal_group(pid, "KILL");

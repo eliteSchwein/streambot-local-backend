@@ -2,7 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use ort::{
     environment::Environment,
-    ep::{self, ExecutionProvider},
+    ep::{self, ArbitrarilyConfigurableExecutionProvider, ExecutionProvider},
     session::Session,
     value::Tensor,
 };
@@ -156,46 +156,44 @@ fn reported_npu_nodes(report: &Value) -> Option<u64> {
     )
 }
 
-pub(super) fn session(
+/// The options of the generation; the caller adds the cache.
+fn provider(root: &Path, generation: Generation) -> Result<ep::Vitis> {
+    let provider = ep::Vitis::default();
+    if generation == Generation::Xdna2 {
+        return Ok(provider);
+    }
+    let xclbin = root.join("xdna/phoenix-4x4.xclbin");
+    ensure!(xclbin.is_file(), "{} is missing", xclbin.display());
+    Ok(provider
+        .with_target(ep::vitis::Target::X1)
+        .with_xclbin(xclbin.display()))
+}
+
+/// Compiles the model into `cache/key` and runs it once. The provider silently leaves models it cannot run to the CPU,
+/// so only this run proves where the work is done.
+fn compile(
     environment: &Environment,
-    model: &Model,
-    root: &Path,
-    generation: Generation,
-) -> Result<Session> {
+    path: &Path,
+    provider: ep::Vitis,
+    cache: &Path,
+    key: &str,
+) -> Result<(Session, Placement, Option<u64>)> {
     ensure!(
         ep::Vitis::is_available().unwrap_or(false),
         "the loaded ONNX Runtime has no Vitis AI provider"
     );
-    let path = crate::update::bundled("meta/webcam", model.file)
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-    let cache = root.join("xdna/cache").join(generation.label());
-    // The size tells a changed model apart after an update.
-    let key = format!("{}-{}", model.file, std::fs::metadata(&path)?.len());
-    std::fs::create_dir_all(&cache)?;
-    // The first start compiles the model into the cache: one worker at a time, the others reuse the result.
-    let lock = std::fs::File::create(cache.join(".lock"))?;
-    lock.lock()?;
-
-    let mut provider = ep::Vitis::default()
+    let provider = provider
         .with_cache_dir(cache.display())
-        .with_cache_key(&key)
+        .with_cache_key(key)
         .with_cache_in_memory(false);
-    if generation == Generation::Xdna1 {
-        let xclbin = root.join("xdna/phoenix-4x4.xclbin");
-        ensure!(xclbin.is_file(), "{} is missing", xclbin.display());
-        provider = provider
-            .with_target(ep::vitis::Target::X1)
-            .with_xclbin(xclbin.display());
-    }
     let profile = cache.join(format!("profile-{}", uuid::Uuid::new_v4()));
     let mut session = Session::builder(environment)?
         .with_execution_providers([provider.build().error_on_failure()])
         .map_err(|error| anyhow::anyhow!("{error}"))?
         .with_profiling(&profile)
         .map_err(|error| anyhow::anyhow!("{error}"))?
-        .commit_from_file(&path)?;
+        .commit_from_file(path)?;
 
-    // The provider silently leaves models it cannot run to the CPU, so one run proves where the work is done.
     let shape = session
         .inputs()
         .first()
@@ -216,9 +214,30 @@ pub(super) fn session(
     run?;
     let placement = placement(&serde_json::from_slice(&events?)?);
     // Optional: not every version writes it.
-    let reported = std::fs::read(cache.join(&key).join(REPORT_FILE))
+    let reported = std::fs::read(cache.join(key).join(REPORT_FILE))
         .ok()
         .and_then(|report| reported_npu_nodes(&serde_json::from_slice(&report).ok()?));
+    Ok((session, placement, reported))
+}
+
+pub(super) fn session(
+    environment: &Environment,
+    model: &Model,
+    root: &Path,
+    generation: Generation,
+) -> Result<Session> {
+    let path = crate::update::bundled("meta/webcam", model.file)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let cache = root.join("xdna/cache").join(generation.label());
+    // The size tells a changed model apart after an update.
+    let key = format!("{}-{}", model.file, std::fs::metadata(&path)?.len());
+    std::fs::create_dir_all(&cache)?;
+    // The first start compiles the model into the cache: one worker at a time, the others reuse the result.
+    let lock = std::fs::File::create(cache.join(".lock"))?;
+    lock.lock()?;
+
+    let provider = provider(root, generation)?;
+    let (session, placement, reported) = compile(environment, &path, provider, &cache, &key)?;
     eprintln!(
         "blur worker: {} test run of {}: {} of {} convolutions on the CPU, AMD reports {} NPU nodes [{}]",
         generation.label(),
@@ -236,6 +255,45 @@ pub(super) fn session(
         model.convolutions
     );
     Ok(session)
+}
+
+/// One attempt of `scripts/test_xdna.sh`: `xdna1|xdna2 <model> <empty cache folder> [provider option=value ...]`.
+/// Prints everything the runtime logs, and the result as the last line.
+pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
+    let [generation, model, cache, options @ ..] = args else {
+        anyhow::bail!("usage: xdna1|xdna2 <model> <cache folder> [option=value ...]");
+    };
+    let generation = Generation::parse(generation).context("unknown NPU generation")?;
+    let mut provider = provider(root, generation)?;
+    for option in options {
+        let (name, value) = option
+            .split_once('=')
+            .with_context(|| format!("{option} is not option=value"))?;
+        provider = provider.with_arbitrary_config(name, value);
+    }
+    if let Some(warning) = raise_memlock() {
+        eprintln!("{warning}");
+    }
+    let library = runtime_library(root).context("AMD's ONNX Runtime is not installed")?;
+    let environment = ort::init_from(&library)?
+        .with_logger(std::sync::Arc::new(|level, category, _, _, message| {
+            eprintln!("[{level:?}] {category}: {message}")
+        }))
+        .build()?;
+    let (_session, placement, reported) = compile(
+        &environment,
+        Path::new(model),
+        provider,
+        Path::new(cache),
+        "model",
+    )?;
+    println!(
+        "RESULT {} convolutions on the CPU, AMD reports {} NPU nodes [{}]",
+        placement.single_convolutions,
+        reported.map_or("no".to_owned(), |nodes| nodes.to_string()),
+        placement.summary
+    );
+    Ok(())
 }
 
 #[cfg(test)]

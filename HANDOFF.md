@@ -27,6 +27,6 @@ Behaviour and setup: README, section "AMD NPU for the webcam blur". Code: `src/w
 - The runtime needs AMD's license, so the installer only fetches it with `WEBCAM_XDNA_ACCEPT_EULA=yes` (panel: `webcam_install_blur` with `accept_xdna_eula: true`)
 
 ## Open
-- XDNA1 on a Ryzen 5 7640U with Arch: driver, runtime and face model load, but the first check only counted nodes of the provider, which also has CPU kernels. The log line `test run of` now shows where the convolutions ran; the XINT8 face model is the second try
+- XDNA1 on a Ryzen 5 7640U with Arch: the runtime loads, but all 53 convolutions of both face models stay on the CPU, also with unlimited locked memory and after a reboot. AMD's `X1` preset switches on `enable_txn_elf`, `is_preemptible` and `dd_use_elf_flow` and names an XDNA2 xclbin; `scripts/test_xdna.sh` tries it without them (not run on the laptop yet)
 - XDNA2 is not tested on a real NPU
 - Without passwordless sudo the installer cannot install XRT; the panel then shows the command
