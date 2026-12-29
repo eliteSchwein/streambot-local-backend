@@ -130,8 +130,9 @@ pub fn build_blur_commands(options: &Options) -> Result<BlurCommands, String> {
     capture.extend(strings(&["-hide_banner", "-loglevel", "warning"]));
     capture.extend(options.camera_input.clone());
     // Hand frames on as the camera delivers them. Cameras drop below their nominal rate in low light; constant-rate
-    // output would duplicate frames that the detector and encoder then process.
-    capture.extend(strings(&["-vf", &format!("scale={}:{}", options.width, options.height), "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]));
+    // output would duplicate frames that the detector and encoder then process. Microseconds, because frames that come
+    // less than 1/fps apart would otherwise get the same timestamp, and ffmpeg warns about each of them.
+    capture.extend(strings(&["-vf", &format!("scale={}:{}", options.width, options.height), "-fps_mode", "passthrough", "-enc_time_base", "1:1000000", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]));
     let mut encode = vec![options.ffmpeg.clone()];
     encode.extend(strings(&["-hide_banner", "-loglevel", "warning"]));
     if options.control.is_some() { encode.extend(strings(&TAKE_COMMANDS_OFTEN)); }
@@ -240,7 +241,7 @@ mod tests {
     #[test]
     fn the_blur_worker_gets_a_raw_capture_and_an_encoder_process() {
         let commands = build_blur_commands(&options(Codec::H264)).unwrap();
-        assert_eq!(commands.capture.join(" "), "ffmpeg -hide_banner -loglevel warning -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam -vf scale=1280:720 -fps_mode passthrough -f rawvideo -pix_fmt bgr24 -");
+        assert_eq!(commands.capture.join(" "), "ffmpeg -hide_banner -loglevel warning -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 30 -i /dev/v4l/by-id/cam -vf scale=1280:720 -fps_mode passthrough -enc_time_base 1:1000000 -f rawvideo -pix_fmt bgr24 -");
         let encode = commands.encode.join(" ");
         assert!(encode.starts_with("ffmpeg -hide_banner -loglevel warning -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt bgr24 -video_size 1280x720 -framerate 30 -i pipe:0 -map 0:v:0 -vf format=yuv420p -c:v libx264"), "{encode}");
         assert!(encode.contains(" -fps_mode vfr -f tee [f=mpegts"));
