@@ -1283,6 +1283,111 @@
      "default": "192.168.1.100"
     }
    ]
+  },
+  {
+   "configName": "event_bot2bot_connected",
+   "simulationFields": [
+    {
+     "name": "bot",
+     "type": "text",
+     "localeKey": "events.simulation.bot",
+     "default": "Second PC"
+    },
+    {
+     "name": "botId",
+     "type": "text",
+     "localeKey": "events.simulation.botId",
+     "default": ""
+    },
+    {
+     "name": "connected",
+     "type": "boolean",
+     "localeKey": "events.simulation.connected",
+     "default": true
+    }
+   ]
+  },
+  {
+   "configName": "event_bot2bot_disconnected",
+   "simulationFields": [
+    {
+     "name": "bot",
+     "type": "text",
+     "localeKey": "events.simulation.bot",
+     "default": "Second PC"
+    },
+    {
+     "name": "botId",
+     "type": "text",
+     "localeKey": "events.simulation.botId",
+     "default": ""
+    },
+    {
+     "name": "connected",
+     "type": "boolean",
+     "localeKey": "events.simulation.connected",
+     "default": false
+    },
+    {
+     "name": "reason",
+     "type": "text",
+     "localeKey": "events.simulation.reason",
+     "default": "it is offline"
+    }
+   ]
+  },
+  {
+   "configName": "event_bot2bot_bitrate_unstable",
+   "simulationFields": [
+    {
+     "name": "bot",
+     "type": "text",
+     "localeKey": "events.simulation.bot",
+     "default": "Second PC"
+    },
+    {
+     "name": "botId",
+     "type": "text",
+     "localeKey": "events.simulation.botId",
+     "default": ""
+    },
+    {
+     "name": "remote",
+     "type": "boolean",
+     "localeKey": "events.simulation.remote",
+     "default": true
+    },
+    {
+     "name": "connectionName",
+     "type": "text",
+     "localeKey": "events.simulation.connectionName",
+     "default": "default"
+    },
+    {
+     "name": "bitrateKbps",
+     "type": "number",
+     "localeKey": "events.simulation.bitrateKbps",
+     "default": 1800
+    },
+    {
+     "name": "usualBitrateKbps",
+     "type": "number",
+     "localeKey": "events.simulation.usualBitrateKbps",
+     "default": 6000
+    },
+    {
+     "name": "droppedFramesPercent",
+     "type": "number",
+     "localeKey": "events.simulation.droppedFramesPercent",
+     "default": 12.5
+    },
+    {
+     "name": "reconnecting",
+     "type": "boolean",
+     "localeKey": "events.simulation.reconnecting",
+     "default": false
+    }
+   ]
   }
  ],
  "twitch": [

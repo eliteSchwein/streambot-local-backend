@@ -18,6 +18,7 @@ fn setup(rules: Value) {
     RUNS.lock().unwrap().clear();
     state().received.clear();
     state().ids.clear();
+    state().presence = Presence::default();
     set_peers(&json!([{"instance_id": "id-b", "name": "Bot B", "online": true}, {"instance_id": "id-c", "name": "Bot C", "online": false}, {"name": "no id"}]));
     state().rules = vec![("id-b".into(), Rules::from_value(&rules))];
 }
@@ -29,6 +30,7 @@ fn cleanup() {
     state.received.clear();
     state.ids.clear();
     state.lan.clear();
+    state.presence = Presence::default();
 }
 
 fn add_macro(name: &str, extra: Value) {
@@ -252,5 +254,36 @@ async fn the_rules_follow_a_bot_into_the_cloud_and_keep_the_pairings() {
     assert!(stored["bot2bot"]["peers"].get("l1").is_none());
     *TEST_PATH.lock().unwrap() = None;
     std::fs::remove_file(&path).unwrap();
+    cleanup();
+}
+
+#[tokio::test]
+async fn an_unstable_stream_of_another_bot_needs_no_permission() {
+    let _serial = TEST_SERIAL.lock().await;
+    setup(json!({}));
+    add_macro(watch::BITRATE_UNSTABLE, json!({"bypass_interaction_queue": true}));
+    let variables = json!({"bitrateKbps": 900, "bot": "someone else", "remote": false});
+    receive(&message("event", json!({"event": watch::BITRATE_UNSTABLE, "variables": variables}))).await.unwrap();
+    let ran = runs(1).await;
+    assert_eq!((ran[0]["bitrateKbps"].clone(), ran[0]["bot"].clone(), ran[0]["botId"].clone(), ran[0]["remote"].clone()), (json!(900), json!("Bot B"), json!("id-b"), json!(true)));
+    // Whether a bot is connected is only what this one sees itself.
+    assert!(receive(&message("event", json!({"event": watch::CONNECTED}))).await.unwrap_err().contains("not allowed"));
+    cleanup();
+}
+
+#[test]
+fn a_bot_is_connected_while_one_way_works() {
+    let _serial = TEST_SERIAL.blocking_lock();
+    setup(json!({}));
+    let start = Instant::now();
+    let changes = |after: u64| watch::changes(&mut state(), start + Duration::from_secs(after)).into_iter().map(|change| (change.id, change.connected, change.reason)).collect::<Vec<_>>();
+    assert_eq!(changes(0), [("id-b".into(), true, String::new())]);
+    state().lan = vec![lan_peer("l1", "id-b", true)];
+    set_peers(&Value::Null);
+    assert!(changes(1).is_empty() && changes(100).is_empty(), "still there on the local network");
+    state().lan[0].online = false;
+    state().lan[0].problem = "not reachable".into();
+    assert!(changes(101).is_empty());
+    assert_eq!(changes(120), [("id-b".into(), false, "not reachable".into())]);
     cleanup();
 }

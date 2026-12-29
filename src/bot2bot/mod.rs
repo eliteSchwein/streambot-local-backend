@@ -4,18 +4,23 @@
 //! What a macro or an alert gets from another bot is only in `${bot2bot....}`: it cannot replace the
 //! variables of this bot, which macros may use in commands and requests. An event has its fields at the
 //! top level as well, like the same event of this bot.
+mod bitrate;
 mod lan;
 mod peers;
+mod presence;
 mod task;
+mod watch;
 
 use crate::{abstracts::{api::{api_error, FnApi}, macro_task::{MacroTask, Variables}}, cloud, config::integrations, internal::{log, runtime, state as boot}, macros::{self, js}, overlay::alerts, server::{apis::register, registry}, twitch};
 use lan::{Hooks, Identity, Node, Outcome};
 use peers::{AllRules, LanPeer, Peer, Rules};
+use presence::Presence;
 use serde_json::{json, Map, Value};
 use std::{sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
 use tokio::sync::{mpsc, oneshot};
 
 pub use task::register_task;
+pub use watch::start as start_watching;
 
 /// The variable with the origin of a message. A run that has it was started by another bot.
 const ORIGIN: &str = "bot2bot";
@@ -38,6 +43,7 @@ struct State {
     received: Vec<(Instant, u64)>,
     /// The ids of these messages.
     ids: Vec<(Instant, String)>,
+    presence: Presence,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
@@ -75,6 +81,14 @@ impl State {
 
     fn name(&self, id: &str) -> Option<String> {
         self.online.iter().find(|peer| peer.id == id).map(|peer| peer.name.clone()).or_else(|| self.lan.iter().find(|lan| lan.id == id).map(|lan| lan.name.clone()))
+    }
+
+    /// The bots that are online on either way.
+    fn online_ids(&self) -> Vec<String> {
+        let mut online: Vec<String> = self.online.iter().filter(|peer| peer.online).map(|peer| peer.id.clone()).chain(self.lan.iter().filter(|lan| lan.online).map(|lan| lan.id.clone())).collect();
+        online.sort();
+        online.dedup();
+        online
     }
 
     /// The id of a bot given by id or, as in hand-written macros, by name. Macros made before a paired bot
@@ -121,13 +135,15 @@ pub async fn init() {
 
 // --- local network ---------------------------------------------------------------------------------
 
+async fn own_identity() -> Identity {
+    let cloud = integrations::section("cloud").await;
+    let text = |key: &str| cloud[key].as_str().unwrap_or_default().to_owned();
+    let name = Some(text("name")).filter(|name| !name.is_empty()).unwrap_or_else(cloud::hostname);
+    Identity { name, cloud_id: text("instance_id"), port: crate::config::get().server.restport }
+}
+
 static NODE: LazyLock<Arc<Node>> = LazyLock::new(|| Node::new(Hooks {
-    identity: Box::new(|| Box::pin(async {
-        let cloud = integrations::section("cloud").await;
-        let text = |key: &str| cloud[key].as_str().unwrap_or_default().to_owned();
-        let name = Some(text("name")).filter(|name| !name.is_empty()).unwrap_or_else(cloud::hostname);
-        Identity { name, cloud_id: text("instance_id"), port: crate::config::get().server.restport }
-    })),
+    identity: Box::new(|| Box::pin(own_identity())),
     save: Box::new(|lan| Box::pin(async move {
         integrations::update(|document| {
             let section = document.entry("bot2bot").or_insert_with(|| json!({}));
@@ -152,6 +168,7 @@ fn set_lan(list: Vec<LanPeer>) {
     let renamed: Vec<(String, String)> = state.lan.iter()
         .filter_map(|old| list.iter().find(|new| new.lan_id == old.lan_id && new.id != old.id).map(|new| (old.id.clone(), new.id.clone()))).collect();
     state.lan = list;
+    for (old, new) in &renamed { state.presence.rename(old, new); }
     notify(&state);
     drop(state);
     if renamed.is_empty() { return; }
@@ -249,6 +266,7 @@ async fn receive(message: &Value) -> Result<(), String> {
         }
         _ => {
             let name = payload["event"].as_str().unwrap_or_default().to_owned();
+            let sent = if name == watch::BITRATE_UNSTABLE { watch::about(from["name"].as_str().unwrap_or_default(), id, true, sent) } else { sent };
             if twitch::shield::is_active() { return Err("Shield Mode is active".into()); }
             if let Some(channel) = payload["twitch_channel_id"].as_str()
                 && twitch::client().is_some_and(|client| client.primary_channel_id() == Some(channel)) {
@@ -413,10 +431,7 @@ pub fn forward_event(name: &str, variables: &Map<String, Value>) {
     if variables.contains_key(ORIGIN) || variables.get("simulation") == Some(&json!(true)) { return; }
     let to: Vec<String> = {
         let state = state();
-        let mut online: Vec<&String> = state.online.iter().filter(|peer| peer.online).map(|peer| &peer.id).chain(state.lan.iter().filter(|lan| lan.online).map(|lan| &lan.id)).collect();
-        online.sort();
-        online.dedup();
-        online.into_iter().filter(|id| state.rules(id).forward_events.iter().any(|event| event == name)).cloned().collect()
+        state.online_ids().into_iter().filter(|id| state.rules(id).forward_events.iter().any(|event| event == name)).collect()
     };
     if to.is_empty() { return; }
     if let Err(error) = send("event", name, event_payload(name, variables.clone()), Some(to), next_hops(None)) { log::warn(&format!("event {name} not sent to other bots: {error}")); }
@@ -468,7 +483,12 @@ async fn join(data: &Value) -> Result<Value, String> {
 async fn unpair(data: &Value) -> Result<Value, String> {
     let id = data["id"].as_str().filter(|id| !id.is_empty()).ok_or("id is required")?;
     if !NODE.unpair(id).await.map_err(|error| format!("{error:#}"))? { return Err("this bot is not paired".into()); }
-    let listed = state().is_listed(id);
+    let listed = {
+        let mut state = state();
+        let listed = state.is_listed(id);
+        if !listed { state.presence.forget(id); }
+        listed
+    };
     if listed { return Ok(state().view()); }
     store(|peers| { peers.remove(id); }).await
 }

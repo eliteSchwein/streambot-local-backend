@@ -152,6 +152,7 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     macros::register_task(ollama::macro_task::OllamaMacroTask);
     rotating_scene::register_task();
     bot2bot::register_task();
+    bot2bot::start_watching();
     led::wled::register_task();
     led::neopixel::register_task();
     yolobox::macro_task::register_task();

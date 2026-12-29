@@ -1,12 +1,13 @@
 //! The other bots of the streamer and what each of them may do here. Stored in the `bot2bot` section of
 //! `integrations.json`, keyed by the instance id the cloud gives a bot.
-use crate::{config::integrations, macros::js, twitch::events::normalize_config_name};
+use crate::{bot2bot::watch::BITRATE_UNSTABLE, config::integrations, macros::js, twitch::events::normalize_config_name};
 use serde_json::{json, Map, Value};
 
 /// Events that never leave this bot: chat is far too frequent for the cloud, the cloud sends Ko-fi events
-/// to every bot itself, and all bots of the channel see new chatters and pay rewards on their own.
+/// to every bot itself, and all bots of the channel see new chatters and pay rewards on their own. The bots tell
+/// each other about their connection and streams themselves.
 const LOCAL_EVENTS: &[&str] = &["event_twitch_message", "event_twitch_message_delete", "event_twitch_announcement", "event_currency_reward"];
-const LOCAL_EVENT_PREFIXES: &[&str] = &["event_kofi", "event_system_", "event_user_"];
+const LOCAL_EVENT_PREFIXES: &[&str] = &["event_kofi", "event_system_", "event_user_", "event_bot2bot_"];
 
 pub fn is_forwardable(event: &str) -> bool {
     event.starts_with("event_") && !LOCAL_EVENTS.contains(&event) && !LOCAL_EVENT_PREFIXES.iter().any(|prefix| event.starts_with(prefix))
@@ -74,7 +75,7 @@ impl Rules {
         let allowed = match kind {
             "alert" => self.allow_alerts,
             "macro" => listed(&self.allowed_macros, "macro"),
-            "event" => listed(&self.allowed_events, "event"),
+            "event" => payload["event"] == BITRATE_UNSTABLE || listed(&self.allowed_events, "event"),
             _ => return Some(format!("unknown kind {kind}")),
         };
         let subject = match kind { "alert" => "alerts".to_owned(), _ => format!("{kind} {}", js::to_string(&payload[kind])) };
@@ -131,7 +132,7 @@ mod tests {
 
     #[test]
     fn some_events_stay_on_this_bot() {
-        for event in ["event_twitch_message", "event_kofi", "event_kofi_donation", "event_system_poweroff", "event_user_first_message", "event_currency_reward", "wave"] { assert!(!is_forwardable(event), "{event}"); }
+        for event in ["event_twitch_message", "event_kofi", "event_kofi_donation", "event_system_poweroff", "event_user_first_message", "event_currency_reward", "event_bot2bot_connected", "wave"] { assert!(!is_forwardable(event), "{event}"); }
         for event in ["event_twitch_follow", "event_music_start", "event_obs_scene_changed"] { assert!(is_forwardable(event), "{event}"); }
         let rules = Rules::from_value(&json!({"forward_events": ["event_kofi", "event_twitch_follow"]}));
         assert_eq!(rules.forward_events, ["event_twitch_follow"]);
