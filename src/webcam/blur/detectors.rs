@@ -12,12 +12,13 @@ use opencv::{
 use ort::{
     environment::Environment,
     ep::{self, ExecutionProvider},
-    session::Session,
+    session::{Session, builder::SessionBuilder},
     value::Tensor,
 };
 use std::{
     path::{Path, PathBuf},
     sync::OnceLock,
+    time::{Duration, Instant},
 };
 
 const FACE_THRESHOLD: f32 = 0.35;
@@ -74,13 +75,18 @@ fn init_ort(root: &Path) -> Result<Environment> {
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
+/// Half of the CPU threads, the rest is for the encoder and everything else.
+pub(super) fn session_builder(environment: &Environment) -> Result<SessionBuilder> {
+    let threads = std::thread::available_parallelism().map_or(1, |count| (count.get() / 2).max(1));
+    Session::builder(environment)?
+        .with_intra_threads(threads)
+        .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
 fn session(model: &Path, root: &Path, gpu: bool) -> Result<(Session, &'static str)> {
     let environment = init_ort(root)?;
-    let threads = std::thread::available_parallelism().map_or(1, |count| (count.get() / 2).max(1));
     let build = |provider: Option<ep::ExecutionProviderDispatch>| -> Result<Session> {
-        let mut builder = Session::builder(&environment)?
-            .with_intra_threads(threads)
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let mut builder = session_builder(&environment)?;
         if let Some(provider) = provider {
             builder = builder
                 .with_execution_providers([provider.error_on_failure()])
@@ -351,12 +357,17 @@ impl Onnx {
     /// The confidence of what `drawing` shows; an error when it is not found where it is.
     fn find_drawing(&mut self) -> Result<f32> {
         let (image, place) = drawing(self.kind)?;
-        self.detect(&image)?
+        self.confidence_at(&image, place)?
+            .with_context(|| format!("the NPU does not find the test {}", self.kind.name()))
+    }
+
+    fn confidence_at(&mut self, image: &Mat, place: Box2) -> Result<Option<f32>> {
+        Ok(self
+            .detect(image)?
             .iter()
             .filter(|found| found.bounds.iou(place) > 0.4)
             .filter_map(|found| found.confidence)
-            .max_by(f32::total_cmp)
-            .with_context(|| format!("the NPU does not find the test {}", self.kind.name()))
+            .max_by(f32::total_cmp))
     }
 
     fn raw_outputs(&mut self, frame: &Mat) -> Result<Vec<Vec<f32>>> {
@@ -530,7 +541,7 @@ pub(super) fn compare(kind: Kind, npu: Session, cpu: Session) -> Result<String> 
             });
         let mut times = Vec::new();
         for _ in 0..40 {
-            let started = std::time::Instant::now();
+            let started = Instant::now();
             detector.detect(&image)?;
             times.push(started.elapsed().as_secs_f64() * 1000.0);
         }
@@ -557,6 +568,73 @@ pub(super) fn compare(kind: Kind, npu: Session, cpu: Session) -> Result<String> 
         kind.name(),
         deviations.join(" ")
     ))
+}
+
+/// Lets several filters detect at the same time without a pause, for `scripts/test_xdna.sh`. `name` says where one runs.
+pub(super) fn run_together(
+    filters: Vec<(Kind, Session, &'static str)>,
+    duration: Duration,
+) -> Result<String> {
+    let run = |kind: Kind, session, name| -> Result<String> {
+        let mut detector = Onnx::from_session(session, kind, name, "")?;
+        let (image, place) = drawing(kind)?;
+        let (mut times, mut missed, mut lowest) = (Vec::new(), 0, f32::INFINITY);
+        let end = Instant::now() + duration;
+        while Instant::now() < end {
+            let started = Instant::now();
+            let confidence = detector.confidence_at(&image, place)?;
+            times.push(started.elapsed().as_secs_f64() * 1000.0);
+            match confidence {
+                Some(confidence) => lowest = lowest.min(confidence),
+                None => missed += 1,
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        Ok(format!(
+            "{} on {name}: {:.1} ms, slowest {:.1} ms, {:.1} per second, missed {missed} of {}, lowest confidence {lowest:.2}",
+            kind.name(),
+            times[times.len() / 2],
+            times[times.len() - 1],
+            times.len() as f64 / duration.as_secs_f64(),
+            times.len()
+        ))
+    };
+    let (started, cpu_before) = (Instant::now(), cpu_seconds());
+    let results: Vec<Result<String>> = std::thread::scope(|scope| {
+        let threads: Vec<_> = filters
+            .into_iter()
+            .map(|(kind, session, name)| scope.spawn(move || run(kind, session, name)))
+            .collect();
+        threads
+            .into_iter()
+            .map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|_| Err(anyhow::anyhow!("detection crashed")))
+            })
+            .collect()
+    });
+    let cores = (cpu_seconds() - cpu_before) / started.elapsed().as_secs_f64();
+    let results: Vec<String> = results
+        .into_iter()
+        .map(|result| result.unwrap_or_else(|error| format!("failed: {error:#}")))
+        .collect();
+    Ok(format!(
+        "{}; {cores:.1} CPU cores in use",
+        results.join(" | ")
+    ))
+}
+
+/// The CPU time this process has used so far.
+fn cpu_seconds() -> f64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: getrusage only writes to the struct, and all zeroes is a valid one if it fails.
+    let usage = unsafe {
+        libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr());
+        usage.assume_init()
+    };
+    let seconds = |time: libc::timeval| time.tv_sec as f64 + time.tv_usec as f64 / 1e6;
+    seconds(usage.ru_utime) + seconds(usage.ru_stime)
 }
 
 fn map_to_frame(detections: &mut [Detection], tile: Rect, ratio: f32) {
@@ -852,5 +930,22 @@ mod tests {
             // Well above the threshold, as the NPU rounds a little differently.
             assert!(confidence > 0.6);
         }
+    }
+
+    #[test]
+    #[ignore = "needs ONNX Runtime (ORT_DYLIB_PATH)"]
+    fn both_filters_can_be_measured_together() {
+        let load = |file| {
+            let model = Path::new("meta/webcam").join(file);
+            session(&model, Path::new("/nonexistent"), false).unwrap().0
+        };
+        let filters = vec![
+            (Kind::Face, load("face_yunet_xdna_xint8.onnx"), "CPU"),
+            (Kind::Plate, load("plate_640_xdna_xint8.onnx"), "CPU"),
+        ];
+        let report = run_together(filters, Duration::from_secs(1)).unwrap();
+        println!("{report}");
+        assert!(report.starts_with("face on CPU: ") && report.contains(" | plate on CPU: "));
+        assert_eq!(report.matches("missed 0 of ").count(), 2);
     }
 }

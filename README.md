@@ -99,7 +99,7 @@ XDNA1 is slow, so it runs only one filter of all cameras: the first camera in th
 
 On a Ryzen 5 7640U (XDNA1, Arch) both models run on the NPU; for plates the backend calculates the boxes from the output of the model. XDNA2 has not been tested on real hardware. At every start the backend checks that the NPU does the work (log line `XDNA1 test run of ...`) and that it finds a drawn test face or plate; otherwise the detection runs on the CPU.
 
-`bash scripts/test_xdna.sh` (after `cargo build`, with the runtime installed) runs the face model on the NPU, compares results and speed with the CPU and writes a report. It changes nothing in the installation.
+`bash scripts/test_xdna.sh` (with the runtime installed) builds the backend, runs the face and plate models on the NPU, on XDNA1 also both at the same time, and compares results and speed with the CPU and writes a report. It changes nothing in the installation.
 
 1. Install XRT with the `amdxdna` plugin. Arch: `sudo pacman -S xrt xrt-plugin-amdxdna`. Ubuntu: [AMD's packages](https://ryzenai.docs.amd.com/en/latest/linux.html).
 

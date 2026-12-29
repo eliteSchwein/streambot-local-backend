@@ -116,6 +116,9 @@ if [[ "${generation}" == xdna1 ]]; then
   attempt old-qdq xdna1 "${xint8}" -- target=X1-Benchmark
   attempt plates xdna1 "${plate_xint8}"
   attempt plates-old-qdq xdna1 "${plate_xint8}" -- target=X1-Benchmark
+  # Both filters at the same time, which the backend does not allow on XDNA1 yet.
+  attempt both xdna1 "${xint8}" -- "with=${MODELS}/${plate_xint8}"
+  attempt both-old-qdq xdna1 "${xint8}" -- "with=${MODELS}/${plate_xint8}" with_target=X1-Benchmark
 else
   attempt backend xdna2 "${a16w8}"
   attempt x1 xdna2 "${xint8}" -- target=X1

@@ -1,4 +1,5 @@
 //! AMD XDNA NPUs through the Vitis AI provider of AMD's own ONNX Runtime build.
+use super::{detectors, tracking::Kind};
 use anyhow::{Context, Result, ensure};
 use ort::{
     environment::Environment,
@@ -6,12 +7,12 @@ use ort::{
     session::Session,
     value::Tensor,
 };
-use super::tracking::Kind;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// Locked memory the driver needs for its buffers; the usual default of 8 MiB is not enough.
@@ -158,6 +159,9 @@ fn reported_npu_nodes(report: &Value) -> Option<u64> {
     )
 }
 
+/// How long two models run at the same time in a test.
+const TOGETHER: Duration = Duration::from_secs(10);
+
 /// The preset in AMD's `vaip_config.json` that compiles for XDNA1.
 const XDNA1_TARGET: &str = "RyzenAI_vision_config_2";
 
@@ -284,18 +288,24 @@ pub(super) fn session(
 
 /// One attempt of `scripts/test_xdna.sh`: `xdna1|xdna2 <model> <empty cache folder> [provider option=value ...]`.
 /// Prints everything the runtime logs, the placement (`RESULT`) and the comparison with the
-/// CPU (`CHECK`).
+/// CPU (`CHECK`). With `with=<second model>` (and `with_target=<its preset>`) both detect at the same time instead, on
+/// the NPU, then with the first one on the CPU.
 pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
     let [generation, model, cache, options @ ..] = args else {
         anyhow::bail!("usage: xdna1|xdna2 <model> <cache folder> [option=value ...]");
     };
     let generation = Generation::parse(generation).context("unknown NPU generation")?;
-    let mut provider = provider(root, generation)?;
+    let (mut first, mut second) = (provider(root, generation)?, provider(root, generation)?);
+    let mut second_model = None;
     for option in options {
         let (name, value) = option
             .split_once('=')
             .with_context(|| format!("{option} is not option=value"))?;
-        provider = provider.with_arbitrary_config(name, value);
+        match name {
+            "with" => second_model = Some(value),
+            "with_target" => second = second.with_arbitrary_config("target", value),
+            _ => first = first.with_arbitrary_config(name, value),
+        }
     }
     if let Some(warning) = raise_memlock() {
         eprintln!("{warning}");
@@ -306,25 +316,45 @@ pub(in crate::webcam) fn test(root: &Path, args: &[String]) -> Result<()> {
             eprintln!("[{level:?}] {category}: {message}")
         }))
         .build()?;
-    let (session, placement, reported) = compile(
-        &environment,
-        Path::new(model),
-        provider,
-        Path::new(cache),
-        "model",
-    )?;
-    println!(
-        "RESULT {} convolutions on the CPU, AMD reports {} NPU nodes [{}]",
-        placement.single_convolutions,
-        reported.map_or("no".to_owned(), |nodes| nodes.to_string()),
-        placement.summary
-    );
-    let cpu = Session::builder(&environment)?.commit_from_file(model)?;
-    let is_plate = Path::new(model)
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with("plate"));
-    let kind = if is_plate { Kind::Plate } else { Kind::Face };
-    println!("CHECK {}", super::detectors::compare(kind, session, cpu)?);
+    let load = |model: &str, provider, key| -> Result<Session> {
+        let (session, placement, reported) = compile(
+            &environment,
+            Path::new(model),
+            provider,
+            Path::new(cache),
+            key,
+        )?;
+        println!(
+            "RESULT {} convolutions on the CPU, AMD reports {} NPU nodes [{}]",
+            placement.single_convolutions,
+            reported.map_or("no".to_owned(), |nodes| nodes.to_string()),
+            placement.summary
+        );
+        Ok(session)
+    };
+    let kind = |model: &str| {
+        let is_plate = Path::new(model)
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("plate"));
+        if is_plate { Kind::Plate } else { Kind::Face }
+    };
+    let session = load(model, first, "model")?;
+    let cpu = detectors::session_builder(&environment)?.commit_from_file(model)?;
+    let Some(second_model) = second_model else {
+        println!("CHECK {}", detectors::compare(kind(model), session, cpu)?);
+        return Ok(());
+    };
+    let second_session = load(second_model, second.clone(), "second")?;
+    let together = |first, first_name, second| {
+        let filters = vec![
+            (kind(model), first, first_name),
+            (kind(second_model), second, "NPU"),
+        ];
+        detectors::run_together(filters, TOGETHER)
+    };
+    println!("CHECK both {}", together(session, "NPU", second_session)?);
+    let second_session = load(second_model, second, "second")?;
+    println!("CHECK split {}", together(cpu, "CPU", second_session)?);
     Ok(())
 }
 
