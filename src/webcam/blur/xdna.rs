@@ -7,6 +7,7 @@ use ort::{
     value::Tensor,
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -243,16 +244,17 @@ pub(super) fn session(
     let path = crate::update::bundled("meta/webcam", model.file)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let cache = root.join("xdna/cache").join(generation.label());
-    // The size tells a changed model apart after an update, the target a result compiled with other options.
+    // The hash tells a changed model apart after an update, the target a result compiled with other options.
+    let hash: String = Sha256::digest(std::fs::read(&path)?)
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let target = match generation {
         Generation::Xdna1 => XDNA1_TARGET,
         Generation::Xdna2 => "X2",
     };
-    let key = format!(
-        "{}-{}-{target}",
-        model.file,
-        std::fs::metadata(&path)?.len()
-    );
+    let key = format!("{}-{hash}-{target}", model.file);
     std::fs::create_dir_all(&cache)?;
     // The first start compiles the model into the cache: one worker at a time, the others reuse the result.
     let lock = std::fs::File::create(cache.join(".lock"))?;

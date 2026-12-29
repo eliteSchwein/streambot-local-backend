@@ -1,7 +1,7 @@
 //! TensorFlow Lite's native interpreter and the Coral external delegate.
 use super::{
     detectors::{self, Detector},
-    tracking::{Box2, Detection},
+    tracking::{Box2, Detection, merge},
 };
 use anyhow::{Context, Result, ensure};
 use libloading::Library;
@@ -334,19 +334,14 @@ impl Detector for Coral {
                     x(coordinates[3]),
                     y(coordinates[2]),
                 );
-                if bounds.x2 > bounds.x1
-                    && bounds.y2 > bounds.y1
-                    && found.iter().all(|other| other.bounds.iou(bounds) <= 0.45)
-                {
-                    found.push(Detection {
-                        bounds,
-                        confidence: Some(score),
-                    });
-                }
+                found.push(Detection {
+                    bounds,
+                    confidence: Some(score),
+                });
             }
         }
         opencv::opencv_branch_4! { self.add_profiles(frame, &mut found)?; }
-        Ok(found)
+        Ok(merge(found))
     }
 }
 

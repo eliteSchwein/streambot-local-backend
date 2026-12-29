@@ -1,6 +1,6 @@
 use super::{
     rknn::Rknn,
-    tracking::{Box2, Detection, Kind, nms},
+    tracking::{Box2, Detection, Kind, merge, nms},
     xdna,
 };
 use anyhow::{Context, Result, ensure};
@@ -461,41 +461,47 @@ impl Detector for Onnx {
     fn detect(&mut self, frame: &Mat) -> Result<Vec<Detection>> {
         let size = frame.size()?;
         let mut found = Vec::new();
-        for tile in tiles(size) {
+        let tiles = tiles(size);
+        // The models of the NPU are less exact at a tile border, and the NPU has the time to look at the whole picture.
+        if self.kind == Kind::Face && self.name == "xdna" && tiles.len() > 1 {
+            found.extend(self.tile(frame, Rect::new(0, 0, size.width, size.height))?);
+        }
+        for tile in tiles {
             found.extend(self.tile(frame, tile)?);
         }
-        if self.kind == Kind::Plate {
-            if found.is_empty() {
-                let side = (size.width.min(size.height) as f32 * 0.7) as i32;
-                if side >= 320 {
-                    let step_x = ((size.width - side) as f32 / (side as f32 * 0.65))
-                        .ceil()
-                        .max(1.0) as i32;
-                    let step_y = ((size.height - side) as f32 / (side as f32 * 0.65))
-                        .ceil()
-                        .max(1.0) as i32;
-                    for row in 0..=step_y {
-                        for col in 0..=step_x {
-                            let tile = Rect::new(
-                                col * (size.width - side) / step_x,
-                                row * (size.height - side) / step_y,
-                                side,
-                                side,
-                            );
-                            found.extend(self.tile(frame, tile)?);
-                        }
+        if self.kind == Kind::Face {
+            return Ok(merge(found));
+        }
+        if found.is_empty() {
+            let side = (size.width.min(size.height) as f32 * 0.7) as i32;
+            if side >= 320 {
+                let step_x = ((size.width - side) as f32 / (side as f32 * 0.65))
+                    .ceil()
+                    .max(1.0) as i32;
+                let step_y = ((size.height - side) as f32 / (side as f32 * 0.65))
+                    .ceil()
+                    .max(1.0) as i32;
+                for row in 0..=step_y {
+                    for col in 0..=step_x {
+                        let tile = Rect::new(
+                            col * (size.width - side) / step_x,
+                            row * (size.height - side) / step_y,
+                            side,
+                            side,
+                        );
+                        found.extend(self.tile(frame, tile)?);
                     }
                 }
             }
-            found.retain_mut(|detection| {
-                let box2 = &mut detection.bounds;
-                box2.x1 = box2.x1.clamp(0.0, size.width as f32);
-                box2.x2 = box2.x2.clamp(0.0, size.width as f32);
-                box2.y1 = box2.y1.clamp(0.0, size.height as f32);
-                box2.y2 = box2.y2.clamp(0.0, size.height as f32);
-                box2.x2 - box2.x1 >= 5.0 && box2.y2 - box2.y1 >= 3.0
-            });
         }
+        found.retain_mut(|detection| {
+            let box2 = &mut detection.bounds;
+            box2.x1 = box2.x1.clamp(0.0, size.width as f32);
+            box2.x2 = box2.x2.clamp(0.0, size.width as f32);
+            box2.y1 = box2.y1.clamp(0.0, size.height as f32);
+            box2.y2 = box2.y2.clamp(0.0, size.height as f32);
+            box2.x2 - box2.x1 >= 5.0 && box2.y2 - box2.y1 >= 3.0
+        });
         Ok(nms(found, 0.45))
     }
 }
@@ -514,7 +520,7 @@ impl Detector for Rknn {
             map_to_frame(&mut detections, tile, ratio);
             result.extend(detections);
         }
-        Ok(nms(result, 0.45))
+        Ok(merge(result))
     }
 }
 
@@ -524,7 +530,7 @@ fn xdna_models(kind: Kind, accelerator: &str) -> &'static [xdna::Model] {
         file: "face_yunet_xdna.onnx",
         convolutions: 53,
     }];
-    // Finds a few faint faces less, but XDNA1 only runs this format.
+    // XDNA1 only runs this format. Finds 98 % of the faces of the original model, all of the clear ones.
     const FACES_XDNA1: [xdna::Model; 1] = [xdna::Model {
         file: "face_yunet_xdna_xint8.onnx",
         convolutions: 53,
@@ -642,6 +648,23 @@ mod tests {
             let mut detector =
                 Onnx::new(&model, Path::new("/nonexistent"), Kind::Face, false).unwrap();
             assert!(detector.find_drawn_face().unwrap() > 0.8);
+
+            // In the middle of a wide picture, where a tile border cuts the face on each side.
+            let mut wide =
+                Mat::new_rows_cols_with_default(720, 1280, core::CV_8UC3, Scalar::all(90.0))
+                    .unwrap();
+            let place = Rect::new(320, 40, 640, 640);
+            drawn_face()
+                .unwrap()
+                .copy_to(&mut Mat::roi_mut(&mut wide, place).unwrap())
+                .unwrap();
+            let expected = Box2::new(532.0, 240.0, 746.0, 500.0);
+            for name in ["cpu", "xdna"] {
+                detector.name = name;
+                let found = detector.detect(&wide).unwrap();
+                println!("{file} {name}: {found:?}");
+                assert!(found.len() == 1 && found[0].bounds.iou(expected) > 0.7);
+            }
 
             let session = || session(&model, Path::new("/nonexistent"), false).unwrap().0;
             let comparison = compare_faces(session(), session()).unwrap();

@@ -54,14 +54,27 @@ impl Box2 {
         (self.x2 - self.x1).max(0.0) * (self.y2 - self.y1).max(0.0)
     }
 
-    pub fn iou(self, other: Self) -> f32 {
-        let intersection = Self::new(
+    fn intersection(self, other: Self) -> f32 {
+        Self::new(
             self.x1.max(other.x1),
             self.y1.max(other.y1),
             self.x2.min(other.x2),
             self.y2.min(other.y2),
         )
-        .area();
+        .area()
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self::new(
+            self.x1.min(other.x1),
+            self.y1.min(other.y1),
+            self.x2.max(other.x2),
+            self.y2.max(other.y2),
+        )
+    }
+
+    pub fn iou(self, other: Self) -> f32 {
+        let intersection = self.intersection(other);
         if intersection == 0.0 {
             return 0.0;
         }
@@ -122,6 +135,32 @@ pub(super) fn nms(mut detections: Vec<Detection>, overlap: f32) -> Vec<Detection
         {
             result.push(detection);
         }
+    }
+    result
+}
+
+/// Joins boxes of the same face from different tiles: a tile border cuts a face in two, and keeping only one of the
+/// boxes would leave the other half visible. The limit is below the overlap at which `Tracker` replaces a track.
+pub(super) fn merge(detections: Vec<Detection>) -> Vec<Detection> {
+    const SHARE_OF_SMALLER: f32 = 0.4;
+    let mut result: Vec<Detection> = Vec::new();
+    for mut detection in detections {
+        if detection.bounds.area() <= 0.0 {
+            continue;
+        }
+        // A joined box is larger and can reach further boxes.
+        while let Some(index) = result.iter().position(|other| {
+            let smaller = other.bounds.area().min(detection.bounds.area());
+            other.bounds.intersection(detection.bounds) > SHARE_OF_SMALLER * smaller
+        }) {
+            let other = result.swap_remove(index);
+            detection.bounds = detection.bounds.union(other.bounds);
+            detection.confidence = match (detection.confidence, other.confidence) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        result.push(detection);
     }
     result
 }
@@ -348,4 +387,54 @@ fn flow(
         return Ok(no_match());
     }
     Ok((consistent, Point2f::new(x / scale, y / scale)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn detection(x1: f32, x2: f32, confidence: f32) -> Detection {
+        Detection {
+            bounds: Box2::new(x1, 100.0, x2, 300.0),
+            confidence: Some(confidence),
+        }
+    }
+
+    #[test]
+    fn the_halves_of_a_face_become_one_box() {
+        // Cut by both tile borders of a 1280x720 picture (560 and 720), and a second person.
+        let found = merge(vec![
+            detection(490.0, 720.0, 0.9),
+            detection(900.0, 1000.0, 0.7),
+            detection(560.0, 790.0, 0.6),
+        ]);
+        assert_eq!(found.len(), 2);
+        let face = found
+            .iter()
+            .find(|found| found.bounds.x1 < 800.0)
+            .expect("the face");
+        assert_eq!((face.bounds.x1, face.bounds.x2), (490.0, 790.0));
+        assert_eq!(face.confidence, Some(0.9));
+    }
+
+    #[test]
+    fn a_joined_box_reaches_further_boxes() {
+        let found = merge(vec![
+            detection(0.0, 100.0, 0.5),
+            detection(100.0, 200.0, 0.5),
+            detection(40.0, 160.0, 0.5),
+        ]);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].bounds.x1, found[0].bounds.x2), (0.0, 200.0));
+    }
+
+    #[test]
+    fn neighbours_and_empty_boxes_are_not_joined() {
+        let found = merge(vec![
+            detection(0.0, 100.0, 0.5),
+            detection(80.0, 180.0, 0.5),
+            detection(50.0, 50.0, 0.9),
+        ]);
+        assert_eq!(found.len(), 2);
+    }
 }
