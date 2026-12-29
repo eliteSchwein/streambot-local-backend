@@ -26,8 +26,9 @@ use std::{
 const FACE_THRESHOLD: f32 = 0.45;
 const FACE_START: f32 = 0.60;
 const PLATE_THRESHOLD: f32 = 0.30;
-/// The 8-bit model for XDNA1 gives real plates and false hits more confidence than the others.
-const XDNA1_PLATE_THRESHOLD: f32 = 0.50;
+/// The own 8-bit model for XDNA1 gives plates and false hits more confidence than the others. Its confidence has few
+/// steps: many false hits are exactly at 0.50, the next step is usually 0.73.
+const XDNA1_PLATE_THRESHOLD: f32 = 0.55;
 /// European plates are wider than high, also with two lines. Seen at an angle they get narrower, 0.75 in the tests.
 const PLATE_MIN_ASPECT: f32 = 0.6;
 
