@@ -21,6 +21,20 @@ Bots of one streamer send each other alerts, macro triggers and events through t
 - Loops with pauses over 5 seconds (timers) are not detected
 - `npm run type-check` of the cloud frontend was already broken (vue-tsc with TypeScript 7)
 
+# Handoff: sound between bots (30-12-2026)
+
+Behaviour: README, section "Bot2Bot". Code: `src/bot2bot/audio/`, `src/bot2bot/auto.rs` (pairing through the cloud), `src/audio/bots.rs` (devices).
+
+## Decisions
+- Direct over the local network only, never through the cloud. Uncompressed over the REST port, so there is no other port to open and nothing to install
+- The cloud needs no update: the key exchange is an event it passes on. Bots with an older version log that they ignore `event_bot2bot_link`
+- The cloud vouches for the bots, as for all messages. It does not learn the key by reading along, but a manipulated cloud could put itself in between
+- `parec`/`pacat` run with `node.dont-fallback`, so an unplugged microphone is never replaced by another source
+- The two clocks are evened out by one sample more or less per block (`playout.rs`)
+
+## Open
+- Tested with two complete bots, each with its own PipeWire without hardware, on one computer. Not yet between two computers, over Wi-Fi or with a real microphone and OBS
+
 # Handoff: AMD NPU for the webcam blur (29-12-2026)
 
 Behaviour and setup: README, section "AMD NPU for the webcam blur". Code: `src/webcam/blur/xdna.rs`.

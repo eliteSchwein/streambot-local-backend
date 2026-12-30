@@ -139,6 +139,15 @@ Local network:
 - The bots check every 10 seconds whether the other one is there. When one gets a new address, it tells the other. When both change at the same time, pair them again.
 - A bot that is paired and in the cloud is listed once. Messages go over the local network first and through the cloud when that fails; one that arrives twice runs once.
 - The pairings with their keys are in `integrations.json` (`bot2bot.lan`).
+- Bots that are online in the cloud under the same account pair by themselves when they reach each other on the local network. They exchange their addresses and public keys (X25519) through the cloud, which cannot calculate the key from them. This happens when a bot comes online in the cloud or with "Connect" on the audio page. A bot that you disconnected is not paired again until you do it.
+
+Sound between bots (audio page, "Other bots"), only over the local network:
+
+- Every paired bot is an output on the audio page. What you link to it is an own channel ("From ...") on the other bot, with volume and outputs; it starts on the default output there. This channel cannot be linked to a bot, that would be a loop.
+- Chosen microphones of the device streaming page are recording devices on the other computer, for OBS or a camera. Volume, mute and filters are applied before they are sent. The device stays while the sender is offline.
+- Nothing is sent until you link or choose something. A bot accepts sound unless "Accept sound from this bot" is off (`refuse_audio`).
+- The connection is a websocket on the REST port (`/bot2bot/lan/audio`), encrypted with ChaCha20-Poly1305 and a new key each time. The sound is not compressed: 1.5 Mbit/s for the linked channels, 0.8 for each microphone, nothing during silence. From a channel to the speakers of the other bot it takes about 0.14 seconds.
+- Needs `parec` and `pacat`, which come with `pactl`.
 
 Nothing is accepted or forwarded until it is set, per bot:
 
@@ -164,7 +173,7 @@ Macros send with the channel `bot2bot`. `to` is `all`, a bot (id or name) or a l
 - Bots that trigger each other stop after 3 messages. What a bot sends within 5 seconds after a message counts as an answer to it, so in a busy exchange an independent message can be dropped too (it is logged). A loop with longer pauses, for example over a timer, is not detected.
 - A message-only alert is shown for 1 to 300 seconds. Shield Mode stops events of other bots, but not their macros and alerts.
 - 60 messages per 10 seconds and bot are allowed, 32 KiB each. Messages to a bot that is offline or still starting are lost.
-- APIs: `bot2bot_get`, `bot2bot_peer_save` (`id` and the settings above), `bot2bot_peer_remove` (`id`), `bot2bot_send` (`kind` and the `data` of the macro task), `bot2bot_lan_code`, `bot2bot_lan_join` (`code`), `bot2bot_lan_unpair` (`id`). None of them is available through the cloud. The rules are stored in `integrations.json`.
+- APIs: `bot2bot_get`, `bot2bot_peer_save` (`id` and the settings above), `bot2bot_peer_remove` (`id`), `bot2bot_send` (`kind` and the `data` of the macro task), `bot2bot_lan_code`, `bot2bot_lan_join` (`code`), `bot2bot_lan_unpair` (`id`), `bot2bot_lan_search` (`id`), `bot2bot_audio_save` (`id`, `refuse_audio`, `send_microphones`). None of them is available through the cloud. The rules are stored in `integrations.json`.
 
 Events about the bots themselves, without any setup in the rules:
 

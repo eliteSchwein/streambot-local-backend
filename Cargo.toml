@@ -24,6 +24,7 @@ tokio-tungstenite = { version = "0.30", features = ["connect", "rustls-tls-webpk
 futures-util = "0.3"
 url = "2"
 rand = "0.10"
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
 regex = "1"
 uuid = { version = "1", features = ["serde", "v4"] }
 chrono-tz = "0.10.4"

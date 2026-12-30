@@ -1,6 +1,7 @@
 //! The other bots of the streamer and what each of them may do here. Stored in the `bot2bot` section of
 //! `integrations.json`, keyed by the instance id the cloud gives a bot.
 use crate::{bot2bot::watch::BITRATE_UNSTABLE, config::integrations, macros::js, twitch::events::normalize_config_name};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 /// Events that never leave this bot: chat is far too frequent for the cloud, the cloud sends Ko-fi events
@@ -29,6 +30,10 @@ pub struct LanPeer {
     pub problem: String,
 }
 
+/// A microphone another bot sends, by its id there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemoteMicrophone { pub id: String, pub name: String }
+
 /// Nothing is allowed or forwarded until it is configured.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rules {
@@ -38,6 +43,12 @@ pub struct Rules {
     pub allowed_macros: Vec<String>,
     pub allowed_events: Vec<String>,
     pub forward_events: Vec<String>,
+    /// Sound is accepted unless this is set: a bot only sends what was chosen for this one.
+    pub refuse_audio: bool,
+    /// The microphones it gets from this bot.
+    pub send_microphones: Vec<String>,
+    /// The microphones it sent last. Their devices stay while it is offline.
+    pub received_microphones: Vec<RemoteMicrophone>,
 }
 
 fn names(value: &Value) -> Vec<String> {
@@ -62,11 +73,15 @@ impl Rules {
             allowed_macros: names(&value["allowed_macros"]),
             allowed_events: events(&value["allowed_events"]),
             forward_events: events(&value["forward_events"]),
+            refuse_audio: value["refuse_audio"] == true,
+            send_microphones: names(&value["send_microphones"]),
+            received_microphones: serde_json::from_value(value["received_microphones"].clone()).unwrap_or_default(),
         }
     }
 
     pub fn to_value(&self) -> Value {
-        json!({"name": self.name, "allow_alerts": self.allow_alerts, "allowed_macros": self.allowed_macros, "allowed_events": self.allowed_events, "forward_events": self.forward_events})
+        json!({"name": self.name, "allow_alerts": self.allow_alerts, "allowed_macros": self.allowed_macros, "allowed_events": self.allowed_events, "forward_events": self.forward_events,
+            "refuse_audio": self.refuse_audio, "send_microphones": self.send_microphones, "received_microphones": self.received_microphones})
     }
 
     /// Why a message of this bot is not run.

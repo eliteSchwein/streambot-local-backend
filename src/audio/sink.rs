@@ -158,6 +158,16 @@ async fn ensure_sink(sink: &str) {
     }
 }
 
+/// Ends an interface: its loopbacks and its sink.
+pub async fn remove(interface: &str) {
+    setup(interface, &[], false).await;
+    let sink = sink_name(interface);
+    let Ok(modules) = pulse::run(&["list", "modules", "short"]).await else { return };
+    for line in modules.lines().filter(|line| line.split_whitespace().any(|part| part.strip_prefix("sink_name=") == Some(sink.as_str()))) {
+        if let Some(id) = line.split_whitespace().next() { let _ = pulse::run(&["unload-module", id]).await; }
+    }
+}
+
 async fn sink_exists(sink: &str) -> bool {
     pulse::run(&["list", "sinks", "short"]).await.is_ok_and(|output| output.lines().any(|line| line.split_whitespace().nth(1) == Some(sink)))
 }
@@ -464,6 +474,7 @@ async fn send_changed_update() {
 #[cfg(not(test))]
 async fn restore_routing() {
     super::cable_runtime::sync().await;
+    if let Err(error) = crate::bot2bot::audio::sync_devices().await { log::warn(&format!("audio outputs of other bots not restored: {error}")); }
     let interfaces = data_snapshot();
     futures_util::future::join_all(interfaces.iter().filter(|(_, state)| is_enabled(&state["pipewire_sink"])).map(|(key, state)| async move {
         let linked = super::linked_outputs_of(state);

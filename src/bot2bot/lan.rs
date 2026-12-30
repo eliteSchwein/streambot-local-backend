@@ -21,6 +21,8 @@ use tokio::sync::{mpsc, oneshot};
 const PATH: &str = "/bot2bot/lan";
 const CODE_PREFIX: &str = "sb2b1.";
 pub const CODE_VALID: Duration = Duration::from_secs(600);
+/// The other bot uses it within seconds.
+const AGREED_VALID: Duration = Duration::from_secs(60);
 const HELLO_INTERVAL: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// Longer than the receiver needs for a message, see `receive`.
@@ -39,7 +41,7 @@ const MAX_NAME: usize = 60;
 /// What a bot gets that is not paired, or that sends a used or expired code.
 const UNKNOWN: &str = "does not know this bot (any more), pair them again";
 
-type Key = [u8; 32];
+pub type Key = [u8; 32];
 
 /// A paired bot as it is stored.
 #[derive(Clone, Serialize, Deserialize)]
@@ -66,13 +68,17 @@ mod key_text {
 
 /// What the pairing code holds.
 #[derive(Serialize, Deserialize)]
-struct Code {
-    id: String,
-    addresses: Vec<Ipv4Addr>,
-    port: u16,
+pub struct Code {
+    pub id: String,
+    pub addresses: Vec<Ipv4Addr>,
+    pub port: u16,
     #[serde(with = "key_text")]
-    key: Key,
+    pub key: Key,
 }
+
+/// How to reach a paired bot, for connections next to the messages.
+#[derive(Clone)]
+pub struct Contact { pub own_id: String, pub id: String, pub address: Ipv4Addr, pub port: u16, pub key: Key }
 
 #[derive(Serialize, Deserialize)]
 struct Envelope {
@@ -108,7 +114,15 @@ struct Link {
 }
 
 #[derive(Default)]
-struct Links { id: String, list: Vec<Link>, pending: Option<(Key, Instant)> }
+struct Links {
+    id: String,
+    list: Vec<Link>,
+    pending: Option<(Key, Instant)>,
+    /// Keys agreed on through the cloud, see `auto`. Each works once, like a code.
+    agreed: Vec<(Key, Instant)>,
+    /// The bots of the cloud that were unpaired here: they are not paired again automatically.
+    declined: Vec<String>,
+}
 
 /// The connection to the rest of the bot; the tests run two bots in one process.
 pub struct Hooks {
@@ -131,25 +145,25 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).connect_timeout(CONNECT_TIMEOUT).timeout(REQUEST_TIMEOUT).build().unwrap_or_default()
 });
 
-fn mac(key: &Key, parts: Value) -> Hmac<Sha256> {
+pub fn mac(key: &Key, parts: Value) -> Hmac<Sha256> {
     // A JSON list keeps the parts apart, whatever they contain.
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes keys of any length");
     mac.update(parts.to_string().as_bytes());
     mac
 }
 
-fn sign(key: &Key, parts: Value) -> String { URL_SAFE_NO_PAD.encode(mac(key, parts).finalize().into_bytes()) }
+pub fn sign(key: &Key, parts: Value) -> String { URL_SAFE_NO_PAD.encode(mac(key, parts).finalize().into_bytes()) }
 
-fn is_signed(key: &Key, parts: Value, signature: &str) -> bool {
+pub fn is_signed(key: &Key, parts: Value, signature: &str) -> bool {
     URL_SAFE_NO_PAD.decode(signature).is_ok_and(|signature| mac(key, parts).verify_slice(&signature).is_ok())
 }
 
 fn derive_key(code: &Key, joining_nonce: &str, showing_nonce: &str) -> Key { mac(code, json!(["key", joining_nonce, showing_nonce])).finalize().into_bytes().into() }
 
-fn nonce() -> String { URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>()) }
+pub fn nonce() -> String { URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>()) }
 
 /// Private networks, this machine, and 100.64.0.0/10, which VPNs such as Tailscale use.
-fn is_local(address: Ipv4Addr) -> bool {
+pub fn is_local(address: Ipv4Addr) -> bool {
     let [a, b, ..] = address.octets();
     address.is_private() || address.is_loopback() || address.is_link_local() || (a == 100 && (64..128).contains(&b))
 }
@@ -183,6 +197,14 @@ impl Bot {
 impl Links {
     fn find(&mut self, id: &str) -> Option<&mut Link> { self.list.iter_mut().find(|link| link.bot.id == id) }
 
+    /// Whether a key is valid for pairing.
+    fn is_pending(&self, key: &Key) -> bool { self.pending.iter().chain(&self.agreed).any(|(pending, until)| pending == key && *until > Instant::now()) }
+
+    fn use_up(&mut self, key: &Key) {
+        self.pending.take_if(|(pending, _)| pending == key);
+        self.agreed.retain(|(agreed, until)| agreed != key && *until > Instant::now());
+    }
+
     fn peers(&self) -> Vec<LanPeer> {
         self.list.iter().map(|link| LanPeer { lan_id: link.bot.id.clone(), id: link.bot.peer_id().to_owned(), name: link.bot.name.clone(), online: link.online, problem: link.problem.clone() }).collect()
     }
@@ -207,6 +229,7 @@ impl Node {
             Ok(bot) => Some(bot),
             Err(error) => { log::warn(&format!("bot2bot: a stored bot of the local network is ignored: {error}")); None }
         }).collect();
+        links.declined = stored["declined"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
         links.list.retain(|link| bots.iter().any(|bot| bot.id == link.bot.id && bot.key == link.bot.key));
         for bot in bots { if links.find(&bot.id).is_none() { self.add(&mut links, bot); } }
         self.tell(&links);
@@ -214,6 +237,7 @@ impl Node {
 
     /// Replaces an older pairing with the same bot.
     fn add(self: &Arc<Self>, links: &mut Links, bot: Bot) {
+        links.declined.retain(|id| bot.cloud_id != *id);
         links.list.retain(|link| link.bot.id != bot.id && (bot.cloud_id.is_empty() || link.bot.cloud_id != bot.cloud_id));
         let (queue, messages) = mpsc::channel(MAX_QUEUED);
         runtime::spawn(self.clone().run_link(bot.id.clone(), messages));
@@ -224,7 +248,7 @@ impl Node {
         let _saving = self.saving.lock().await;
         let stored = {
             let links = self.links();
-            json!({"id": links.id, "bots": links.list.iter().map(|link| &link.bot).collect::<Vec<_>>()})
+            json!({"id": links.id, "bots": links.list.iter().map(|link| &link.bot).collect::<Vec<_>>(), "declined": links.declined})
         };
         (self.hooks.save)(stored).await
     }
@@ -245,7 +269,30 @@ impl Node {
     /// Pairs with the bot that shows `code`. Answers its name.
     pub async fn join(self: &Arc<Self>, code: &str) -> Result<String> {
         let encoded = code.trim().strip_prefix(CODE_PREFIX).ok_or_else(|| anyhow!("this is not a pairing code"))?;
-        let code: Code = URL_SAFE_NO_PAD.decode(encoded).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).context("the pairing code is incomplete")?;
+        self.join_with(URL_SAFE_NO_PAD.decode(encoded).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).context("the pairing code is incomplete")?).await
+    }
+
+    pub fn own_id(&self) -> String { self.links().id.clone() }
+
+    /// Lets the bot that knows this key pair once, like a shown code.
+    pub fn expect(&self, key: Key) {
+        let mut links = self.links();
+        links.agreed.retain(|(_, until)| *until > Instant::now());
+        links.agreed.push((key, Instant::now() + AGREED_VALID));
+    }
+
+    pub fn has_declined(&self, cloud_id: &str) -> bool { self.links().declined.iter().any(|id| id == cloud_id) }
+
+    /// Whether the bot of the cloud needs a (new) pairing.
+    pub fn needs_pairing(&self, cloud_id: &str) -> bool { !self.links().list.iter().any(|link| link.bot.cloud_id == cloud_id && (link.online || link.problem != UNKNOWN)) }
+
+    pub fn contact(&self, id: &str) -> Option<Contact> {
+        let mut links = self.links();
+        let own_id = links.id.clone();
+        links.find(id).map(|link| Contact { own_id, id: link.bot.id.clone(), address: link.bot.address, port: link.bot.port, key: link.bot.key })
+    }
+
+    pub async fn join_with(self: &Arc<Self>, code: Code) -> Result<String> {
         let own_id = self.links().id.clone();
         ensure!(code.id != own_id, "this code is from this bot, enter it on the other one");
         let own = (self.hooks.identity)().await;
@@ -280,6 +327,7 @@ impl Node {
             let mut links = self.links();
             let before = links.list.len();
             links.list.retain(|link| link.bot.peer_id() != peer_id);
+            if links.list.len() != before && !links.declined.iter().any(|id| id == peer_id) { links.declined.push(peer_id.to_owned()); }
             self.tell(&links);
             links.list.len() != before
         };
@@ -297,7 +345,7 @@ impl Node {
             if envelope.to != links.id || envelope.from == links.id { return None; }
             match links.find(&envelope.from).map(|link| link.bot.key).filter(signed) {
                 Some(key) => (key, false),
-                None => (links.pending.filter(|(key, until)| *until > Instant::now() && signed(key))?.0, true),
+                None => (links.pending.iter().chain(&links.agreed).find(|(key, until)| *until > Instant::now() && signed(key))?.0, true),
             }
         };
         let body: Value = serde_json::from_str(&envelope.body).ok()?;
@@ -316,8 +364,8 @@ impl Node {
         {
             let mut links = self.links();
             // Another request may have used the code in the meantime.
-            if links.pending.is_none_or(|(key, _)| key != *code) { return json!({"error": "the code was used already"}); }
-            links.pending = None;
+            if !links.is_pending(code) { return json!({"error": "the code was used already"}); }
+            links.use_up(code);
             let bot = Bot { id: id.to_owned(), name: name.clone(), cloud_id: text(body, "cloud_id"), address: source, port, key: derive_key(code, &text(body, "nonce"), &showing_nonce) };
             self.add(&mut links, bot);
             self.tell(&links);
@@ -538,6 +586,29 @@ mod tests {
         a.node.links().pending.as_mut().unwrap().1 = Instant::now();
         assert!(c.node.join(&code).await.unwrap_err().to_string().contains("expired"));
         assert!(a.node.show_code(vec![Ipv4Addr::new(8, 8, 8, 8)]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_agreed_key_pairs_once_and_an_unpaired_bot_stays_unpaired() {
+        let (a, b, c) = (bot("A", "cloud-a", Value::Null, 0).await, bot("B", "cloud-b", Value::Null, 0).await, bot("C", "cloud-c", Value::Null, 0).await);
+        let code = || Code { id: a.node.own_id(), addresses: vec![Ipv4Addr::LOCALHOST], port: a.port, key: [9; 32] };
+        assert!(b.node.needs_pairing("cloud-a") && b.node.join_with(code()).await.is_err());
+        // A code that is shown at the same time stays valid.
+        let shown = a.node.show_code(vec![Ipv4Addr::LOCALHOST]).await.unwrap();
+        a.node.expect([9; 32]);
+        b.node.join_with(code()).await.unwrap();
+        assert!(c.node.join_with(code()).await.is_err(), "used already");
+        c.node.join(&shown).await.unwrap();
+        settle(&b).await;
+        assert!(!b.node.needs_pairing("cloud-a"));
+
+        assert!(b.node.unpair("cloud-a").await.unwrap());
+        let stored = b.saved.lock().unwrap().clone();
+        let restarted = bot("B", "cloud-b", stored, 0).await;
+        assert!(b.node.has_declined("cloud-a") && restarted.node.has_declined("cloud-a") && !a.node.has_declined("cloud-b"));
+        // Pairing them on purpose ends that.
+        b.node.join(&a.node.show_code(vec![Ipv4Addr::LOCALHOST]).await.unwrap()).await.unwrap();
+        assert!(!b.node.has_declined("cloud-a"));
     }
 
     #[tokio::test]

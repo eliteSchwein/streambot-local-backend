@@ -4,6 +4,8 @@
 //! What a macro or an alert gets from another bot is only in `${bot2bot....}`: it cannot replace the
 //! variables of this bot, which macros may use in commands and requests. An event has its fields at the
 //! top level as well, like the same event of this bot.
+pub mod audio;
+mod auto;
 mod bitrate;
 mod lan;
 mod peers;
@@ -16,7 +18,7 @@ use lan::{Hooks, Identity, Node, Outcome};
 use peers::{AllRules, LanPeer, Peer, Rules};
 use presence::Presence;
 use serde_json::{json, Map, Value};
-use std::{sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
+use std::{collections::HashMap, sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
 use tokio::sync::{mpsc, oneshot};
 
 pub use task::register_task;
@@ -44,6 +46,10 @@ struct State {
     /// The ids of these messages.
     ids: Vec<(Instant, String)>,
     presence: Presence,
+    /// Bots that just came online in the cloud, until `watch` looks for them on the local network.
+    arrived: Vec<String>,
+    /// What became of looking for bots of the cloud on the local network, for the panel.
+    searches: HashMap<String, Value>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
@@ -65,6 +71,9 @@ impl State {
             entry["known"] = json!(known);
             entry["cloud"] = json!(self.online.iter().any(|listed| listed.id == peer.id));
             entry["lan"] = lan.map_or(Value::Null, |lan| json!({"online": lan.online, "problem": lan.problem}));
+            entry["audio"] = lan.map_or(Value::Null, |lan| audio::status(&lan.lan_id));
+            entry["audio_output"] = lan.map_or(Value::Null, |lan| json!(crate::audio::bots::output_sink(&lan.lan_id)));
+            entry["search"] = self.searches.get(&peer.id).cloned().unwrap_or(Value::Null);
             list.push(entry);
         };
         for peer in &self.online { add(peer, true); }
@@ -119,7 +128,10 @@ impl State {
 static RULES_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Called with the state locked, so the panels get the changes in order.
-fn notify(state: &State) { registry::notify("notify_bot2bot_update", state.view()); }
+fn notify(state: &State) {
+    registry::notify("notify_bot2bot_update", state.view());
+    audio::changed();
+}
 
 pub async fn init() {
     let section = {
@@ -160,7 +172,7 @@ static NODE: LazyLock<Arc<Node>> = LazyLock::new(|| Node::new(Hooks {
     })),
 }));
 
-pub fn routes() -> axum::Router { NODE.routes() }
+pub fn routes() -> axum::Router { NODE.routes().merge(audio::routes()) }
 
 /// Takes over the paired bots. The rules of one that got an id from the cloud move there.
 fn set_lan(list: Vec<LanPeer>) {
@@ -186,9 +198,11 @@ fn set_lan(list: Vec<LanPeer>) {
 pub fn set_peers(list: &Value) {
     let text = |peer: &Value, key: &str| peer[key].as_str().unwrap_or_default().to_owned();
     let mut state = state();
+    let before: Vec<String> = state.online.iter().filter(|peer| peer.online).map(|peer| peer.id.clone()).collect();
     state.online = list.as_array().into_iter().flatten()
         .map(|peer| Peer { id: text(peer, "instance_id"), name: text(peer, "name"), online: peer["online"] == true })
         .filter(|peer| !peer.id.is_empty()).collect();
+    state.arrived = state.online.iter().filter(|peer| peer.online && (!before.contains(&peer.id) || state.arrived.contains(&peer.id))).map(|peer| peer.id.clone()).collect();
     notify(&state);
 }
 
@@ -203,7 +217,7 @@ pub fn handle_result(message: &Value) {
 }
 
 /// `bot2bot_message`: one worker takes the messages in the order they arrived.
-pub fn queue_message(message: Value) { queue(message, None); }
+pub fn queue_message(message: Value) { if !auto::take(&message) { queue(message, None); } }
 
 type Done = oneshot::Sender<Result<(), String>>;
 
@@ -441,12 +455,43 @@ pub fn forward_event(name: &str, variables: &Map<String, Value>) {
 
 async fn save_peer(data: &Value) -> Result<Value, String> {
     let id = data["id"].as_str().map(str::trim).filter(|id| !id.is_empty()).ok_or("id is required")?.to_owned();
-    let mut rules = Rules::from_value(data);
-    rules.name = {
+    let given = Rules::from_value(data);
+    // The sound has its own settings (`save_audio`), this request does not have them.
+    change_rules(&id, |rules| *rules = Rules { name: String::new(), refuse_audio: rules.refuse_audio, send_microphones: std::mem::take(&mut rules.send_microphones), received_microphones: std::mem::take(&mut rules.received_microphones), ..given }).await
+}
+
+/// Changes what is stored about a bot that is known.
+async fn change_rules(id: &str, change: impl FnOnce(&mut Rules)) -> Result<Value, String> {
+    let name = {
         let state = state();
-        state.name(&id).or_else(|| state.rules.iter().find(|(peer, _)| *peer == id).map(|(_, rules)| rules.name.clone())).ok_or("unknown bot")?
+        state.name(id).or_else(|| state.rules.iter().find(|(peer, _)| peer == id).map(|(_, rules)| rules.name.clone())).ok_or("unknown bot")?
     };
-    store(|peers| { peers.insert(id, rules.to_value()); }).await
+    store(|peers| {
+        let mut rules = peers.get(id).map(Rules::from_value).unwrap_or_default();
+        change(&mut rules);
+        rules.name = name;
+        peers.insert(id.to_owned(), rules.to_value());
+    }).await
+}
+
+/// `refuse_audio` and `send_microphones` of a bot, each one only when it is given.
+async fn save_audio(data: &Value) -> Result<Value, String> {
+    let id = data["id"].as_str().filter(|id| !id.is_empty()).ok_or("id is required")?;
+    let given = Rules::from_value(data);
+    let known = crate::webcam::microphones::all().await;
+    if given.send_microphones.iter().any(|id| !known.iter().any(|microphone| microphone.id == *id)) { return Err("unknown microphone".into()); }
+    change_rules(id, |rules| {
+        if data["refuse_audio"].is_boolean() { rules.refuse_audio = given.refuse_audio; }
+        if data["send_microphones"].is_array() { rules.send_microphones = given.send_microphones; }
+    }).await
+}
+
+/// Looks for a bot of the cloud on the local network. The panel sees the result in the state.
+async fn search(data: &Value) -> Result<Value, String> {
+    let id = data["id"].as_str().filter(|id| !id.is_empty()).ok_or("id is required")?;
+    if !state().online.iter().any(|peer| peer.id == id && peer.online) { return Err("this bot is not online in the cloud".into()); }
+    auto::search(id).await;
+    Ok(state().view())
 }
 
 async fn store(edit: impl FnOnce(&mut Map<String, Value>)) -> Result<Value, String> {
@@ -502,6 +547,8 @@ pub fn register_apis() -> Result<(), String> {
     }))?;
     register(FnApi::post("bot2bot/send", "bot2bot_send", |data| async move { send_from_api(&data).await.unwrap_or_else(api_error) }))?;
     register(FnApi::post("bot2bot/lan/code", "bot2bot_lan_code", |_| async { show_code().await.unwrap_or_else(api_error) }))?;
+    register(FnApi::post("bot2bot/lan/search", "bot2bot_lan_search", |data| async move { search(&data).await.unwrap_or_else(api_error) }))?;
+    register(FnApi::post("bot2bot/audio/save", "bot2bot_audio_save", |data| async move { save_audio(&data).await.unwrap_or_else(api_error) }))?;
     register(FnApi::post("bot2bot/lan/join", "bot2bot_lan_join", |data| async move { join(&data).await.unwrap_or_else(api_error) }))?;
     register(FnApi::post("bot2bot/lan/unpair", "bot2bot_lan_unpair", |data| async move { unpair(&data).await.unwrap_or_else(api_error) }))
 }

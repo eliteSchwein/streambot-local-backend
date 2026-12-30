@@ -2,6 +2,7 @@
 //! AudioHelper). State lives in `streambot-audio.json` / `streambot-audio-presets.json` next to
 //! the settings; the sound server is only reached through `pulse` (pactl) and `sink`.
 pub mod api;
+pub mod bots;
 pub mod cable_runtime;
 pub mod pulse;
 pub mod sink;
@@ -219,9 +220,11 @@ pub fn save_volumes() {
             entry["linked_output"] = linked.first().map_or(Value::Null, |first| json!(first));
             entry["linked_outputs"] = json!(linked);
         }
+        if state["remote_bot"].is_string() { entry["remote_bot"] = state["remote_bot"].clone(); }
         (key.clone(), entry)
     }).collect();
     write_json(&volume_path(), &Value::Object(saved), "audio volumes");
+    crate::bot2bot::audio::changed();
 }
 
 fn save_presets() { let presets = Value::Object(audio().presets.clone()); write_json(&presets_path(), &presets, "audio presets"); }
@@ -383,7 +386,7 @@ pub async fn available_outputs() -> Vec<Value> {
         let description_of = |name: &str| details.get(name).and_then(|detail| detail["description"].as_str()).map(str::to_owned);
 
         let names_by_id: HashMap<String, String> = sinks.iter()
-            .filter(|(id, name, ..)| !id.is_empty() && !name.is_empty() && (!pulse::is_streambot_sink(name, description_of(name).as_deref()) || virtual_cable::is_sink(name)))
+            .filter(|(id, name, ..)| !id.is_empty() && !name.is_empty() && (!pulse::is_streambot_sink(name, description_of(name).as_deref()) || virtual_cable::is_sink(name) || bots::output_name(name).is_some()))
             .map(|(id, name, ..)| (id.clone(), name.clone())).collect();
         let links = sink::active_links(&names_by_id).await;
         let cables = virtual_cable::cables();
@@ -391,13 +394,14 @@ pub async fn available_outputs() -> Vec<Value> {
         for (id, name, driver, format) in sinks {
             if name.is_empty() { continue; }
             let detail = details.get(&name).cloned().unwrap_or(Value::Null);
-            if pulse::is_streambot_sink(&name, detail["description"].as_str()) && !virtual_cable::is_sink(&name) { continue; }
+            let remote_bot = bots::output_name(&name);
+            if pulse::is_streambot_sink(&name, detail["description"].as_str()) && !virtual_cable::is_sink(&name) && remote_bot.is_none() { continue; }
             let is_default = default_sink.as_deref() == Some(name.as_str());
             let state = detail["state"].as_str().map(str::to_owned);
             let active = is_default && state.as_deref().unwrap_or_default().to_uppercase() == "RUNNING";
             let cable = cables.iter().find(|cable| virtual_cable::sink_name(&cable.id) == name);
             outputs.push(json!({
-                "id": id, "name": name, "description": cable.map(|cable| cable.name.as_str()).or_else(|| detail["description"].as_str()).unwrap_or(&name), "driver": driver, "format": format, "state": state,
+                "id": id, "name": name, "remote_bot": remote_bot, "description": cable.map(|cable| cable.name.as_str()).or(remote_bot.as_deref()).or_else(|| detail["description"].as_str()).unwrap_or(&name), "driver": driver, "format": format, "state": state,
                 "volume": detail.get("volume").cloned().unwrap_or(Value::Null), "muted": detail["muted"] == json!(true),
                 "is_default": is_default, "default": is_default, "is_active_default": active, "active": active,
                 "linked_interfaces": linked_interfaces_for(&name, &links),
@@ -504,6 +508,7 @@ pub async fn link_output(interface: &str, output_name: &str) -> Value {
         let audio = audio();
         let Some(state) = audio.data.get(interface) else { return json!({"error": "unknown interface"}) };
         if !is_enabled(&state["pipewire_sink"]) { return json!({"error": "interface is not a pipewire sink"}); }
+        if bots::is_loop(state, output_name) { return json!({"error": "the sound of another bot cannot be sent to a bot"}); }
     }
     if output_name.is_empty() { return json!({"error": "missing output"}); }
     let Some(output) = available_outputs().await.into_iter().find(|item| item["name"] == output_name) else { return json!({"error": "unknown output"}) };
@@ -694,7 +699,8 @@ async fn apply_preset_interface(key: &str, preset: &Value) {
     if !exists { return; }
 
     if pipewire && preset["outputs"][key].is_array() {
-        let linked = normalize_linked_outputs(&preset["outputs"][key]);
+        let mut linked = normalize_linked_outputs(&preset["outputs"][key]);
+        if let Some(state) = audio().data.get(key) { linked.retain(|output| !bots::is_loop(state, output)); }
         if let Some(state) = audio().data.get_mut(key) { set_linked(state, &linked); }
         sink::setup(key, &linked, false).await;
     }
@@ -729,8 +735,9 @@ async fn apply_preset_interface(key: &str, preset: &Value) {
 
 /// TS `initAudio`.
 pub async fn init() {
-    let config = config_with_defaults();
+    let mut config = config_with_defaults();
     let saved = read_json(&volume_path(), "saved audio volumes");
+    config.extend(bots::saved_interfaces(&saved));
     {
         let presets = match read_json(&presets_path(), "audio presets") { Value::Object(map) => map, _ => Map::new() };
         let mut audio = audio();

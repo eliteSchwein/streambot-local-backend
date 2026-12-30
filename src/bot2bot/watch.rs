@@ -16,7 +16,10 @@ pub fn start() {
         loop {
             tokio::time::sleep(CHECK_INTERVAL).await;
             // The macros are not loaded before.
-            if boot::is_ready() { for change in changes(&mut state(), Instant::now()) { tell(change); } }
+            if !boot::is_ready() { continue; }
+            for change in changes(&mut state(), Instant::now()) { tell(change); }
+            let arrived = std::mem::take(&mut state().arrived);
+            super::auto::came_online(arrived);
         }
     });
     runtime::spawn(async {

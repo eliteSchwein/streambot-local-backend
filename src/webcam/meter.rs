@@ -1,5 +1,6 @@
 //! Live sound levels of a microphone for the panel, before and after its filters. They come from an own small ffmpeg,
-//! so they work without a running camera, and only while somebody watches. No sound leaves the bot here.
+//! so they work without a running camera, and only while somebody watches. `sound` is for other bots of the streamer, which
+//! get the microphones that are chosen for them (`bot2bot::audio`).
 use super::{control::TAKE_COMMANDS_OFTEN, devices::AudioSource, ffmpeg, microphones::{self, Microphone}, runtime_state, tuning::Told};
 use crate::internal::{log, runtime};
 use axum::extract::ws::Utf8Bytes;
@@ -89,8 +90,9 @@ fn current(id: &str) -> Result<Option<Microphone>, ()> {
     Ok(microphones::is_present(microphone, sources).then(|| microphone.clone()))
 }
 
-/// Until the microphone needs another ffmpeg.
-async fn measure(microphone: &Microphone, changes: &mut watch::Receiver<()>, frames: &watch::Sender<Frame>) -> io::Result<()> {
+/// Passes the output of an ffmpeg with the filters of the microphone to `take`, in pieces of `frame_bytes`, until the
+/// microphone needs another ffmpeg.
+async fn read(microphone: &Microphone, changes: &mut watch::Receiver<()>, arguments: fn(&str, &str) -> Vec<String>, frame_bytes: usize, take: &mut (dyn FnMut(&[u8]) + Send)) -> io::Result<()> {
     // The delay is for the picture of the camera, the meter shows the sound as it comes in.
     let undelayed = |microphone: Microphone| Microphone { delay: 0, ..microphone };
     let mut told = Told::new([&undelayed(microphone.clone())]);
@@ -98,14 +100,14 @@ async fn measure(microphone: &Microphone, changes: &mut watch::Receiver<()>, fra
     let mut child = Command::new(ffmpeg()).args(arguments(&microphone.source, &chain)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn()?;
     let missing = || io::Error::other("no pipe to ffmpeg");
     let (mut stdin, mut stdout) = (child.stdin.take().ok_or_else(missing)?, child.stdout.take().ok_or_else(missing)?);
-    let mut samples = Vec::with_capacity(FRAME_BYTES);
+    let mut samples = Vec::with_capacity(frame_bytes);
     loop {
         // Unlike `read_exact` this keeps a partly read frame when a change comes first.
-        let mut rest = (&mut stdout).take((FRAME_BYTES - samples.len()) as u64);
+        let mut rest = (&mut stdout).take((frame_bytes - samples.len()) as u64);
         tokio::select! {
             read = rest.read_buf(&mut samples) => {
                 if read? == 0 { return Err(io::Error::other(format!("ffmpeg stopped ({})", child.wait().await?))); }
-                if samples.len() == FRAME_BYTES { frames.send_replace(Some(levels(&samples))); samples.clear(); }
+                if samples.len() == frame_bytes { take(&samples); samples.clear(); }
             }
             _ = changes.changed() => {
                 let Ok(Some(now)) = current(&microphone.id) else { return Ok(()) };
@@ -116,20 +118,35 @@ async fn measure(microphone: &Microphone, changes: &mut watch::Receiver<()>, fra
     }
 }
 
-async fn run(id: String, frames: watch::Sender<Frame>) {
+/// Until the microphone is removed. One that is not connected is waited for.
+async fn follow(id: &str, what: &str, arguments: fn(&str, &str) -> Vec<String>, frame_bytes: usize, take: &mut (dyn FnMut(&[u8]) + Send)) {
     let mut changes = CHANGED.subscribe();
-    let measuring = async {
-        while let Ok(microphone) = current(&id) {
-            let Some(microphone) = microphone else {
-                if changes.changed().await.is_err() { return; }
-                continue;
-            };
-            if let Err(error) = measure(&microphone, &mut changes, &frames).await {
-                log::warn(&format!("sound level of {} stopped: {error}", microphone.name));
-                tokio::time::sleep(RETRY_DELAY).await;
-            }
+    while let Ok(microphone) = current(id) {
+        let Some(microphone) = microphone else {
+            if changes.changed().await.is_err() { return; }
+            continue;
+        };
+        if let Err(error) = read(&microphone, &mut changes, arguments, frame_bytes, take).await {
+            log::warn(&format!("{what} of {} stopped: {error}", microphone.name));
+            tokio::time::sleep(RETRY_DELAY).await;
         }
-    };
+    }
+}
+
+fn sound_arguments(source: &str, chain: &str) -> Vec<String> {
+    let filter = format!("[0:a:0]aresample=async=1,{chain},pan=mono|c0=0.5*c0+0.5*c1[sound]");
+    let [option, period] = TAKE_COMMANDS_OFTEN;
+    ["-hide_banner", "-loglevel", "error", option, period, "-f", "pulse", "-fragment_size", "1920", "-i", source, "-filter_complex", &filter, "-map", "[sound]",
+        "-ar", "48000", "-f", "s16le", "-flush_packets", "1", "pipe:1"].map(str::to_owned).to_vec()
+}
+
+/// The sound of a microphone after its volume and filters, for another bot: 16 bit, 48 kHz, one channel, 10 ms at a time.
+/// Muted it is silent.
+pub async fn sound(id: &str, take: &mut (dyn FnMut(&[u8]) + Send)) { follow(id, "sound", sound_arguments, 960, take).await }
+
+async fn run(id: String, frames: watch::Sender<Frame>) {
+    let mut take = |samples: &[u8]| { frames.send_replace(Some(levels(samples))); };
+    let measuring = follow(&id, "sound level", arguments, FRAME_BYTES, &mut take);
     // Nobody watches any more: dropping `measuring` ends its ffmpeg.
     tokio::select! { () = measuring => {}, () = frames.closed() => {} }
 }

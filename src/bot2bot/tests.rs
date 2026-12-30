@@ -177,6 +177,12 @@ async fn rules_are_saved_and_outlive_the_cloud_connection() {
     assert_eq!((view["peers"][0]["name"].clone(), view["peers"][0]["allow_alerts"].clone()), (json!("Bot B"), json!(true)));
     assert!(save_peer(&json!({"id": "unknown", "allow_alerts": true})).await.is_err());
 
+    // The sound has its own settings: neither request touches those of the other.
+    save_audio(&json!({"id": "id-b", "refuse_audio": true})).await.unwrap();
+    assert!(save_audio(&json!({"id": "id-b", "send_microphones": ["not-there"]})).await.is_err());
+    let view = save_peer(&json!({"id": "id-b", "allow_alerts": true, "allowed_macros": ["wave"]})).await.unwrap();
+    assert_eq!((view["peers"][0]["refuse_audio"].clone(), view["peers"][0]["allow_alerts"].clone()), (json!(true), json!(true)));
+
     set_peers(&Value::Null);
     state().rules.clear();
     init().await;

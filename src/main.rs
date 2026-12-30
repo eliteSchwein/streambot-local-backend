@@ -117,7 +117,9 @@ async fn initialize(config: &Config) -> crate::abstracts::cache::CacheResult<()>
     let audio_init = internal::runtime::spawn(state::track("audio", async {
         // The cable sinks must exist before the audio routing is restored.
         audio::cable_runtime::init().await;
+        if let Err(error) = bot2bot::audio::sync_devices().await { log::warn(&format!("audio outputs of other bots not ready: {error}")); }
         audio::init().await;
+        bot2bot::audio::start();
     }));
 
     // Never blocks the boot: retries in the background until Postgres is up.
