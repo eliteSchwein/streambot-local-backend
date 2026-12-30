@@ -143,7 +143,7 @@ Local network:
 
 Sound between bots (audio page, "Other bots"), only over the local network:
 
-- Every paired bot is an output on the audio page. What you link to it is an own channel ("From ...") on the other bot, with volume and outputs; it starts on the default output there. This channel cannot be linked to a bot, that would be a loop.
+- Every paired bot has a card on the audio page, below the grid with the local channels and outputs. "Send there" links channels to the bot, "From there" has the volume and the outputs for what it sends; that starts on the default output. This channel cannot be linked to a bot, that would be a loop.
 - Chosen microphones of the device streaming page are recording devices on the other computer, for OBS or a camera. Volume, mute and filters are applied before they are sent. The device stays while the sender is offline.
 - Nothing is sent until you link or choose something. A bot accepts sound unless "Accept sound from this bot" is off (`refuse_audio`).
 - The connection is a websocket on the REST port (`/bot2bot/lan/audio`), encrypted with ChaCha20-Poly1305 and a new key each time. The sound is not compressed: 1.5 Mbit/s for the linked channels, 0.8 for each microphone, nothing during silence. From a channel to the speakers of the other bot it takes about 0.14 seconds.
