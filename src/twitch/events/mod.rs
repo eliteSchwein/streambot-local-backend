@@ -629,7 +629,8 @@ mod tests {
         let mut alert = Map::new();
         alert.insert("event-uuid".into(), json!(uuid));
         alert.insert("duration".into(), json!(60));
-        assert!(crate::overlay::alerts::add(alert));
+        // Not whether it is the first one: other tests use the queue at the same time.
+        crate::overlay::alerts::add(alert);
         let waiting = tokio::spawn(async move { let started = tokio::time::Instant::now(); wait_for_alerts(uuid).await; started.elapsed() });
         tokio::time::sleep(Duration::from_millis(120)).await;
         assert!(!waiting.is_finished(), "the alert is still queued");
