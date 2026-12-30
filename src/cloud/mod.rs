@@ -25,7 +25,7 @@ const FORWARDED_METHODS: &[&str] = &[
     "notify_music_update", "notify_playlist_update", "notify_giveaway_update", "notify_interaction", "notify_interaction_queue", "notify_auto_macros_update",
     "notify_macro_update", "notify_channel_point_update", "notify_rotating_scene_update", "notify_rotating_scene_runtime_update", "notify_audio_update",
     "notify_audio_outputs_update", "notify_audio_presets_update", "notify_obs_scene_update", "notify_obs_scene_update_named", "notify_obs_audio_update",
-    "notify_obs_audio_update_named", "notify_yolobox_update", "notify_connection_update", "notify_song_request_update", "notify_twitch_user_list",
+    "notify_obs_audio_update_named", "notify_yolobox_update", "notify_connection_update", "notify_song_request_update", "notify_twitch_user_list", "notify_microphones_update",
     STARTUP_METHOD,
 ];
 const OBS_METHODS: &[&str] = &["notify_obs_scene_update", "notify_obs_scene_update_named", "notify_obs_audio_update", "notify_obs_audio_update_named"];
@@ -553,6 +553,8 @@ fn dashboard_snapshot() -> Value {
     put("rotating_scene", Some(crate::rotating_scene::dashboard()));
     put("yolobox", Some(crate::yolobox::dashboard()));
     put("audio", Some(json!({"data": crate::audio::data(), "outputs": crate::audio::outputs(), "presets": crate::audio::presets()})));
+    // Never left out: the cloud would keep showing a microphone that is not released anymore.
+    put("microphones", Some(registry_section("notify_microphones_update").unwrap_or_else(|| json!({"items": []}))));
     put("obs", Some(remote_obs_state()));
     put("connections", Some(connection::all()));
     Value::Object(dashboard)

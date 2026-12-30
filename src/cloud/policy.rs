@@ -8,6 +8,8 @@ const METHODS: &[&str] = &[
     "music_play", "music_pause", "music_next", "music_back", "music_shuffle", "music_loop", "music_volume", "music_song_request_remove",
     "remove_interaction", "toggle_auto_macro", "trigger_macro", "toggle_channel_point", "rotating_scene_start", "rotating_scene_stop",
     "set_volume", "set_link_volume", "set_per_link_control", "set_audio_output_volume", "set_audio_output_mute",
+    // Only microphones the streamer has released, see `webcam::microphones::update_remote`.
+    "microphone_remote_update",
     "obs_trigger_command", "execute_yolobox",
     "twitch_timeout", "twitch_ban", "twitch_unban", "twitch_warn", "twitch_clear_chat", "twitch_delete_message", "twitch_shield_mode", "twitch_slow_chat",
     "twitch_emote_only", "twitch_followers_only", "twitch_subscribers_only", "twitch_unique_chat", "twitch_user_info",
@@ -47,7 +49,7 @@ mod tests {
     fn everything_the_cloud_panel_sends_is_allowed() {
         for action in ["music.play", "music.pause", "music.next", "music.prev", "music.shuffle", "music.loop", "music.volume", "music_song_request_remove", "interaction.remove",
             "auto_macro.toggle", "macro.run", "channel_point.toggle", "rotating_scene.start", "rotating_scene.stop", "set_volume", "set_link_volume", "set_per_link_control",
-            "set_audio_output_volume", "set_audio_output_mute", "twitch_timeout", "twitch_ban", "twitch_unban", "twitch_warn", "twitch_user_info"] {
+            "set_audio_output_volume", "set_audio_output_mute", "microphone_remote_update", "twitch_timeout", "twitch_ban", "twitch_unban", "twitch_warn", "twitch_user_info"] {
             assert!(allowed("", action, json!({})), "{action}");
         }
         assert!(allowed("music", "play", json!({})));
@@ -57,7 +59,7 @@ mod tests {
 
     #[test]
     fn everything_else_is_refused() {
-        for action in ["settings_get", "settings_save", "macro_delete", "variables_set", "media_delete", "obs_add", "cloud_kick_moderator", "mcp_token_create", "Dashboard_Card_run",
+        for action in ["settings_get", "settings_save", "macro_delete", "variables_set", "media_delete", "obs_add", "cloud_kick_moderator", "mcp_token_create", "webcam_microphone_update", "webcam_get", "Dashboard_Card_run",
             "twitch_moderator", "twitch.vip", "interaction.trigger", "yolobox.toggle", "no_such_method", " SETTINGS_GET "] {
             assert!(!allowed("macros", action, json!({})), "{action}");
         }

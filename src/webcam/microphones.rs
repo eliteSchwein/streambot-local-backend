@@ -34,10 +34,15 @@ pub struct Microphone {
     pub treble: i64,
     /// In ms, for a picture that is later than the sound.
     pub delay: i64,
+    /// Moderators see it in the cloud panel and may change `REMOTE_FIELDS`, unmuting included.
+    pub cloud_control: bool,
 }
 
+/// What moderators may change through the cloud. Not the device, the name or `cloud_control` itself.
+const REMOTE_FIELDS: [&str; 9] = ["volume", "muted", "noise_reduction", "noise_strength", "low_cut", "gate", "compressor", "bass", "treble"];
+
 impl Microphone {
-    pub fn new(id: String, name: String, source: String) -> Self { Self { id, name, source, volume: 100, muted: false, noise_reduction: false, noise_strength: 12, low_cut: DEFAULT_LOW_CUT, gate: GATE_OFF, compressor: 0, bass: 0, treble: 0, delay: 0 } }
+    pub fn new(id: String, name: String, source: String) -> Self { Self { id, name, source, volume: 100, muted: false, noise_reduction: false, noise_strength: 12, low_cut: DEFAULT_LOW_CUT, gate: GATE_OFF, compressor: 0, bass: 0, treble: 0, delay: 0, cloud_control: false } }
 
     fn from_stored(stored: &Value) -> Self {
         let text = |key: &str| stored.get(key).filter(|value| !value.is_null()).map(js::to_string).unwrap_or_default();
@@ -63,6 +68,7 @@ fn normalize(input: &Value, current: &Microphone) -> Microphone {
     }
     if let Some(value) = input.get("muted") { next.muted = js::truthy(value); }
     if let Some(value) = input.get("noise_reduction") { next.noise_reduction = js::truthy(value); }
+    if let Some(value) = input.get("cloud_control") { next.cloud_control = js::truthy(value); }
     next
 }
 
@@ -175,6 +181,26 @@ pub async fn update(input: &Value) -> Result<(), String> {
     }).await
 }
 
+/// An update from the cloud: only for a microphone the streamer has released, and only `REMOTE_FIELDS`.
+pub async fn update_remote(input: &Value) -> Result<(), String> {
+    let id = input.get("id").map(js::to_string).unwrap_or_default();
+    let changes: Map<String, Value> = REMOTE_FIELDS.iter().filter_map(|key| Some(((*key).to_owned(), input.get(*key)?.clone()))).collect();
+    change(|_, microphones| {
+        // The same answer for unknown and locked ones: the cloud does not learn that others exist.
+        let microphone = microphones.iter_mut().find(|microphone| microphone.id == id && microphone.cloud_control).ok_or("this microphone is not released for moderators")?;
+        *microphone = normalize(&Value::Object(changes), microphone);
+        Ok(())
+    }).await
+}
+
+/// What the cloud gets of the `microphones` of a webcam update: the released ones, without their device name.
+pub fn for_cloud(microphones: &Value) -> Value {
+    let items: Vec<Value> = microphones.as_array().into_iter().flatten().filter(|microphone| microphone["cloud_control"] == true).map(|microphone| {
+        Value::Object(["id", "name", "device_present"].iter().chain(&REMOTE_FIELDS).map(|key| ((*key).to_owned(), microphone[*key].clone())).collect())
+    }).collect();
+    json!({"items": items})
+}
+
 /// Also detaches it from its cameras.
 pub async fn remove(id: &str) -> Result<(), String> {
     change(|section, microphones| {
@@ -201,6 +227,16 @@ mod tests {
         let tuned = normalize(&json!({"noise_strength": 99, "low_cut": 1000, "gate": -99, "compressor": 40, "bass": -20, "treble": 6, "delay": -1}), &current);
         assert_eq!(tuned, Microphone { noise_strength: 40, low_cut: 300, gate: GATE_OFF, compressor: 40, bass: -12, treble: 6, delay: 0, ..current.clone() });
         assert_eq!(Microphone::from_stored(&json!(tuned)), tuned);
+    }
+
+    #[test]
+    fn the_cloud_only_gets_released_microphones() {
+        let released = Microphone { cloud_control: true, ..Microphone::new("a".into(), "Desk".into(), "alsa_input.usb-serial".into()) };
+        assert!(Microphone::from_stored(&json!(released)).cloud_control && !Microphone::from_stored(&json!({"id": "b"})).cloud_control, "off by default");
+        let shared = for_cloud(&json!([released, Microphone::new("b".into(), "Private".into(), "src-b".into())]));
+        assert_eq!((shared["items"].as_array().unwrap().len(), &shared["items"][0]["name"], &shared["items"][0]["volume"]), (1, &json!("Desk"), &json!(100)));
+        assert!(!shared.to_string().contains("alsa_input") && !shared.to_string().contains("Private"));
+        assert_eq!(for_cloud(&Value::Null), json!({"items": []}));
     }
 
     #[test]

@@ -369,7 +369,13 @@ pub async fn webcam_update() -> Value {
     })
 }
 
-pub fn emit_update() { runtime::spawn(async { registry::notify("notify_webcam_update", webcam_update().await); }); }
+pub fn emit_update() {
+    runtime::spawn(async {
+        let update = webcam_update().await;
+        registry::notify("notify_microphones_update", microphones::for_cloud(&update["microphones"]));
+        registry::notify("notify_webcam_update", update);
+    });
+}
 
 // --- hardware -----------------------------------------------------------------------------------------------------
 
@@ -621,6 +627,10 @@ pub fn register_apis() -> Result<(), String> {
     register(FnApi::post("webcam/camera/remove", "webcam_camera_remove", |data| async move { answer(remove_camera(&data.get("id").map(js::to_string).unwrap_or_default()).await, "webcam_camera_remove") }))?;
     register(FnApi::post("webcam/microphone/add", "webcam_microphone_add", |data| async move { answer(microphones_changed(microphones::add(&object(data)).await).await, "webcam_microphone_add") }))?;
     register(FnApi::post("webcam/microphone/update", "webcam_microphone_update", |data| async move { answer(microphones_changed(microphones::update(&object(data)).await).await, "webcam_microphone_update") }))?;
+    // For moderators. The answer goes to the cloud, so it does not carry the webcam state with its stream addresses.
+    register(FnApi::post("webcam/microphone/remote_update", "microphone_remote_update", |data| async move {
+        answer(microphones_changed(microphones::update_remote(&object(data)).await).await.map(|_| json!({"status": "okay"})), "microphone_remote_update")
+    }))?;
     register(FnApi::post("webcam/microphone/remove", "webcam_microphone_remove", |data| async move { answer(microphones_changed(microphones::remove(&data.get("id").map(js::to_string).unwrap_or_default()).await).await, "webcam_microphone_remove") }))?;
     register(FnApi::post("webcam/blur/install", "webcam_install_blur", |data| async move { answer(install_blur(object(data)).await, "webcam_install_blur") }))?;
     register(FnApi::post("webcam/blur/remove", "webcam_remove_blur", |_| async { answer(remove_blur().await, "webcam_remove_blur") }))?;
@@ -807,6 +817,14 @@ mod tests {
         let muted = microphones_changed(microphones::update(&json!({"id": second, "muted": true, "volume": 150})).await).await.unwrap();
         assert_eq!((&muted["microphones"][1]["muted"], &muted["microphones"][1]["volume"], &muted["microphones"][0]["muted"]), (&json!(true), &json!(150), &json!(false)));
         assert!(runtime_state().microphones[1].muted, "running streams take it from here");
+
+        // Moderators: nothing without the release, and then only the sound.
+        let locked = microphones::update_remote(&json!({"id": second, "muted": false})).await.unwrap_err();
+        assert_eq!(locked, microphones::update_remote(&json!({"id": "nope"})).await.unwrap_err());
+        microphones_changed(microphones::update(&json!({"id": second, "cloud_control": true})).await).await.unwrap();
+        let remote = microphones_changed(microphones::update_remote(&json!({"id": second, "muted": false, "volume": 900, "name": "x", "source": "usb", "delay": 500, "cloud_control": false})).await).await.unwrap()["microphones"][1].clone();
+        assert_eq!((&remote["muted"], &remote["volume"], &remote["name"], &remote["source"], &remote["delay"], &remote["cloud_control"]),
+            (&json!(false), &json!(200), &json!("Line In"), &json!("line"), &json!(0), &json!(true)));
 
         // Clients from before still set the source of one microphone.
         let old = update_camera(&json!({"id": "b", "audio_source": "line"})).await.unwrap();
